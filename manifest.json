@@ -17,7 +17,7 @@
   "content_scripts": [
     {
       "matches": ["*://*.ozon.ru/*"],
-      "js": ["content.js"]
+      "js": ["search.js", "content.js"]
     }
   ],
   "icons": {

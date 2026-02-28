@@ -4,33 +4,21 @@
   <meta charset="utf-8">
   <style>
     body {
-      width: 300px; padding: 15px; font-family: -apple-system, sans-serif;
+      width: 220px; padding: 15px; font-family: -apple-system, sans-serif;
       margin: 0; background: #f8f9fa;
     }
     button {
       width: 100%; padding: 12px; margin: 5px 0; border: none;
       border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 14px;
     }
-    .asc  { background: #4CAF50; color: white; }
-    .desc { background: #FF5722; color: white; }
-    .divider {
-      border: none; border-top: 1px solid #ddd; margin: 8px 0;
-    }
+    .open { background: #4CAF50; color: white; }
     h3 { margin: 0 0 15px 0; color: #333; text-align: center; }
     #status { text-align: center; padding: 10px; color: #666; font-size: 13px; }
   </style>
 </head>
 <body>
   <h3>🛒 Ozon Sorter</h3>
-
-  <button id="sort-asc"  class="asc">💰 По цене ↑</button>
-  <button id="sort-desc" class="desc">💰 По цене ↓</button>
-
-  <hr class="divider">
-
-  <button id="sort-pgram-asc"  class="asc">⚖️ Цена за грамм ↑</button>
-  <button id="sort-pgram-desc" class="desc">⚖️ Цена за грамм ↓</button>
-
+  <button id="open" class="open">📦 Открыть товары</button>
   <div id="status"></div>
   <script src="popup.js"></script>
 </body>

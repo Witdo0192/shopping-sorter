@@ -1,18 +1,15 @@
 document.addEventListener('DOMContentLoaded', function () {
     const status = document.getElementById('status');
 
-    function sendSort(mode) {
-        status.textContent = 'Запрос отправлен...';
-
+    function openPopup() {
+        status.textContent = 'Открываем...';
         chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
             const tab = tabs[0];
-
             if (!tab.url?.includes('ozon.ru')) {
                 status.textContent = '⚠️ Откройте страницу Ozon';
                 return;
             }
-
-            chrome.tabs.sendMessage(tab.id, { action: 'sortProducts', mode }, function (response) {
+            chrome.tabs.sendMessage(tab.id, { action: 'sortProducts', mode: 'asc' }, function (response) {
                 if (chrome.runtime.lastError) {
                     status.textContent = '❌ Ошибка: обновите страницу';
                     return;
@@ -26,8 +23,5 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    document.getElementById('sort-asc').addEventListener('click', () => sendSort('asc'));
-    document.getElementById('sort-desc').addEventListener('click', () => sendSort('desc'));
-    document.getElementById('sort-pgram-asc').addEventListener('click', () => sendSort('per-gram-asc'));
-    document.getElementById('sort-pgram-desc').addEventListener('click', () => sendSort('per-gram-desc'));
+    document.getElementById('open').addEventListener('click', openPopup);
 });

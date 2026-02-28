@@ -1,17 +1,25 @@
 console.log('✅ Ozon Sorter content.js загружен');
 
 // ─── Хранилище всех виденных плиток ───────────────────────────────────────────
+//для Ozon
+const SELECTORS = {
+    tile: 'div.tile-root',          // сама карточка
+    price: 'span.c35_3_12-a1',       // цена
+    title: 'span.tsBody500Medium',   // название товара
+    link: 'a[href]',                // ссылка (используется как уникальный ключ)
+};
+
 const seenTiles = new Map();
 
 function getTileKey(tile) {
-    const link = tile.querySelector('a[href]');
+    const link = tile.querySelector(SELECTORS.link);
     if (link) return link.getAttribute('href');
     const name = tile.querySelector('span, a')?.textContent?.trim();
     return name || null;
 }
 
 function collectTiles() {
-    document.querySelectorAll('div.tile-root').forEach(tile => {
+    document.querySelectorAll(SELECTORS.tile).forEach(tile => {
         const key = getTileKey(tile);
         if (key && !seenTiles.has(key)) {
             seenTiles.set(key, tile.cloneNode(true));
@@ -28,7 +36,7 @@ observer.observe(document.body, { childList: true, subtree: true });
 
 // ✅ getPrice вынесена наружу — теперь видна в getPricePerGram и getSortValue
 function getPrice(tile) {
-    const priceSpan = tile.querySelector('span.c35_3_12-a1');
+    const priceSpan = tile.querySelector(SELECTORS.price);
     return parseInt(priceSpan?.textContent.replace(/[^\d]/g, '') || '999999');
 }
 
@@ -36,31 +44,37 @@ function parseWeight(title) {
     if (!title) return null;
     const t = title.toLowerCase();
 
-    // 3 x 100г, 4х85г, 12шт х 85г, 2шт по 400г, 3 штуки по 100г
+    // (5 + 5 кг), (1 + 2 + 3 г)
+    const plusMatch = t.match(/\(([\d\s\+\.,]+)\s*(кг|г|гр)\)/);
+    if (plusMatch) {
+        const multiplier = plusMatch[2] === 'кг' ? 1000 : 1;
+        const total = plusMatch[1]
+            .split('+')
+            .reduce((sum, part) => sum + parseFloat(part.replace(',', '.').trim()), 0);
+        return { grams: total * multiplier, unit: 'g' };
+    }
+
+    // 3 x 100г, 4х85г, 2шт по 400г
     const multiMatch = t.match(/(\d+)\s*(?:шт(?:ук)?\.?\s*)?(?:[xх]|по)\s*(\d+[\.,]?\d*)\s*(кг|г|гр)/);
     if (multiMatch) {
         const count = parseFloat(multiMatch[1]);
         const weight = parseFloat(multiMatch[2].replace(',', '.'));
         const grams = multiMatch[3] === 'кг' ? weight * 1000 : weight;
-        return count * grams;
+        return { grams: count * grams, unit: 'g' };
     }
 
     // 2 кг, 500г, 1.5кг
     const singleMatch = t.match(/(\d+[\.,]?\d*)\s*(кг|г|гр)/);
     if (singleMatch) {
         const weight = parseFloat(singleMatch[1].replace(',', '.'));
-        return singleMatch[2] === 'кг' ? weight * 1000 : weight;
+        const grams = singleMatch[2] === 'кг' ? weight * 1000 : weight;
+        return { grams, unit: 'g' };
     }
 
-    // (5 + 5 кг), (1 + 2 + 3 кг) — любое количество слагаемых
-    const plusMatch = t.match(/\(([\d\s\+\.,]+)\s*(кг|г|гр)\)/);
-    if (plusMatch) {
-        const unit = plusMatch[2];
-        const multiplier = unit === 'кг' ? 1000 : 1;
-        const total = plusMatch[1]
-            .split('+')
-            .reduce((sum, part) => sum + parseFloat(part.replace(',', '.').trim()), 0);
-        return total * multiplier;
+    // Штучный товар: "5 шт", "10 таблеток", "30 капсул" и т.д.
+    const pieceMatch = t.match(/(\d+)\s*(шт(?:ук)?|табл(?:еток|етки)?|капсул|саше|пакет(?:ик)?|порци|упаковк)/);
+    if (pieceMatch) {
+        return { grams: parseFloat(pieceMatch[1]), unit: 'pcs' };
     }
 
     return null;
@@ -68,17 +82,23 @@ function parseWeight(title) {
 
 function getPricePerGram(tile) {
     const price = getPrice(tile);
-    const title = tile.querySelector('span.tsBody500Medium')?.textContent;
-    const grams = parseWeight(title);
-    if (!grams || price === 999999) return null;
-    return price / grams;
+    const title = tile.querySelector(SELECTORS.title)?.textContent;
+    const result = parseWeight(title);
+
+    if (!result || price === 999999) return null;
+    return {
+        value: price / result.grams,
+        unit: result.unit  // 'g' или 'pcs'
+    };
 }
 
-// ✅ mode передаётся параметром, не берётся из воздуха
 function getSortValue(tile, mode) {
     if (mode === 'asc' || mode === 'desc') return getPrice(tile);
-    if (mode === 'per-gram-asc' || mode === 'per-gram-desc') return getPricePerGram(tile) ?? Infinity;
-    return getPrice(tile);
+    if (mode === 'per-gram-asc' || mode === 'per-gram-desc') {
+        const ppg = getPricePerGram(tile);
+        return ppg?.value ?? Infinity;
+    }
+    return getPrice(tile); // ← fallback
 }
 
 // ─── Обработчик сообщений от popup.js ─────────────────────────────────────────
@@ -185,6 +205,49 @@ function createSortedProductsPopup(mode = 'asc') {
     topRow.appendChild(counter);
     topRow.appendChild(closeBtn);
 
+    // Строка режима сортировки
+    let currentMode = mode; // локальная копия для переключения
+
+    const sortRow = document.createElement('div');
+    sortRow.style.cssText = 'display:flex; gap:8px; align-items:center; flex-wrap:wrap;';
+
+    const sortLabel = document.createElement('span');
+    sortLabel.textContent = 'Сортировка:';
+    sortLabel.style.cssText = 'font-size:13px; color:#666; white-space:nowrap;';
+
+    function createSortBtn(m, label) {
+        const btn = document.createElement('button');
+        btn.textContent = label;
+        btn.style.cssText = `
+        padding: 5px 12px; border: 2px solid #2196F3; border-radius: 20px;
+        cursor: pointer; font-size: 12px; font-weight: bold;
+        background: ${currentMode === m ? '#2196F3' : 'transparent'};
+        color: ${currentMode === m ? 'white' : '#2196F3'};
+        transition: all 0.15s;
+    `;
+        btn.addEventListener('click', () => {
+            currentMode = m;
+            // Обновляем стили всех кнопок сортировки
+            sortBtns.forEach(([bm, b]) => {
+                b.style.background = currentMode === bm ? '#2196F3' : 'transparent';
+                b.style.color = currentMode === bm ? 'white' : '#2196F3';
+            });
+            renderTiles(getFilteredAndSorted(searchInput.value));
+        });
+        return btn;
+    }
+
+    const sortBtns = [
+        ['asc', '💰 Цена ↑'],
+        ['desc', '💰 Цена ↓'],
+        ['per-gram-asc', '⚖️ Цена/вел. ↑'],
+        ['per-gram-desc', '⚖️ Цена/вел. ↓'],
+    ].map(([m, label]) => [m, createSortBtn(m, label)]);
+
+    sortBtns.forEach(([, btn]) => sortRow.appendChild(btn));
+    sortRow.prepend(sortLabel);
+
+
     // Строка поиска
     const searchRow = document.createElement('div');
     searchRow.style.cssText = 'display:flex; gap:8px; align-items:center;';
@@ -228,21 +291,22 @@ function createSortedProductsPopup(mode = 'asc') {
     pointer-events: none;
 `;
     tooltip.textContent = `Спецсимволы:
-  *  — любое кол-во символов   farm* → farmina, farmland
-  ?  — ровно один символ       кошк? → кошка, кошки
-  (a | b | c)  — одно из нескольких слов (OR)
+  *  — любое кол-во символов     farm* → farmina, farmland
+  ?  — ровно один символ         кошк? → кошка, кошки
+  !слово  — исключить слово       !собак*
+  "фраза"  — точное словосочетание
+  !"фраза"  — исключить фразу
+  (a|b|c)  — OR: одно из нескольких
+  !(a|b|c)  — исключить группу
 
-Как работает поиск:
-  • слова разделяются пробелами
-  • все слова должны присутствовать (AND)
-  • порядок слов не важен
-  • регистр не важен
+Все условия работают вместе (AND).
+Порядок слов не важен (кроме фраз). Регистр не важен.
 
 Примеры:
-  farm* кошк*              → Farmina ... для кошек
-  farm* *кг                → Farmina ... 2 кг
-  renal (кот|кошка|котёнок) → renal для кота или кошки или котёнка
-  (hill*|royal*) кошк*     → Hills или Royal Canin для кошек`;
+  farm* !собак*
+  "корм для кошек" !("сухой"|"гранулы")
+  !("сухой корм"|"влажный корм"|курица) ягнёнок "vet life"
+  (hill*|royal*) кошк* !sobaka`;
 
     hint.appendChild(tooltip);
     hint.addEventListener('mouseenter', () => tooltip.style.display = 'block');
@@ -252,8 +316,49 @@ function createSortedProductsPopup(mode = 'asc') {
     searchRow.appendChild(clearBtn);
     searchRow.appendChild(hint);
 
+    // Состояние фильтров по типу товара
+    const typeFilter = { g: true, pcs: true, none: true };
+
+    // Строка фильтров по типу
+    const typeRow = document.createElement('div');
+    typeRow.style.cssText = 'display:flex; gap:8px; align-items:center; flex-wrap:wrap;';
+
+    const typeLabel = document.createElement('span');
+    typeLabel.textContent = 'Показывать:';
+    typeLabel.style.cssText = 'font-size:13px; color:#666; white-space:nowrap;';
+
+    function createTypeBtn(key, label) {
+        const btn = document.createElement('button');
+        btn.dataset.key = key;
+        btn.style.cssText = `
+        padding: 5px 12px; border: 2px solid #4CAF50; border-radius: 20px;
+        cursor: pointer; font-size: 12px; font-weight: bold;
+        background: #4CAF50; color: white; transition: all 0.15s;
+    `;
+        btn.dataset.label = label; // сохраняем базовый label
+        btn.textContent = label;
+        btn.addEventListener('click', () => {
+            typeFilter[key] = !typeFilter[key];
+            btn.style.background = typeFilter[key] ? '#4CAF50' : 'transparent';
+            btn.style.color = typeFilter[key] ? 'white' : '#4CAF50';
+            renderTiles(getFilteredAndSorted(searchInput.value));
+        });
+        return btn;
+    }
+
+    const btnG = createTypeBtn('g', '⚖️ По весу');
+    const btnPcs = createTypeBtn('pcs', '🔢 Штучные');
+    const btnNone = createTypeBtn('none', '❓ Без величины');
+
+    typeRow.appendChild(typeLabel);
+    typeRow.appendChild(btnG);
+    typeRow.appendChild(btnPcs);
+    typeRow.appendChild(btnNone);
+
     header.appendChild(topRow);
+    header.appendChild(sortRow);
     header.appendChild(searchRow);
+    header.appendChild(typeRow);
 
     // Грид
     const productsContainer = document.createElement('div');
@@ -266,44 +371,66 @@ function createSortedProductsPopup(mode = 'asc') {
 
     // ✅ getFilteredAndSorted и renderTiles объявлены ВНУТРИ —
     //    имеют доступ к mode, productsContainer, counter
-function wordToRegex(word) {
-    // Группа вариантов: (кот|кошка|котёнок)
-    const groupMatch = word.match(/^\((.+)\)$/);
-    if (groupMatch) {
-        const variants = groupMatch[1]
-            .split('|')
-            .map(v => v.trim().replace(/[.+^${}()[\]\\]/g, '\\$&')
-                       .replace(/\*/g, '.*').replace(/\?/g, '.'));
-        return new RegExp(variants.join('|'), 'i');
-    }
-
-    // Обычное слово
-    const escaped = word.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-    const pattern = escaped.replace(/\*/g, '.*').replace(/\?/g, '.');
-    return new RegExp(pattern, 'i');
-}
-
     function getFilteredAndSorted(searchQuery) {
         let tiles = [...seenTiles.values()];
 
         if (searchQuery.trim()) {
-            const words = searchQuery.trim().split(/\s+/);
-            const regexes = words.map(wordToRegex);
-
+            const tokens = parseSearchQuery(searchQuery);
             tiles = tiles.filter(tile => {
-                const text = tile.querySelector('span.tsBody500Medium')
+                const text = tile.querySelector(SELECTORS.title)
                     ?.textContent?.toLowerCase() || '';
-                return regexes.every(re => re.test(text));
+                return tokens.every(token => {
+                    const matches = matchesToken(text, token);
+                    return token.exclude ? !matches : matches;
+                });
             });
         }
 
+        // Фильтр по типу товара
+        tiles = tiles.filter(tile => {
+            const result = parseWeight(tile.querySelector(SELECTORS.title)?.textContent);
+            if (!result) return typeFilter.none;
+            if (result.unit === 'g') return typeFilter.g;
+            if (result.unit === 'pcs') return typeFilter.pcs;
+            return true;
+        });
+
         tiles.sort((a, b) => {
-            const valA = getSortValue(a, mode);
-            const valB = getSortValue(b, mode);
-            return mode.includes('desc') ? valB - valA : valA - valB;
+            const valA = getSortValue(a, currentMode);
+            const valB = getSortValue(b, currentMode);
+            return currentMode.includes('desc') ? valB - valA : valA - valB;
         });
 
         return tiles;
+    }
+
+
+    function updateTypeCounts(tiles) {
+        // Считаем по всем отфильтрованным поиском тайлам (до фильтра по типу)
+        let allFiltered = [...seenTiles.values()];
+
+        if (searchInput.value.trim()) {
+            const tokens = parseSearchQuery(searchInput.value);
+            allFiltered = allFiltered.filter(tile => {
+                const text = tile.querySelector(SELECTORS.title)?.textContent?.toLowerCase() || '';
+                return tokens.every(token => {
+                    const matches = matchesToken(text, token);
+                    return token.exclude ? !matches : matches;
+                });
+            });
+        }
+
+        const counts = { g: 0, pcs: 0, none: 0 };
+        allFiltered.forEach(tile => {
+            const result = parseWeight(tile.querySelector(SELECTORS.title)?.textContent);
+            if (!result) counts.none++;
+            else if (result.unit === 'g') counts.g++;
+            else if (result.unit === 'pcs') counts.pcs++;
+        });
+
+        btnG.textContent = `${btnG.dataset.label} (${counts.g})`;
+        btnPcs.textContent = `${btnPcs.dataset.label} (${counts.pcs})`;
+        btnNone.textContent = `${btnNone.dataset.label} (${counts.none})`;
     }
 
     function renderTiles(tiles) {
@@ -318,7 +445,8 @@ function wordToRegex(word) {
             if (ppg !== null) {
                 const badge = document.createElement('div');
                 badge.className = 'ppg-badge';
-                badge.textContent = `${ppg.toFixed(2)} ₽/г`;
+                const label = ppg.unit === 'pcs' ? '₽/шт' : '₽/г';
+                badge.textContent = `${ppg.value.toFixed(2)} ${label}`;
                 wrap.appendChild(badge);
             }
 
@@ -326,9 +454,11 @@ function wordToRegex(word) {
             productsContainer.appendChild(wrap);
         });
 
-        const arrow = mode.includes('desc') ? '↓' : '↑';
-        const label = mode.includes('gram') ? '⚖️ цена/г' : '💰 цена';
-        counter.textContent = `${tiles.length} шт. · ${label} ${arrow}`;
+        const arrow = currentMode.includes('desc') ? '↓' : '↑';
+        const label = currentMode.includes('per-gram') ? '⚖️ цена/г' : '💰 цена';
+        counter.textContent = `${tiles.length}/${seenTiles.size} шт. · ${label} ${arrow}`;
+
+        updateTypeCounts(tiles); // ← добавь в конец
     }
 
     // Первичная отрисовка
