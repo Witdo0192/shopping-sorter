@@ -1,16 +1,21 @@
 {
   "manifest_version": 3,
-  "name": "Ozon Price Sorter",
-  "version": "1.0",
-  "description": "Сортирует товары Ozon по цене в попапе",
+  "name": "Shopping Sorter",
+  "version": "5.1",
+  "description": "Сортирует товары в Магазинах по цене",
   "permissions": [
     "activeTab",
     "scripting"
   ],
   "host_permissions": [
-    "*://*.ozon.ru/*",
-    "*://*.wildberries.ru/*"
+    "*://*/*"
   ],
+  "web_accessible_resources": [
+    {
+        "resources": ["sites.json"],
+        "matches": ["*://*/*"]
+    }
+],
   "action": {
     "default_popup": "popup.html",
     "default_title": "Сортировать по цене"
@@ -18,8 +23,7 @@
   "content_scripts": [
     {
       "matches": [
-        "*://*.ozon.ru/*",
-        "*://*.wildberries.ru/*"
+        "*://*/*"
       ],
       "js": [
         "search.js",

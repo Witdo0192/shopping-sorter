@@ -1,0 +1,16 @@
+{
+    "ozon": {
+        "domains": ["ozon.ru", "ozon.kz", "ozon.de", "ozon.by"],
+        "tile":  "div.tile-root",
+        "price": "span.c35_3_12-a1",
+        "title": "span.tsBody500Medium",
+        "link":  "a[href]"
+    },
+    "wildberries": {
+        "domains": ["wildberries.ru", "wildberries.by", "wildberries.kz"],
+        "tile":  "article.product-card",
+        "price": "ins.price__lower-price",
+        "title": "span.product-card__name",
+        "link":  "a.product-card__link"
+    }
+}

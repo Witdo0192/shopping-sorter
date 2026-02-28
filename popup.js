@@ -5,10 +5,6 @@ document.addEventListener('DOMContentLoaded', function () {
         status.textContent = 'Открываем...';
         chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
             const tab = tabs[0];
-            if (!tab.url?.includes('ozon.') && !tab.url?.includes('wildberries.')) {
-                status.textContent = '⚠️ Откройте страницу Ozon или Wildberries';
-                return;
-            }
             chrome.tabs.sendMessage(tab.id, { action: 'sortProducts', mode: 'asc' }, function (response) {
                 if (chrome.runtime.lastError) {
                     status.textContent = '❌ Ошибка: обновите страницу';
@@ -16,8 +12,10 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
                 if (response?.success) {
                     status.textContent = `✅ Найдено: ${response.count} товаров`;
+                } else if (response?.reason === 'unsupported') {
+                    status.textContent = '⚠️ Сайт не поддерживается';
                 } else {
-                    status.textContent = '⚠️ Товары не найдены';
+                    status.textContent = '⚠️ Товары не найдены — прокрутите страницу';
                 }
             });
         });
