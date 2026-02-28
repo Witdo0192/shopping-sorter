@@ -5,8 +5,8 @@ document.addEventListener('DOMContentLoaded', function () {
         status.textContent = 'Открываем...';
         chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
             const tab = tabs[0];
-            if (!tab.url?.includes('ozon.ru')) {
-                status.textContent = '⚠️ Откройте страницу Ozon';
+            if (!tab.url?.includes('ozon.') && !tab.url?.includes('wildberries.')) {
+                status.textContent = '⚠️ Откройте страницу Ozon или Wildberries';
                 return;
             }
             chrome.tabs.sendMessage(tab.id, { action: 'sortProducts', mode: 'asc' }, function (response) {

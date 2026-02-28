@@ -1,17 +1,51 @@
 console.log('✅ Ozon Sorter content.js загружен');
 
-// ─── Хранилище всех виденных плиток ───────────────────────────────────────────
-//для Ozon
-const SELECTORS = {
-    tile: 'div.tile-root',          // сама карточка
-    price: 'span.c35_3_12-a1',       // цена
-    title: 'span.tsBody500Medium',   // название товара
-    link: 'a[href]',                // ссылка (используется как уникальный ключ)
+// ─── Селекторы для разных сайтов ──────────────────────────────────────────────
+const SITE_SELECTORS = {
+    'ozon.ru': {
+        tile: 'div.tile-root',
+        price: 'span.c35_3_12-a1',
+        title: 'span.tsBody500Medium',
+        link: 'a[href]',
+    },
+    'wildberries.ru': {
+        tile: 'article.product-card',
+        price: 'ins.price__lower-price',
+        title: 'span.product-card__name',
+        link: 'a.product-card__link',
+    },
 };
+
+
+// Автоопределение сайта
+const hostname = window.location.hostname;
+const SELECTORS = Object.entries(SITE_SELECTORS)
+    .find(([domain]) => hostname.includes(domain))?.[1];
+
+if (!SELECTORS) {
+    console.warn('⚠️ Ozon Sorter: неизвестный сайт', hostname);
+}
+
+function getTileTitle(tile) {
+    const el = tile.querySelector(SELECTORS.title);
+    if (!el) return null;
+    // Для Wildberries убираем span.product-card__name-separator из текста
+    const separator = el.querySelector('.product-card__name-separator');
+    if (separator) {
+        // Клонируем и убираем separator перед чтением текста
+        const clone = el.cloneNode(true);
+        clone.querySelector('.product-card__name-separator')?.remove();
+        return clone.textContent.trim();
+    }
+    return el.textContent.trim();
+}
+
+// ─── Хранилище всех виденных плиток ───────────────────────────────────────────
 
 const seenTiles = new Map();
 
 function getTileKey(tile) {
+    if (!SELECTORS) return;
     const link = tile.querySelector(SELECTORS.link);
     if (link) return link.getAttribute('href');
     const name = tile.querySelector('span, a')?.textContent?.trim();
@@ -19,13 +53,16 @@ function getTileKey(tile) {
 }
 
 function collectTiles() {
+    if (!SELECTORS) return;
     document.querySelectorAll(SELECTORS.tile).forEach(tile => {
         const key = getTileKey(tile);
         if (key && !seenTiles.has(key)) {
             seenTiles.set(key, tile.cloneNode(true));
+            console.log('seenTiles:', seenTiles.size);
         }
     });
 }
+
 
 collectTiles();
 
@@ -36,6 +73,7 @@ observer.observe(document.body, { childList: true, subtree: true });
 
 // ✅ getPrice вынесена наружу — теперь видна в getPricePerGram и getSortValue
 function getPrice(tile) {
+    if (!SELECTORS) return;
     const priceSpan = tile.querySelector(SELECTORS.price);
     return parseInt(priceSpan?.textContent.replace(/[^\d]/g, '') || '999999');
 }
@@ -81,8 +119,9 @@ function parseWeight(title) {
 }
 
 function getPricePerGram(tile) {
+    if (!SELECTORS) return;
     const price = getPrice(tile);
-    const title = tile.querySelector(SELECTORS.title)?.textContent;
+    const title = getTileTitle(tile);
     const result = parseWeight(title);
 
     if (!result || price === 999999) return null;
@@ -372,6 +411,7 @@ function createSortedProductsPopup(mode = 'asc') {
     // ✅ getFilteredAndSorted и renderTiles объявлены ВНУТРИ —
     //    имеют доступ к mode, productsContainer, counter
     function getFilteredAndSorted(searchQuery) {
+        if (!SELECTORS) return;
         let tiles = [...seenTiles.values()];
 
         if (searchQuery.trim()) {
@@ -388,7 +428,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
         // Фильтр по типу товара
         tiles = tiles.filter(tile => {
-            const result = parseWeight(tile.querySelector(SELECTORS.title)?.textContent);
+            const result = parseWeight(getTileTitle(tile));
             if (!result) return typeFilter.none;
             if (result.unit === 'g') return typeFilter.g;
             if (result.unit === 'pcs') return typeFilter.pcs;
@@ -406,13 +446,14 @@ function createSortedProductsPopup(mode = 'asc') {
 
 
     function updateTypeCounts(tiles) {
+        if (!SELECTORS) return;
         // Считаем по всем отфильтрованным поиском тайлам (до фильтра по типу)
         let allFiltered = [...seenTiles.values()];
 
         if (searchInput.value.trim()) {
             const tokens = parseSearchQuery(searchInput.value);
             allFiltered = allFiltered.filter(tile => {
-                const text = tile.querySelector(SELECTORS.title)?.textContent?.toLowerCase() || '';
+                const text = getTileTitle(tile)?.toLowerCase() || '';
                 return tokens.every(token => {
                     const matches = matchesToken(text, token);
                     return token.exclude ? !matches : matches;
@@ -422,7 +463,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
         const counts = { g: 0, pcs: 0, none: 0 };
         allFiltered.forEach(tile => {
-            const result = parseWeight(tile.querySelector(SELECTORS.title)?.textContent);
+            const result = parseWeight(getTileTitle(tile));
             if (!result) counts.none++;
             else if (result.unit === 'g') counts.g++;
             else if (result.unit === 'pcs') counts.pcs++;
@@ -445,8 +486,17 @@ function createSortedProductsPopup(mode = 'asc') {
             if (ppg !== null) {
                 const badge = document.createElement('div');
                 badge.className = 'ppg-badge';
-                const label = ppg.unit === 'pcs' ? '₽/шт' : '₽/г';
-                badge.textContent = `${ppg.value.toFixed(2)} ${label}`;
+                const priceLabel = ppg.unit === 'pcs' ? '₽/шт' : '₽/г';
+                const weight = parseWeight(getTileTitle(tile));
+                const weightLabel = weight
+                    ? ppg.unit === 'pcs'
+                        ? `${weight.grams} шт`
+                        : weight.grams >= 1000
+                            ? `${(weight.grams / 1000).toFixed(1)} кг`
+                            : `${weight.grams} г`
+                    : '';
+                badge.innerHTML = `${ppg.value.toFixed(2)} ${priceLabel}${weightLabel ? `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">${weightLabel}</span>` : ''}`;
+                badge.style.whiteSpace = 'pre';
                 wrap.appendChild(badge);
             }
 

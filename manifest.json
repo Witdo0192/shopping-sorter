@@ -8,7 +8,8 @@
     "scripting"
   ],
   "host_permissions": [
-    "*://*.ozon.ru/*"
+    "*://*.ozon.ru/*",
+    "*://*.wildberries.ru/*"
   ],
   "action": {
     "default_popup": "popup.html",
@@ -16,8 +17,14 @@
   },
   "content_scripts": [
     {
-      "matches": ["*://*.ozon.ru/*"],
-      "js": ["search.js", "content.js"]
+      "matches": [
+        "*://*.ozon.ru/*",
+        "*://*.wildberries.ru/*"
+      ],
+      "js": [
+        "search.js",
+        "content.js"
+      ]
     }
   ],
   "icons": {
