@@ -6,17 +6,22 @@ let UNITS = null;
 
 async function loadSelectors() {
     try {
-        const url = chrome.runtime.getURL('sites.json');
-        const response = await fetch(url);
-        const sites = await response.json();
+        // Загружаем дефолтные файлы
+        const [defaultSites, defaultUnits] = await Promise.all([
+            fetch(chrome.runtime.getURL('sites.json')).then(r => r.json()),
+            fetch(chrome.runtime.getURL('units.json')).then(r => r.json()),
+        ]);
 
-        // Загружаем units.json
-        const unitsUrl = chrome.runtime.getURL('units.json');
-        UNITS = await fetch(unitsUrl).then(r => r.json());
+        // Читаем переопределения из storage
+        const stored = await new Promise(resolve =>
+            chrome.storage.local.get(['sites', 'units'], resolve)
+        );
+
+        const sites = stored.sites ?? defaultSites;
+        UNITS = stored.units ?? defaultUnits;
 
         const hostname = window.location.hostname;
 
-        // Сначала проверяем домен
         for (const [name, config] of Object.entries(sites)) {
             if (config.domains?.some(domain => hostname.includes(domain))) {
                 console.log(`✅ определён сайт по домену — ${name}`);
@@ -25,7 +30,6 @@ async function loadSelectors() {
             }
         }
 
-        // Затем по структуре DOM — fallback для неизвестных регионов
         for (const [name, config] of Object.entries(sites)) {
             if (document.querySelector(config.tile)) {
                 console.log(`✅ определён сайт по DOM — ${name}`);
@@ -37,7 +41,7 @@ async function loadSelectors() {
         console.warn('⚠️ сайт не распознан:', hostname);
 
     } catch (e) {
-        console.error('⚠️ ошибка загрузки sites.json:', e);
+        console.error('⚠️ ошибка загрузки конфига:', e);
     }
 }
 
