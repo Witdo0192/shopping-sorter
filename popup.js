@@ -1,5 +1,8 @@
 document.addEventListener('DOMContentLoaded', function () {
     const status = document.getElementById('status');
+    document.getElementById('settings').addEventListener('click', () => {
+        chrome.runtime.openOptionsPage();
+    });
 
     function openPopup() {
         status.textContent = 'Открываем...';

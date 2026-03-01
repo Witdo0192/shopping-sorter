@@ -30,5 +30,14 @@
         "price": "p[data-qa=\"product-price-current\"]",
         "title": "div.T3uC-8 > a > span._text_5vy1f_54",
         "link": "div.T3uC-8 > a.Glm7SF"
+    },
+        "lamoda": {
+        "domains": [
+            "lamoda.ru"
+        ],
+        "tile": "div._gridItem_1l7ym_11",
+        "price": "span.x-product-card-description__price-new",
+        "title": "span.product-card__name",
+        "link": "a.product-card__link"
     }
 }
