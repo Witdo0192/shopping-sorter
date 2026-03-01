@@ -2,12 +2,17 @@ console.log('✅ Shopping фильтр content.js загружен');
 
 // ─── Селекторы загружаются из sites.json ──────────────────────────────────────
 let SELECTORS = null;
+let UNITS = null;
 
 async function loadSelectors() {
     try {
         const url = chrome.runtime.getURL('sites.json');
         const response = await fetch(url);
         const sites = await response.json();
+
+        // Загружаем units.json
+        const unitsUrl = chrome.runtime.getURL('units.json');
+        UNITS = await fetch(unitsUrl).then(r => r.json());
 
         const hostname = window.location.hostname;
 
@@ -124,81 +129,100 @@ function getPrice(tile) {
     return parseInt(priceSpan?.textContent.replace(/[^\d]/g, '') || '99999999');
 }
 
-function parseWeight(title) {
-    if (!title) return null;
+function parseUnit(title) {
+    if (!title || !UNITS) return null;
     const t = title.toLowerCase();
 
-    // (5 + 5 кг), (1 + 2 + 3 г) — сначала скобки
-    const plusMatch = t.match(/\(([\d\s\+\.,]+)\s*(кг|г|гр)\)/);
-    if (plusMatch) {
-        const multiplier = plusMatch[2] === 'кг' ? 1000 : 1;
-        const total = plusMatch[1]
-            .split('+')
-            .reduce((sum, part) => sum + parseFloat(part.replace(',', '.').trim()), 0);
-        return { grams: total * multiplier, unit: 'g' };
+    // Строим объединённый список всех единиц с их категорией и множителем
+    const allUnits = [];
+    for (const [category, config] of Object.entries(UNITS)) {
+        for (const [unit, multiplier] of Object.entries(config.units)) {
+            allUnits.push({ unit, multiplier, category, base: config.base });
+        }
     }
 
-    // 78 г х 3 шт, 100г x 5 шт — вес × количество
-    const weightXCount = t.match(/(\d+[\.,]?\d*)\s*(кг|г|гр)\s*[xх×]\s*(\d+)\s*шт/);
-    if (weightXCount) {
-        const weight = parseFloat(weightXCount[1].replace(',', '.'));
-        const unit = weightXCount[2];
-        const count = parseFloat(weightXCount[3]);
-        const grams = unit === 'кг' ? weight * 1000 : weight;
-        return { grams: grams * count, unit: 'g' };
-    }
+    // Сортируем по длине — длинные единицы проверяем первыми (литров > литра > л)
+    allUnits.sort((a, b) => b.unit.length - a.unit.length);
 
-    // 3 x 100г, 4х85г, 2шт по 400г — количество × вес
-    const multiMatch = t.match(/(\d+)\s*(?:шт(?:ук)?\.?\s*)?(?:[xх]|по)\s*(\d+[\.,]?\d*)\s*(кг|г|гр)/);
-    if (multiMatch) {
-        const count = parseFloat(multiMatch[1]);
-        const weight = parseFloat(multiMatch[2].replace(',', '.'));
-        const grams = multiMatch[3] === 'кг' ? weight * 1000 : weight;
-        return { grams: count * grams, unit: 'g' };
-    }
+    // Строим регекс из всех единиц
+    const unitsPattern = allUnits.map(u => u.unit).join('|');
 
-    // Убираем диапазоны и характеристики товара перед поиском одиночного веса
-    const bracketPattern = /\([^)]*\d+[\.,]?\d*\s*(кг|г|гр)[^)]*\)/g; // (до 5 кг)
-    const rangePattern = /\d+\s*[-–]\s*\d+[\.,]?\d*\s*(кг|г|гр)/g;  // 6-10 кг
-    const upToPattern = /до\s*\d+[\.,]?\d*\s*(кг|г|гр)/g;           // до 5 кг
-    const plusPattern = /\d+[\.,]?\d*\s*\+\s*(кг|г|гр)/g;           // 15+ кг
+    // Убираем характеристики-диапазоны перед поиском
+    const bracketPattern = new RegExp(`\\([^)]*\\d+[\\.,]?\\d*\\s*(${unitsPattern})[^)]*\\)`, 'g');
+    const rangePattern = new RegExp(`\\d+\\s*[-–]\\s*\\d+[\\.,]?\\d*\\s*(${unitsPattern})`, 'g');
+    const upToPattern = new RegExp(`до\\s*\\d+[\\.,]?\\d*\\s*(${unitsPattern})`, 'g');
+    const plusCharPattern = new RegExp(`\\d+[\\.,]?\\d*\\s*\\+\\s*(${unitsPattern})`, 'g');
 
-    const withoutCharacteristics = t
+    const clean = t
         .replace(bracketPattern, '')
         .replace(rangePattern, '')
         .replace(upToPattern, '')
-        .replace(plusPattern, '');
+        .replace(plusCharPattern, '');
 
-    // 2 кг, 500г, 1.5кг — одиночный вес
-    const singleMatch = withoutCharacteristics.match(/(\d+[\.,]?\d*)\s*(кг|г|гр)/);
-    if (singleMatch) {
-        const weight = parseFloat(singleMatch[1].replace(',', '.'));
-        const grams = singleMatch[2] === 'кг' ? weight * 1000 : weight;
-        return { grams, unit: 'g' };
+    function findUnit(str) {
+        for (const u of allUnits) {
+            // Ищем с границами слова
+            const re = new RegExp(`(\\d+[\\.,]?\\d*)\\s*${u.unit}(?![а-яёa-z])`, 'i');
+            const m = str.match(re);
+            if (m) return { value: parseFloat(m[1].replace(',', '.')), ...u };
+        }
+        return null;
     }
 
-    // Штучный товар: "5 шт", "10 таблеток", "30 капсул" и т.д.
-    const pieceMatch = t.match(/(\d+)\s*(шт(?:ук)?|табл(?:еток|етки)?|капсул|саше|пакет(?:ик)?|порци|упаковк)/);
-    if (pieceMatch) {
-        return { grams: parseFloat(pieceMatch[1]), unit: 'pcs' };
+    // (5 + 5 кг), (1 + 2 + 3 г) — скобки с суммой
+    const plusMatch = t.match(new RegExp(`\\(([\\d\\s\\+\\.,]+)\\s*(${unitsPattern})\\)`));
+    if (plusMatch) {
+        const found = allUnits.find(u => u.unit === plusMatch[2]);
+        if (found) {
+            const total = plusMatch[1]
+                .split('+')
+                .reduce((sum, part) => sum + parseFloat(part.replace(',', '.').trim()), 0);
+            return { value: total * found.multiplier, category: found.category, base: found.base };
+        }
+    }
+
+    // 78 г х 3 шт — вес/объём × количество
+    const weightXCount = clean.match(new RegExp(`(\\d+[\\.,]?\\d*)\\s*(${unitsPattern})\\s*[xх×]\\s*(\\d+)\\s*шт`));
+    if (weightXCount) {
+        const found = allUnits.find(u => u.unit === weightXCount[2]);
+        if (found) {
+            const val = parseFloat(weightXCount[1].replace(',', '.')) * found.multiplier;
+            return { value: val * parseFloat(weightXCount[3]), category: found.category, base: found.base };
+        }
+    }
+
+    // 3 x 100г, 2шт по 400г — количество × вес/объём
+    const multiMatch = clean.match(new RegExp(`(\\d+)\\s*(?:шт(?:ук)?\\.?\\s*)?(?:[xх]|по)\\s*(\\d+[\\.,]?\\d*)\\s*(${unitsPattern})`));
+    if (multiMatch) {
+        const found = allUnits.find(u => u.unit === multiMatch[3]);
+        if (found) {
+            const val = parseFloat(multiMatch[2].replace(',', '.')) * found.multiplier;
+            return { value: parseFloat(multiMatch[1]) * val, category: found.category, base: found.base };
+        }
+    }
+
+    // Одиночное значение
+    const single = findUnit(clean);
+    if (single) {
+        return { value: single.value * single.multiplier, category: single.category, base: single.base };
     }
 
     return null;
 }
 
-function getPricePerGram(tile) {
+function getPricePerUnit(tile) {
     if (!SELECTORS) return null;
     const price = getPrice(tile);
     const title = getTileTitle(tile);
-    const result = parseWeight(title);
+    const result = parseUnit(title);
     if (!result || price === 999999) return null;
-    return { value: price / result.grams, unit: result.unit };
+    return { value: price / result.value, category: result.category, base: result.base };
 }
 
 function getSortValue(tile, mode) {
     if (mode === 'asc' || mode === 'desc') return getPrice(tile);
     if (mode === 'per-gram-asc' || mode === 'per-gram-desc') {
-        const ppg = getPricePerGram(tile);
+        const ppg = getPricePerUnit(tile);
         return ppg?.value ?? Infinity;
     }
     return getPrice(tile);
@@ -423,9 +447,6 @@ function createSortedProductsPopup(mode = 'asc') {
     searchRow.appendChild(clearBtn);
     searchRow.appendChild(hint);
 
-    // Строка фильтров по типу товара
-    const typeFilter = { g: true, pcs: true, none: true };
-
     const typeRow = document.createElement('div');
     typeRow.style.cssText = 'display:flex; gap:8px; align-items:center; flex-wrap:wrap;';
 
@@ -452,14 +473,53 @@ function createSortedProductsPopup(mode = 'asc') {
         return btn;
     }
 
-    const btnG = createTypeBtn('g', '⚖️ По весу');
-    const btnPcs = createTypeBtn('pcs', '🔢 Штучные');
-    const btnNone = createTypeBtn('none', '❓ Без величины');
+    // Строка фильтров по типу измерения товара
+    const toggleAllBtn = document.createElement('button');
+    toggleAllBtn.textContent = '✓ Все';
+    toggleAllBtn.style.cssText = `
+    padding: 5px 12px; border: 2px solid #888; border-radius: 20px;
+    cursor: pointer; font-size: 12px; font-weight: bold;
+    background: #888; color: white; transition: all 0.15s;
+`;
+    toggleAllBtn.addEventListener('click', () => {
+        const allOn = Object.values(typeFilter).every(v => v);
+        const newState = !allOn;
+        for (const key of Object.keys(typeFilter)) {
+            typeFilter[key] = newState;
+        }
+        // Обновляем стили всех кнопок
+        for (const [category, btn] of Object.entries(typeBtns)) {
+            btn.style.background = typeFilter[category] ? '#4CAF50' : 'transparent';
+            btn.style.color = typeFilter[category] ? 'white' : '#4CAF50';
+        }
+        toggleAllBtn.textContent = newState ? '✓ Все' : '○ Все';
+        toggleAllBtn.style.background = newState ? '#888' : 'transparent';
+        toggleAllBtn.style.color = newState ? 'white' : '#888';
+        renderTiles(getFilteredAndSorted(searchInput.value));
+    });
 
     typeRow.appendChild(typeLabel);
-    typeRow.appendChild(btnG);
-    typeRow.appendChild(btnPcs);
+    typeRow.appendChild(toggleAllBtn);
+
+    const typeFilter = {};
+    const typeBtns = {};
+
+    for (const [category, config] of Object.entries(UNITS)) {
+        typeFilter[category] = true;
+    }
+    typeFilter.none = true;
+
+    for (const [category, config] of Object.entries(UNITS)) {
+        const btn = createTypeBtn(category, config.label);
+        typeBtns[category] = btn;
+        typeRow.appendChild(btn);
+    }
+
+
+    const btnNone = createTypeBtn('none', '❓ Без величины');
+    typeBtns.none = btnNone;
     typeRow.appendChild(btnNone);
+
 
     header.appendChild(topRow);
     header.appendChild(sortRow);
@@ -527,17 +587,35 @@ function createSortedProductsPopup(mode = 'asc') {
         }
 
         tiles = tiles.filter(tile => {
-            const result = parseWeight(getTileTitle(tile));
+            const result = parseUnit(getTileTitle(tile));
             if (!result) return typeFilter.none;
-            if (result.unit === 'g') return typeFilter.g;
-            if (result.unit === 'pcs') return typeFilter.pcs;
-            return true;
+            return typeFilter[result.category] ?? true;
         });
 
         tiles.sort((a, b) => {
+            const isPerUnit = currentMode.includes('per-gram');
+            const desc = currentMode.includes('desc');
+
+            if (isPerUnit) {
+                const unitA = parseUnit(getTileTitle(a));
+                const unitB = parseUnit(getTileTitle(b));
+                const hasA = !!unitA;
+                const hasB = !!unitB;
+
+                // Товары без величины — в конец
+                if (hasA && !hasB) return -1;
+                if (!hasA && hasB) return 1;
+
+                // Оба без величины — сортируем по цене с учётом направления
+                if (!hasA && !hasB) {
+                    const diff = getPrice(a) - getPrice(b);
+                    return desc ? -diff : diff;
+                }
+            }
+
             const valA = getSortValue(a, currentMode);
             const valB = getSortValue(b, currentMode);
-            return currentMode.includes('desc') ? valB - valA : valA - valB;
+            return desc ? valB - valA : valA - valB;
         });
 
         return tiles;
@@ -558,17 +636,18 @@ function createSortedProductsPopup(mode = 'asc') {
             });
         }
 
-        const counts = { g: 0, pcs: 0, none: 0 };
+        const counts = { none: 0 };
+        for (const category of Object.keys(UNITS)) counts[category] = 0;
+
         allFiltered.forEach(tile => {
-            const result = parseWeight(getTileTitle(tile));
+            const result = parseUnit(getTileTitle(tile));
             if (!result) counts.none++;
-            else if (result.unit === 'g') counts.g++;
-            else if (result.unit === 'pcs') counts.pcs++;
+            else counts[result.category] = (counts[result.category] || 0) + 1;
         });
 
-        btnG.textContent = `${btnG.dataset.label} (${counts.g})`;
-        btnPcs.textContent = `${btnPcs.dataset.label} (${counts.pcs})`;
-        btnNone.textContent = `${btnNone.dataset.label} (${counts.none})`;
+        for (const [category, btn] of Object.entries(typeBtns)) {
+            btn.textContent = `${btn.dataset.label} (${counts[category] || 0})`;
+        }
     }
 
     function renderTiles(tiles) {
@@ -578,24 +657,25 @@ function createSortedProductsPopup(mode = 'asc') {
             const wrap = document.createElement('div');
             wrap.style.cssText = 'position:relative;';
 
-            const ppg = getPricePerGram(tile);
+            const ppg = getPricePerUnit(tile);
             if (ppg !== null) {
                 const currency = detectCurrency();
                 const badge = document.createElement('div');
                 badge.className = 'ppg-badge';
-                const priceLabel = ppg.unit === 'pcs' ? `${currency}/шт` : `${currency}/г`;
-                const weight = parseWeight(getTileTitle(tile));
-                const weightLabel = weight
-                    ? ppg.unit === 'pcs'
-                        ? `${weight.grams} шт`
-                        : weight.grams >= 1000
-                            ? `${(weight.grams / 1000).toFixed(1)} кг`
-                            : `${weight.grams} г`
+                const priceLabel = `${currency}/${ppg.base}`;
+                const result = parseUnit(getTileTitle(tile));
+                const weightLabel = result
+                    ? `${result.value >= 1000 && ppg.base === 'г'
+                        ? (result.value / 1000).toFixed(1) + ' кг'
+                        : result.value >= 1000 && ppg.base === 'мл'
+                            ? (result.value / 1000).toFixed(1) + ' л'
+                            : result.value + ' ' + ppg.base}`
                     : '';
                 badge.innerHTML = `${ppg.value.toFixed(2)} ${priceLabel}${weightLabel ? `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">${weightLabel}</span>` : ''}`;
                 badge.style.whiteSpace = 'pre';
                 wrap.appendChild(badge);
             }
+
 
             const clone = tile.cloneNode(true);
 
