@@ -1,16 +1,34 @@
 {
     "ozon": {
-        "domains": ["ozon.ru", "ozon.kz", "ozon.de", "ozon.by"],
-        "tile":  "div.tile-root",
+        "domains": [
+            "ozon.ru",
+            "ozon.kz",
+            "ozon.de",
+            "ozon.by"
+        ],
+        "tile": "div.tile-root",
         "price": "span.c35_3_12-a1",
         "title": "span.tsBody500Medium",
-        "link":  "a[href]"
+        "link": "a[href]"
     },
     "wildberries": {
-        "domains": ["wildberries.ru", "wildberries.by", "wildberries.kz"],
-        "tile":  "article.product-card",
+        "domains": [
+            "wildberries.ru",
+            "wildberries.by",
+            "wildberries.kz"
+        ],
+        "tile": "article.product-card",
         "price": "ins.price__lower-price",
         "title": "span.product-card__name",
-        "link":  "a.product-card__link"
+        "link": "a.product-card__link"
+    },
+        "vseinstrumenti": {
+        "domains": [
+            "vseinstrumenti.ru"
+        ],
+        "tile": "div._item_2k2ln_8",
+        "price": "p[data-qa=\"product-price-current\"]",
+        "title": "div.T3uC-8 > a > span._text_5vy1f_54",
+        "link": "div.T3uC-8 > a.Glm7SF"
     }
 }

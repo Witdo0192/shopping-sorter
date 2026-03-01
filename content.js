@@ -1,4 +1,4 @@
-console.log('✅ Ozon Sorter content.js загружен');
+console.log('✅ Shopping фильтр content.js загружен');
 
 // ─── Селекторы загружаются из sites.json ──────────────────────────────────────
 let SELECTORS = null;
@@ -81,7 +81,13 @@ function collectTiles() {
         if (!key) return;
         if (!seenTiles.has(key) || !isTileValid(seenTiles.get(key))) {
             if (isTileValid(tile)) {
-                seenTiles.set(key, tile.cloneNode(true));
+                tile.querySelectorAll('img[data-url]').forEach(img => {
+                    img.src = img.dataset.url;
+                });
+                const clone = tile.cloneNode(true);
+                clone.style.width = '';        // ← сбрасываем инлайн ширину
+                clone.style.marginRight = '';  // ← сбрасываем инлайн отступ
+                seenTiles.set(key, clone);
             }
         }
     });
@@ -113,9 +119,9 @@ function detectCurrency() {
 }
 
 function getPrice(tile) {
-    if (!SELECTORS) return 999999;
+    if (!SELECTORS) return 99999999;
     const priceSpan = tile.querySelector(SELECTORS.price);
-    return parseInt(priceSpan?.textContent.replace(/[^\d]/g, '') || '999999');
+    return parseInt(priceSpan?.textContent.replace(/[^\d]/g, '') || '99999999');
 }
 
 function parseWeight(title) {
@@ -132,7 +138,7 @@ function parseWeight(title) {
         return { grams: total * multiplier, unit: 'g' };
     }
 
-    // 78 г х 3 шт, 100г x 5 шт — вес × количество (новый паттерн!)
+    // 78 г х 3 шт, 100г x 5 шт — вес × количество
     const weightXCount = t.match(/(\d+[\.,]?\d*)\s*(кг|г|гр)\s*[xх×]\s*(\d+)\s*шт/);
     if (weightXCount) {
         const weight = parseFloat(weightXCount[1].replace(',', '.'));
@@ -151,15 +157,27 @@ function parseWeight(title) {
         return { grams: count * grams, unit: 'g' };
     }
 
-    // 2 кг, 500г, 1.5кг — одиночный вес (последним!)
-    const singleMatch = t.match(/(\d+[\.,]?\d*)\s*(кг|г|гр)/);
+    // Убираем диапазоны и характеристики товара перед поиском одиночного веса
+    const bracketPattern = /\([^)]*\d+[\.,]?\d*\s*(кг|г|гр)[^)]*\)/g; // (до 5 кг)
+    const rangePattern = /\d+\s*[-–]\s*\d+[\.,]?\d*\s*(кг|г|гр)/g;  // 6-10 кг
+    const upToPattern = /до\s*\d+[\.,]?\d*\s*(кг|г|гр)/g;           // до 5 кг
+    const plusPattern = /\d+[\.,]?\d*\s*\+\s*(кг|г|гр)/g;           // 15+ кг
+
+    const withoutCharacteristics = t
+        .replace(bracketPattern, '')
+        .replace(rangePattern, '')
+        .replace(upToPattern, '')
+        .replace(plusPattern, '');
+
+    // 2 кг, 500г, 1.5кг — одиночный вес
+    const singleMatch = withoutCharacteristics.match(/(\d+[\.,]?\d*)\s*(кг|г|гр)/);
     if (singleMatch) {
         const weight = parseFloat(singleMatch[1].replace(',', '.'));
         const grams = singleMatch[2] === 'кг' ? weight * 1000 : weight;
         return { grams, unit: 'g' };
     }
 
-    // Штучный товар
+    // Штучный товар: "5 шт", "10 таблеток", "30 капсул" и т.д.
     const pieceMatch = t.match(/(\d+)\s*(шт(?:ук)?|табл(?:еток|етки)?|капсул|саше|пакет(?:ик)?|порци|упаковк)/);
     if (pieceMatch) {
         return { grams: parseFloat(pieceMatch[1]), unit: 'pcs' };
@@ -202,12 +220,12 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 // ─── Главная функция ───────────────────────────────────────────────────────────
 function createSortedProductsPopup(mode = 'asc') {
     document.getElementById('products-sorted-popup')?.remove();
-    document.getElementById('ozon-sorter-style')?.remove();
+    document.getElementById('shopper-sorter-style')?.remove();
 
     if (seenTiles.size === 0) return 0;
 
     const style = document.createElement('style');
-    style.id = 'ozon-sorter-style';
+    style.id = 'shopper-sorter-style';
     style.textContent = `
         @keyframes slideIn {
             from { opacity: 0; transform: scale(0.8) translateY(-50px); }
@@ -242,6 +260,11 @@ function createSortedProductsPopup(mode = 'asc') {
             pointer-events: none;
         }
     `;
+    //     style.textContent += `
+    //     #products-sorted-popup ${SELECTORS.link} {
+    //         pointer-events: none !important;
+    //     }
+    // `;
     document.head.appendChild(style);
 
     const overlay = document.createElement('div');
@@ -322,9 +345,9 @@ function createSortedProductsPopup(mode = 'asc') {
     }
 
     const sortBtns = [
-        ['asc',           '💰 Цена ↑'],
-        ['desc',          '💰 Цена ↓'],
-        ['per-gram-asc',  '⚖️ Цена/вел. ↑'],
+        ['asc', '💰 Цена ↑'],
+        ['desc', '💰 Цена ↓'],
+        ['per-gram-asc', '⚖️ Цена/вел. ↑'],
         ['per-gram-desc', '⚖️ Цена/вел. ↓'],
     ].map(([m, label]) => [m, createSortBtn(m, label)]);
 
@@ -362,16 +385,16 @@ function createSortedProductsPopup(mode = 'asc') {
         position: relative;
     `;
 
-    const tooltip = document.createElement('div');
-    tooltip.style.cssText = `
-        display: none; position: absolute; top: calc(100% + 8px); left: 0;
+    const searchTooltip = document.createElement('div');
+    searchTooltip.style.cssText = `
+        display: none; position: absolute; top: calc(100% + 8px); right: 0;
         background: #333; color: white; padding: 10px 14px;
         border-radius: 8px; font-size: 12px; line-height: 1.6;
         white-space: pre; z-index: 100000;
         box-shadow: 0 4px 12px rgba(0,0,0,0.3);
         pointer-events: none;
     `;
-    tooltip.textContent = `Спецсимволы:
+    searchTooltip.textContent = `Спецсимволы:
   *  — любое кол-во символов     farm* → farmina, farmland
   ?  — ровно один символ         кошк? → кошка, кошки
   !слово  — исключить слово       !собак*
@@ -392,9 +415,9 @@ function createSortedProductsPopup(mode = 'asc') {
   !("сухой корм"|"влажный корм"|курица) ягнёнок "vet life"
   (hill*|royal*) кошк* !sobaka`;
 
-    hint.appendChild(tooltip);
-    hint.addEventListener('mouseenter', () => tooltip.style.display = 'block');
-    hint.addEventListener('mouseleave', () => tooltip.style.display = 'none');
+    hint.appendChild(searchTooltip);
+    hint.addEventListener('mouseenter', () => searchTooltip.style.display = 'block');
+    hint.addEventListener('mouseleave', () => searchTooltip.style.display = 'none');
 
     searchRow.appendChild(searchInput);
     searchRow.appendChild(clearBtn);
@@ -429,8 +452,8 @@ function createSortedProductsPopup(mode = 'asc') {
         return btn;
     }
 
-    const btnG    = createTypeBtn('g',    '⚖️ По весу');
-    const btnPcs  = createTypeBtn('pcs',  '🔢 Штучные');
+    const btnG = createTypeBtn('g', '⚖️ По весу');
+    const btnPcs = createTypeBtn('pcs', '🔢 Штучные');
     const btnNone = createTypeBtn('none', '❓ Без величины');
 
     typeRow.appendChild(typeLabel);
@@ -451,6 +474,42 @@ function createSortedProductsPopup(mode = 'asc') {
     overlay.appendChild(popup);
     document.body.appendChild(overlay);
 
+    // Кастомный тултип для названий карточек
+    const tileTooltip = document.createElement('div');
+    tileTooltip.style.cssText = `
+    display: none; position: fixed; z-index: 100001;
+    background: rgba(0,0,0,0.85); color: white;
+    padding: 6px 10px; border-radius: 6px;
+    font-size: 12px; line-height: 1.4; max-width: 300px;
+    pointer-events: none; white-space: normal;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+`;
+    document.body.appendChild(tileTooltip);
+
+    let tooltipTimer = null;
+
+    productsContainer.addEventListener('mouseover', (e) => {
+        const tooltipEl = e.target.closest('[data-tooltip]');
+        if (!tooltipEl) return;
+        clearTimeout(tooltipTimer);
+        tooltipTimer = setTimeout(() => {
+            tileTooltip.textContent = tooltipEl.getAttribute('data-tooltip');
+            tileTooltip.style.display = 'block';
+        }, 100);
+    });
+
+    productsContainer.addEventListener('mousemove', (e) => {
+        tileTooltip.style.left = (e.clientX + 12) + 'px';
+        tileTooltip.style.top = (e.clientY + 12) + 'px';
+    });
+
+    productsContainer.addEventListener('mouseleave', (e) => {
+        const wrap = e.target.closest('[data-tooltip]');
+        if (!wrap) return;
+        clearTimeout(tooltipTimer);
+        tileTooltip.style.display = 'none';
+    }, true);
+
     // ─── Фильтрация и сортировка ───────────────────────────────────────────────
     function getFilteredAndSorted(searchQuery) {
         if (!SELECTORS) return [];
@@ -469,8 +528,8 @@ function createSortedProductsPopup(mode = 'asc') {
 
         tiles = tiles.filter(tile => {
             const result = parseWeight(getTileTitle(tile));
-            if (!result)               return typeFilter.none;
-            if (result.unit === 'g')   return typeFilter.g;
+            if (!result) return typeFilter.none;
+            if (result.unit === 'g') return typeFilter.g;
             if (result.unit === 'pcs') return typeFilter.pcs;
             return true;
         });
@@ -502,13 +561,13 @@ function createSortedProductsPopup(mode = 'asc') {
         const counts = { g: 0, pcs: 0, none: 0 };
         allFiltered.forEach(tile => {
             const result = parseWeight(getTileTitle(tile));
-            if (!result)               counts.none++;
-            else if (result.unit === 'g')   counts.g++;
+            if (!result) counts.none++;
+            else if (result.unit === 'g') counts.g++;
             else if (result.unit === 'pcs') counts.pcs++;
         });
 
-        btnG.textContent    = `${btnG.dataset.label} (${counts.g})`;
-        btnPcs.textContent  = `${btnPcs.dataset.label} (${counts.pcs})`;
+        btnG.textContent = `${btnG.dataset.label} (${counts.g})`;
+        btnPcs.textContent = `${btnPcs.dataset.label} (${counts.pcs})`;
         btnNone.textContent = `${btnNone.dataset.label} (${counts.none})`;
     }
 
@@ -538,7 +597,28 @@ function createSortedProductsPopup(mode = 'asc') {
                 wrap.appendChild(badge);
             }
 
-            wrap.appendChild(tile.cloneNode(true));
+            const clone = tile.cloneNode(true);
+
+            const fullTitle = getTileTitle(tile);
+            if (fullTitle) {
+                wrap.setAttribute('data-tooltip', fullTitle);
+            }
+
+            // Добавляем кликабельную ссылку на картинку
+            const linkEl = clone.querySelector(SELECTORS.link);
+            const imgEl = clone.querySelector('img');
+            if (linkEl && imgEl) {
+                const href = linkEl.getAttribute('href');
+                const a = document.createElement('a');
+                a.href = href;
+                a.target = '_blank';
+                a.rel = 'noopener';
+                a.style.cssText = 'display:block; pointer-events: auto !important;';
+                imgEl.parentNode.insertBefore(a, imgEl);
+                a.appendChild(imgEl);
+            }
+
+            wrap.appendChild(clone);
             productsContainer.appendChild(wrap);
         });
 
@@ -571,6 +651,7 @@ function createSortedProductsPopup(mode = 'asc') {
         window.scrollTo(0, scrollY);
         overlay.remove();
         style.remove();
+        tileTooltip.remove();
         document.removeEventListener('keydown', escHandler);
     }
 
