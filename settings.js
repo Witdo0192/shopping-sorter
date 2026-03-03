@@ -23,16 +23,20 @@ function setEditor(key, value, isCustom) {
     const editor = document.getElementById(key + 'Editor');
     editor.value = JSON.stringify(value, null, 4);
     updateLines(key);
-    const badge = document.getElementById(key + 'Badge');
-    badge.textContent = isCustom ? 'изменено' : 'дефолт';
-    badge.className = 'badge ' + (isCustom ? 'badge-custom' : 'badge-default');
+    const tab = document.getElementById('tab-' + key);
+    if (isCustom) {
+        tab.style.borderTop = '2px solid var(--accent)';
+        tab.title = 'Есть изменения';
+    } else {
+        tab.style.borderTop = '';
+        tab.title = 'Дефолтные настройки';
+    }
 }
-
 function updateLines(key) {
     const editor = document.getElementById(key + 'Editor');
     const lines = document.getElementById(key + 'Lines');
     const count = editor.value.split('\n').length;
-    lines.textContent = Array.from({length: count}, (_, i) => i + 1).join('\n');
+    lines.textContent = Array.from({ length: count }, (_, i) => i + 1).join('\n');
 }
 
 function validate(key) {
@@ -109,21 +113,38 @@ function showToast(msg, type = '') {
     toastTimer = setTimeout(() => { toast.className = 'toast'; }, 2500);
 }
 
-// Привязка кнопок
-document.addEventListener('DOMContentLoaded', () => {
-    document.getElementById('sitesEditor').addEventListener('input', () => updateLines('sites'));
-    document.getElementById('unitsEditor').addEventListener('input', () => updateLines('units'));
-
-    document.getElementById('sitesValidate').addEventListener('click', () => validate('sites'));
-    document.getElementById('sitesSave').addEventListener('click', () => saveOne('sites'));
-    document.getElementById('sitesReset').addEventListener('click', () => resetOne('sites'));
-
-    document.getElementById('unitsValidate').addEventListener('click', () => validate('units'));
-    document.getElementById('unitsSave').addEventListener('click', () => saveOne('units'));
-    document.getElementById('unitsReset').addEventListener('click', () => resetOne('units'));
-
-    document.getElementById('saveAll').addEventListener('click', saveAll);
-    document.getElementById('resetAll').addEventListener('click', resetAll);
-
-    init();
+// Переключение вкладок
+document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+        const key = tab.dataset.tab;
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+        tab.classList.add('active');
+        document.getElementById('panel-' + key).classList.add('active');
+    });
 });
+
+// Привязка кнопок
+document.getElementById('sitesEditor').addEventListener('input', () => updateLines('sites'));
+document.getElementById('unitsEditor').addEventListener('input', () => updateLines('units'));
+
+document.getElementById('sitesValidate').addEventListener('click', () => validate('sites'));
+document.getElementById('sitesSave').addEventListener('click', () => saveOne('sites'));
+document.getElementById('sitesReset').addEventListener('click', () => resetOne('sites'));
+
+document.getElementById('unitsValidate').addEventListener('click', () => validate('units'));
+document.getElementById('unitsSave').addEventListener('click', () => saveOne('units'));
+document.getElementById('unitsReset').addEventListener('click', () => resetOne('units'));
+
+document.getElementById('saveAll').addEventListener('click', saveAll);
+document.getElementById('resetAll').addEventListener('click', resetAll);
+
+['sites', 'units'].forEach(key => {
+    const editor = document.getElementById(key + 'Editor');
+    const lines = document.getElementById(key + 'Lines');
+    editor.addEventListener('scroll', () => {
+        lines.scrollTop = editor.scrollTop;
+    });
+});
+
+init();
