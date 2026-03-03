@@ -2,12 +2,20 @@
     "ozon": {
         "domains": [
             "ozon.ru",
-            "ozon.kz",
             "ozon.de",
             "ozon.by"
         ],
         "tile": "div.tile-root",
         "price": "span.c35_3_12-a1",
+        "title": "span.tsBody500Medium",
+        "link": "a[href]"
+    },
+    "ozon_kz": {
+        "domains": [
+            "ozon.kz"
+        ],
+        "tile": "div.tile-root",
+        "price": "div > span.c35_3_12-a1.tsHeadline400Small",
         "title": "span.tsBody500Medium",
         "link": "a[href]"
     },
@@ -22,7 +30,7 @@
         "title": "span.product-card__name",
         "link": "a.product-card__link"
     },
-        "vseinstrumenti": {
+    "vseinstrumenti": {
         "domains": [
             "vseinstrumenti.ru"
         ],
@@ -31,13 +39,31 @@
         "title": "div.T3uC-8 > a > span._text_5vy1f_54",
         "link": "div.T3uC-8 > a.Glm7SF"
     },
-        "lamoda": {
+    "lamoda": {
         "domains": [
             "lamoda.ru"
         ],
         "tile": "div._gridItem_1l7ym_11",
         "price": "span.x-product-card-description__price-new",
-        "title": "span.product-card__name",
-        "link": "a.product-card__link"
+        "title": "div.x-product-card-description__microdata-wrap > div.x-product-card-description__product-name",
+        "link": "div.x-product-card__link > a[role=\"link\"]"
+    },
+    "yarcheplus": {
+        "domains": [
+            "yarcheplus.ru"
+        ],
+        "tile": "div.product-card-template_size_big",
+        "price": "div.awDg02i5o > div.cwDg02i5o",
+        "title": "div.ckn2Ylc1S > div.doFy5xub4",
+        "link": "a.lkn2Ylc1S"
+    },
+        "megamarket": {
+        "domains": [
+            "megamarket.ru"
+        ],
+        "tile": "div[data-test=\"product-item\"]", 
+        "price": "div[data-test=\"product-price\"]",
+        "title": "div > a.catalog-item-regular-desktop__title-link",
+        "link": "div > a.catalog-item-regular-desktop__title-link" 
     }
 }

@@ -79,7 +79,7 @@ function getTileKey(tile) {
 
 function isTileValid(tile) {
     const hasTitle = !!getTileTitle(tile);
-    const hasPrice = getPrice(tile) !== 999999;
+    const hasPrice = getPrice(tile) !== 99999999;
     return hasTitle && hasPrice;
 }
 
@@ -130,7 +130,13 @@ function detectCurrency() {
 function getPrice(tile) {
     if (!SELECTORS) return 99999999;
     const priceSpan = tile.querySelector(SELECTORS.price);
-    return parseInt(priceSpan?.textContent.replace(/[^\d]/g, '') || '99999999');
+    const raw = priceSpan?.textContent ?? '';
+
+    const normalized = raw
+        .replace(/\s/g, '')      // убрать пробелы
+        .replace(',', '.');      // заменить запятую на точку
+
+    return parseFloat(normalized) || 99999999;
 }
 
 function parseUnit(title) {
@@ -219,7 +225,7 @@ function getPricePerUnit(tile) {
     const price = getPrice(tile);
     const title = getTileTitle(tile);
     const result = parseUnit(title);
-    if (!result || price === 999999) return null;
+    if (!result || price === 99999999) return null;
     return { value: price / result.value, category: result.category, base: result.base };
 }
 
@@ -282,6 +288,13 @@ function createSortedProductsPopup(mode = 'asc') {
         }
         #products-sorted-popup .ppg-badge {
             position: absolute; top: 8px; left: 8px; z-index: 10;
+            background: rgba(0,0,0,0.75); color: white;
+            padding: 3px 7px; border-radius: 4px;
+            font-size: 11px; font-weight: bold; font-family: sans-serif;
+            pointer-events: none;
+        }
+        #products-sorted-popup .ppg-debug {
+            position: absolute; top: 8px; right: 8px; z-index: 10;
             background: rgba(0,0,0,0.75); color: white;
             padding: 3px 7px; border-radius: 4px;
             font-size: 11px; font-weight: bold; font-family: sans-serif;
@@ -680,6 +693,45 @@ function createSortedProductsPopup(mode = 'asc') {
                 wrap.appendChild(badge);
             }
 
+            {
+                const debugBadge = document.createElement('div');
+                debugBadge.className = 'ppg-debug';
+
+                const safePpg = (ppg && typeof ppg === 'object')
+                    ? ppg
+                    : { value: null, category: '???', base: '???' };
+
+                const currency = detectCurrency?.() ?? '';
+                const price = getPrice?.(tile) ?? '';
+
+                const base = safePpg.base ?? '???';
+                const value = typeof safePpg.value === 'number'
+                    ? safePpg.value.toFixed(2)
+                    : '';
+
+                const priceLabel = base ? `${currency}/${base}` : '';
+
+                const result = parseUnit?.(getTileTitle?.(tile));
+                let weightLabel = '';
+
+                if (result && typeof result.value === 'number') {
+                    if (result.value >= 1000 && base === 'г') {
+                        weightLabel = (result.value / 1000).toFixed(1) + ' кг';
+                    } else if (result.value >= 1000 && base === 'мл') {
+                        weightLabel = (result.value / 1000).toFixed(1) + ' л';
+                    } else {
+                        weightLabel = result.value + ' ' + base;
+                    }
+                }
+
+                debugBadge.innerHTML =
+                    `цена1: ${value} ${priceLabel}` +
+                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">вес: ${weightLabel ?? '???'}</span>` +
+                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">цена2: ${price}&nbsp;</span>`;
+
+                debugBadge.style.whiteSpace = 'pre';
+                wrap.appendChild(debugBadge);
+            }
 
             const clone = tile.cloneNode(true);
 
