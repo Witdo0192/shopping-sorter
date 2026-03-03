@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru">
+
 <head>
   <meta charset="utf-8">
   <title>Shopping Sorter — Настройки</title>
@@ -21,7 +22,11 @@
       --display: 'Unbounded', sans-serif;
     }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
 
     body {
       font-family: var(--mono);
@@ -51,7 +56,10 @@
       font-weight: 600;
       letter-spacing: -0.5px;
     }
-    .logo span { color: var(--accent); }
+
+    .logo span {
+      color: var(--accent);
+    }
 
     .status-bar {
       display: flex;
@@ -60,14 +68,22 @@
       font-size: 12px;
       color: var(--text2);
     }
+
     .status-dot {
-      width: 8px; height: 8px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
       background: var(--text2);
       transition: background 0.3s;
     }
-    .status-dot.saved { background: var(--success); }
-    .status-dot.error { background: var(--danger); }
+
+    .status-dot.saved {
+      background: var(--success);
+    }
+
+    .status-dot.error {
+      background: var(--danger);
+    }
 
     .grid {
       display: grid;
@@ -76,7 +92,9 @@
     }
 
     @media (max-width: 768px) {
-      .grid { grid-template-columns: 1fr; }
+      .grid {
+        grid-template-columns: 1fr;
+      }
     }
 
     .card {
@@ -115,8 +133,16 @@
       font-weight: 600;
       letter-spacing: 0.5px;
     }
-    .badge-custom { background: rgba(124,106,247,0.2); color: var(--accent); }
-    .badge-default { background: rgba(78,205,196,0.2); color: var(--accent2); }
+
+    .badge-custom {
+      background: rgba(124, 106, 247, 0.2);
+      color: var(--accent);
+    }
+
+    .badge-default {
+      background: rgba(78, 205, 196, 0.2);
+      color: var(--accent2);
+    }
 
     .editor-wrap {
       position: relative;
@@ -141,11 +167,14 @@
       padding: 8px 20px;
       font-size: 11px;
       color: var(--danger);
-      background: rgba(255,71,87,0.08);
-      border-top: 1px solid rgba(255,71,87,0.2);
+      background: rgba(255, 71, 87, 0.08);
+      border-top: 1px solid rgba(255, 71, 87, 0.2);
       display: none;
     }
-    .error-msg.visible { display: block; }
+
+    .error-msg.visible {
+      display: block;
+    }
 
     .card-footer {
       padding: 12px 20px;
@@ -171,24 +200,39 @@
       background: var(--accent);
       color: white;
     }
-    .btn-save:hover { background: #6a59e0; }
-    .btn-save:active { transform: scale(0.97); }
+
+    .btn-save:hover {
+      background: #6a59e0;
+    }
+
+    .btn-save:active {
+      transform: scale(0.97);
+    }
 
     .btn-reset {
       background: transparent;
       color: var(--text2);
       border: 1px solid var(--border);
     }
-    .btn-reset:hover { color: var(--danger); border-color: var(--danger); }
+
+    .btn-reset:hover {
+      color: var(--danger);
+      border-color: var(--danger);
+    }
 
     .btn-validate {
       background: transparent;
       color: var(--accent2);
-      border: 1px solid rgba(78,205,196,0.3);
+      border: 1px solid rgba(78, 205, 196, 0.3);
     }
-    .btn-validate:hover { background: rgba(78,205,196,0.1); }
 
-    .spacer { flex: 1; }
+    .btn-validate:hover {
+      background: rgba(78, 205, 196, 0.1);
+    }
+
+    .spacer {
+      flex: 1;
+    }
 
     .toast {
       position: fixed;
@@ -206,12 +250,21 @@
       pointer-events: none;
       white-space: nowrap;
     }
+
     .toast.show {
       opacity: 1;
       transform: translateX(-50%) translateY(0);
     }
-    .toast.success { border-color: var(--success); color: var(--success); }
-    .toast.error { border-color: var(--danger); color: var(--danger); }
+
+    .toast.success {
+      border-color: var(--success);
+      color: var(--success);
+    }
+
+    .toast.error {
+      border-color: var(--danger);
+      color: var(--danger);
+    }
 
     .actions-global {
       display: flex;
@@ -226,20 +279,27 @@
       padding: 12px 28px;
       font-size: 13px;
     }
-    .btn-save-all:hover { background: #6a59e0; }
+
+    .btn-save-all:hover {
+      background: #6a59e0;
+    }
 
     .btn-reset-all {
       background: transparent;
       color: var(--danger);
-      border: 1px solid rgba(255,71,87,0.3);
+      border: 1px solid rgba(255, 71, 87, 0.3);
       padding: 12px 28px;
       font-size: 13px;
     }
-    .btn-reset-all:hover { background: rgba(255,71,87,0.08); }
+
+    .btn-reset-all:hover {
+      background: rgba(255, 71, 87, 0.08);
+    }
 
     .line-numbers {
       position: absolute;
-      left: 0; top: 0;
+      left: 0;
+      top: 0;
       padding: 20px 8px 20px 12px;
       font-size: 12px;
       line-height: 1.7;
@@ -250,206 +310,210 @@
       min-width: 40px;
     }
 
-    textarea { padding-left: 52px; }
+    textarea {
+      padding-left: 52px;
+    }
   </style>
 </head>
+
 <body>
-<div class="container">
-  <header>
-    <div class="logo">🛒 Shopping <span>Sorter</span> — настройки</div>
-    <div class="status-bar">
-      <div class="status-dot" id="statusDot"></div>
-      <span id="statusText">загрузка...</span>
-    </div>
-  </header>
+  <div class="container">
+    <header>
+      <div class="logo">🛒 Shopping <span>Sorter</span> — настройки</div>
+      <div class="status-bar">
+        <div class="status-dot" id="statusDot"></div>
+        <span id="statusText">загрузка...</span>
+      </div>
+    </header>
 
-  <div class="grid">
-    <!-- sites.json -->
-    <div class="card">
-      <div class="card-header">
-        <div class="card-title">sites.json</div>
-        <div class="card-badges">
-          <span class="badge badge-default" id="sitesBadge">дефолт</span>
+    <div class="grid">
+      <!-- sites.json -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">sites.json</div>
+          <div class="card-badges">
+            <span class="badge badge-default" id="sitesBadge">дефолт</span>
+          </div>
+        </div>
+        <div class="editor-wrap">
+          <div class="line-numbers" id="sitesLines">1</div>
+          <textarea id="sitesEditor" spellcheck="false"></textarea>
+        </div>
+        <div class="error-msg" id="sitesError"></div>
+        <div class="card-footer">
+          <button class="btn-validate" id="sitesValidate">✓ Проверить</button>
+          <div class="spacer"></div>
+          <button class="btn-reset" id="sitesReset">↺ Сбросить</button>
+          <button class="btn-save" id="sitesSave">💾 Сохранить</button>
         </div>
       </div>
-      <div class="editor-wrap">
-        <div class="line-numbers" id="sitesLines">1</div>
-        <textarea id="sitesEditor" spellcheck="false"></textarea>
-      </div>
-      <div class="error-msg" id="sitesError"></div>
-      <div class="card-footer">
-        <button class="btn-validate" onclick="validate('sites')">✓ Проверить</button>
-        <div class="spacer"></div>
-        <button class="btn-reset" onclick="resetOne('sites')">↺ Сбросить</button>
-        <button class="btn-save" onclick="saveOne('sites')">💾 Сохранить</button>
+
+      <!-- units.json -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">units.json</div>
+          <div class="card-badges">
+            <span class="badge badge-default" id="unitsBadge">дефолт</span>
+          </div>
+        </div>
+        <div class="editor-wrap">
+          <div class="line-numbers" id="unitsLines">1</div>
+          <textarea id="unitsEditor" spellcheck="false"></textarea>
+        </div>
+        <div class="error-msg" id="unitsError"></div>
+        <div class="card-footer">
+          <button class="btn-validate" id="unitsValidate">✓ Проверить</button>
+          <div class="spacer"></div>
+          <button class="btn-reset" id="unitsReset">↺ Сбросить</button>
+          <button class="btn-save" id="unitsSave">💾 Сохранить</button>
+        </div>
       </div>
     </div>
 
-    <!-- units.json -->
-    <div class="card">
-      <div class="card-header">
-        <div class="card-title">units.json</div>
-        <div class="card-badges">
-          <span class="badge badge-default" id="unitsBadge">дефолт</span>
-        </div>
-      </div>
-      <div class="editor-wrap">
-        <div class="line-numbers" id="unitsLines">1</div>
-        <textarea id="unitsEditor" spellcheck="false"></textarea>
-      </div>
-      <div class="error-msg" id="unitsError"></div>
-      <div class="card-footer">
-        <button class="btn-validate" onclick="validate('units')">✓ Проверить</button>
-        <div class="spacer"></div>
-        <button class="btn-reset" onclick="resetOne('units')">↺ Сбросить</button>
-        <button class="btn-save" onclick="saveOne('units')">💾 Сохранить</button>
-      </div>
+    <div class="actions-global">
+      <button class="btn-reset-all" id="resetAll">↺ Сбросить всё к стандартным</button>
+      <button class="btn-save-all" id="saveAll">💾 Сохранить всё</button>
     </div>
   </div>
 
-  <div class="actions-global">
-    <button class="btn-reset-all" onclick="resetAll()">↺ Сбросить всё к стандартным</button>
-    <button class="btn-save-all" onclick="saveAll()">💾 Сохранить всё</button>
-  </div>
-</div>
+  <div class="toast" id="toast"></div>
 
-<div class="toast" id="toast"></div>
+  <script>
+    let defaultSites = null;
+    let defaultUnits = null;
 
-<script>
-  let defaultSites = null;
-  let defaultUnits = null;
-
-  async function loadDefaults() {
-    const [s, u] = await Promise.all([
-      fetch(chrome.runtime.getURL('sites.json')).then(r => r.json()),
-      fetch(chrome.runtime.getURL('units.json')).then(r => r.json()),
-    ]);
-    defaultSites = s;
-    defaultUnits = u;
-  }
-
-  async function init() {
-    await loadDefaults();
-
-    chrome.storage.local.get(['sites', 'units'], (data) => {
-      const sitesVal = data.sites ?? defaultSites;
-      const unitsVal = data.units ?? defaultUnits;
-
-      setEditor('sites', sitesVal, !!data.sites);
-      setEditor('units', unitsVal, !!data.units);
-
-      setStatus('готово', false);
-    });
-  }
-
-  function setEditor(key, value, isCustom) {
-    const editor = document.getElementById(key + 'Editor');
-    editor.value = JSON.stringify(value, null, 4);
-    updateLines(key);
-
-    const badge = document.getElementById(key + 'Badge');
-    if (isCustom) {
-      badge.textContent = 'изменено';
-      badge.className = 'badge badge-custom';
-    } else {
-      badge.textContent = 'дефолт';
-      badge.className = 'badge badge-default';
+    async function loadDefaults() {
+      const [s, u] = await Promise.all([
+        fetch(chrome.runtime.getURL('sites.json')).then(r => r.json()),
+        fetch(chrome.runtime.getURL('units.json')).then(r => r.json()),
+      ]);
+      defaultSites = s;
+      defaultUnits = u;
     }
-  }
 
-  function updateLines(key) {
-    const editor = document.getElementById(key + 'Editor');
-    const lines = document.getElementById(key + 'Lines');
-    const count = editor.value.split('\n').length;
-    lines.textContent = Array.from({length: count}, (_, i) => i + 1).join('\n');
-  }
+    async function init() {
+      await loadDefaults();
 
-  document.getElementById('sitesEditor').addEventListener('input', () => updateLines('sites'));
-  document.getElementById('unitsEditor').addEventListener('input', () => updateLines('units'));
+      chrome.storage.local.get(['sites', 'units'], (data) => {
+        const sitesVal = data.sites ?? defaultSites;
+        const unitsVal = data.units ?? defaultUnits;
 
-  function validate(key) {
-    const editor = document.getElementById(key + 'Editor');
-    const errorEl = document.getElementById(key + 'Error');
-    try {
-      JSON.parse(editor.value);
-      errorEl.textContent = '';
-      errorEl.classList.remove('visible');
-      showToast('✓ JSON корректный', 'success');
-      return true;
-    } catch (e) {
-      errorEl.textContent = '✗ ' + e.message;
-      errorEl.classList.add('visible');
-      showToast('Ошибка в JSON', 'error');
-      return false;
+        setEditor('sites', sitesVal, !!data.sites);
+        setEditor('units', unitsVal, !!data.units);
+
+        setStatus('готово', false);
+      });
     }
-  }
 
-  function saveOne(key) {
-    if (!validate(key)) return;
-    const editor = document.getElementById(key + 'Editor');
-    const value = JSON.parse(editor.value);
-    chrome.storage.local.set({ [key]: value }, () => {
-      setEditor(key, value, true);
-      setStatus('сохранено', true);
-      showToast('💾 ' + key + ' сохранён', 'success');
-    });
-  }
+    function setEditor(key, value, isCustom) {
+      const editor = document.getElementById(key + 'Editor');
+      editor.value = JSON.stringify(value, null, 4);
+      updateLines(key);
 
-  function resetOne(key) {
-    const def = key === 'sites' ? defaultSites : defaultUnits;
-    chrome.storage.local.remove(key, () => {
-      setEditor(key, def, false);
-      document.getElementById(key + 'Error').classList.remove('visible');
-      setStatus('сброшено', false);
-      showToast('↺ ' + key + ' сброшен к дефолту', 'success');
-    });
-  }
+      const badge = document.getElementById(key + 'Badge');
+      if (isCustom) {
+        badge.textContent = 'изменено';
+        badge.className = 'badge badge-custom';
+      } else {
+        badge.textContent = 'дефолт';
+        badge.className = 'badge badge-default';
+      }
+    }
 
-  function saveAll() {
-    const sitesOk = validate('sites');
-    const unitsOk = validate('units');
-    if (!sitesOk || !unitsOk) return;
+    function updateLines(key) {
+      const editor = document.getElementById(key + 'Editor');
+      const lines = document.getElementById(key + 'Lines');
+      const count = editor.value.split('\n').length;
+      lines.textContent = Array.from({ length: count }, (_, i) => i + 1).join('\n');
+    }
 
-    const sites = JSON.parse(document.getElementById('sitesEditor').value);
-    const units = JSON.parse(document.getElementById('unitsEditor').value);
+    document.getElementById('sitesEditor').addEventListener('input', () => updateLines('sites'));
+    document.getElementById('unitsEditor').addEventListener('input', () => updateLines('units'));
 
-    chrome.storage.local.set({ sites, units }, () => {
-      setEditor('sites', sites, true);
-      setEditor('units', units, true);
-      setStatus('всё сохранено', true);
-      showToast('💾 Все настройки сохранены', 'success');
-    });
-  }
+    function validate(key) {
+      const editor = document.getElementById(key + 'Editor');
+      const errorEl = document.getElementById(key + 'Error');
+      try {
+        JSON.parse(editor.value);
+        errorEl.textContent = '';
+        errorEl.classList.remove('visible');
+        showToast('✓ JSON корректный', 'success');
+        return true;
+      } catch (e) {
+        errorEl.textContent = '✗ ' + e.message;
+        errorEl.classList.add('visible');
+        showToast('Ошибка в JSON', 'error');
+        return false;
+      }
+    }
 
-  function resetAll() {
-    chrome.storage.local.remove(['sites', 'units'], () => {
-      setEditor('sites', defaultSites, false);
-      setEditor('units', defaultUnits, false);
-      document.getElementById('sitesError').classList.remove('visible');
-      document.getElementById('unitsError').classList.remove('visible');
-      setStatus('сброшено к стандартным', false);
-      showToast('↺ Всё сброшено к стандартным', 'success');
-    });
-  }
+    function saveOne(key) {
+      if (!validate(key)) return;
+      const editor = document.getElementById(key + 'Editor');
+      const value = JSON.parse(editor.value);
+      chrome.storage.local.set({ [key]: value }, () => {
+        setEditor(key, value, true);
+        setStatus('сохранено', true);
+        showToast('💾 ' + key + ' сохранён', 'success');
+      });
+    }
 
-  function setStatus(text, saved) {
-    document.getElementById('statusText').textContent = text;
-    const dot = document.getElementById('statusDot');
-    dot.className = 'status-dot' + (saved ? ' saved' : '');
-  }
+    function resetOne(key) {
+      const def = key === 'sites' ? defaultSites : defaultUnits;
+      chrome.storage.local.remove(key, () => {
+        setEditor(key, def, false);
+        document.getElementById(key + 'Error').classList.remove('visible');
+        setStatus('сброшено', false);
+        showToast('↺ ' + key + ' сброшен к дефолту', 'success');
+      });
+    }
 
-  let toastTimer = null;
-  function showToast(msg, type = '') {
-    const toast = document.getElementById('toast');
-    toast.textContent = msg;
-    toast.className = 'toast show ' + type;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      toast.className = 'toast';
-    }, 2500);
-  }
+    function saveAll() {
+      const sitesOk = validate('sites');
+      const unitsOk = validate('units');
+      if (!sitesOk || !unitsOk) return;
 
-  init();
-</script>
+      const sites = JSON.parse(document.getElementById('sitesEditor').value);
+      const units = JSON.parse(document.getElementById('unitsEditor').value);
+
+      chrome.storage.local.set({ sites, units }, () => {
+        setEditor('sites', sites, true);
+        setEditor('units', units, true);
+        setStatus('всё сохранено', true);
+        showToast('💾 Все настройки сохранены', 'success');
+      });
+    }
+
+    function resetAll() {
+      chrome.storage.local.remove(['sites', 'units'], () => {
+        setEditor('sites', defaultSites, false);
+        setEditor('units', defaultUnits, false);
+        document.getElementById('sitesError').classList.remove('visible');
+        document.getElementById('unitsError').classList.remove('visible');
+        setStatus('сброшено к стандартным', false);
+        showToast('↺ Всё сброшено к стандартным', 'success');
+      });
+    }
+
+    function setStatus(text, saved) {
+      document.getElementById('statusText').textContent = text;
+      const dot = document.getElementById('statusDot');
+      dot.className = 'status-dot' + (saved ? ' saved' : '');
+    }
+
+    let toastTimer = null;
+    function showToast(msg, type = '') {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.className = 'toast show ' + type;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.className = 'toast';
+      }, 2500);
+    }
+
+    init();
+  </script>
 </body>
+
 </html>
