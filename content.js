@@ -77,6 +77,7 @@ async function removeFromSaved(keys) {
 }
 
 function getTileTitle(tile) {
+    if (tile.dataset.ssTitle) return tile.dataset.ssTitle;
     if (!SELECTORS) return null;
     const el = tile.querySelector(SELECTORS.title);
     if (!el) return null;
@@ -91,6 +92,7 @@ function getTileTitle(tile) {
 }
 
 function getTileKey(tile) {
+    if (tile.dataset.ssKey) return tile.dataset.ssKey;
     if (!SELECTORS) return null;
     const link = tile.querySelector(SELECTORS.link);
     if (link) {
@@ -122,9 +124,23 @@ function collectTiles() {
                     img.src = img.dataset.url;
                 });
                 const clone = tile.cloneNode(true);
-                clone.style.width = '';        // ← сбрасываем инлайн ширину
-                clone.style.marginRight = '';  // ← сбрасываем инлайн отступ
+                clone.style.width = '';
+                clone.style.marginRight = '';
+                // вшиваем актуальные данные
+                clone.dataset.ssKey = key;
+                clone.dataset.ssTitle = getTileTitle(tile) || '';
+                clone.dataset.ssPrice = getPrice(tile);
                 seenTiles.set(key, clone);
+                // обновляем HTML в saved если карточка там есть
+                getSavedTiles().then(saved => {
+                    const idx = saved.findIndex(s => s.key === key);
+                    if (idx !== -1) {
+                        saved[idx].html = clone.outerHTML;
+                        saved[idx].title = getTileTitle(tile) || saved[idx].title;
+                        saved[idx].price = getPrice(tile);
+                        saveTiles(saved);
+                    }
+                });
             }
         }
     });
@@ -156,6 +172,7 @@ function detectCurrency() {
 }
 
 function getPrice(tile) {
+    if (tile.dataset.ssPrice) return parseFloat(tile.dataset.ssPrice);
     if (!SELECTORS) return 99999999;
     const selectors = Array.isArray(SELECTORS.price)
         ? SELECTORS.price
@@ -777,14 +794,28 @@ function createSortedProductsPopup(mode = 'asc') {
     saveSelectedBtn.addEventListener('click', async () => {
         const toSave = currentTiles
             .filter(tile => selectedKeys.has(getTileKey(tile)))
-            .map(tile => ({
-                key: getTileKey(tile),
-                title: getTileTitle(tile),
-                price: getPrice(tile),
-                html: tile.outerHTML,
-                site: window.location.hostname,
-                savedAt: Date.now(),
-            }));
+            .map(tile => {
+                const key = getTileKey(tile);
+                const title = getTileTitle(tile);
+                const price = getPrice(tile);
+                // вшиваем нормализованные данные прямо в HTML карточки
+                const tmp = document.createElement('div');
+                tmp.innerHTML = tile.outerHTML;
+                const el = tmp.firstElementChild;
+                if (el) {
+                    el.dataset.ssKey = key;
+                    el.dataset.ssTitle = title || '';
+                    el.dataset.ssPrice = price;
+                }
+                return {
+                    key,
+                    title,
+                    price,
+                    html: el ? el.outerHTML : tile.outerHTML,
+                    site: window.location.hostname,
+                    savedAt: Date.now(),
+                };
+            });
 
         const added = await addToSaved(toSave);
         selectedKeys.clear();
