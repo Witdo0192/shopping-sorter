@@ -913,7 +913,8 @@ function createSortedProductsPopup(mode = 'asc') {
 
     const storageIndicator = document.createElement('span');
     storageIndicator.className = 'storageIndicator';
-    storageIndicator.style.cssText = 'font-size:12px; color:#999; margin-left: auto;';
+    storageIndicator.title = 'Занято место в хранилище расширения (chrome.storage.local, лимит 10 МБ)';
+    storageIndicator.style.cssText = 'font-size:12px; color:#999; margin-left: auto; cursor:help;';
 
     async function updateStorageIndicator() {
         if (!chrome.storage.local.getBytesInUse) return;
