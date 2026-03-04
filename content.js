@@ -1063,7 +1063,35 @@ function createSortedProductsPopup(mode = 'asc') {
     removeSelectedSavedBtn.textContent = '✕ Удалить выбранные';
     removeSelectedSavedBtn.style.cssText = 'padding:6px 12px; background:transparent; color:#666; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px; display:none;';
 
+    const invertSavedBtn = document.createElement('button');
+    invertSavedBtn.textContent = '⇄ Инвертировать';
+    invertSavedBtn.style.cssText = 'padding:6px 12px; background:transparent; color:#666; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px;';
+    invertSavedBtn.addEventListener('click', () => {
+        currentSavedTiles.forEach(tile => {
+            const k = getTileKey(tile);
+            if (!k) return;
+            if (savedSelectedKeys.has(k)) savedSelectedKeys.delete(k);
+            else savedSelectedKeys.add(k);
+        });
+        // обновляем визуал всех карточек
+        savedContainer.querySelectorAll('[data-saved-key]').forEach(w => {
+            const k = w.dataset.savedKey;
+            const selected = savedSelectedKeys.has(k);
+            const cb = w.querySelector('.saved-checkbox');
+            if (cb) {
+                cb.style.display = selected ? 'flex' : 'none';
+                cb.style.background = selected ? '#ff5722' : 'rgba(255,255,255,0.9)';
+                cb.style.borderColor = selected ? '#ff5722' : '#ccc';
+                cb.textContent = selected ? '✓' : '';
+            }
+            w.style.outline = selected ? '2px solid #ff5722' : '';
+            w.style.borderRadius = selected ? '8px' : '';
+        });
+        removeSelectedSavedBtn.style.display = savedSelectedKeys.size > 0 ? 'block' : 'none';
+    });
+
     savedPanel.appendChild(savedCounter);
+    savedPanel.appendChild(invertSavedBtn);
     savedPanel.appendChild(removeSelectedSavedBtn);
     savedPanel.appendChild(clearSavedBtn);
     savedPanel.appendChild(storageIndicator);
