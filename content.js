@@ -390,6 +390,7 @@ function createSortedProductsPopup(mode = 'asc') {
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
             gap: 15px !important;
+            align-items: start;
             scrollbar-width: thin;
             scrollbar-color: #ccc transparent;
         }
@@ -423,7 +424,6 @@ function createSortedProductsPopup(mode = 'asc') {
             background: #fff; border: 1px solid #eee;
             box-shadow: 0 1px 4px rgba(0,0,0,0.07);
             font-family: sans-serif;
-            height: 100%;
         }
         #products-sorted-popup .ss-tile__img-wrap {
             width: 100%; aspect-ratio: 1/1; overflow: hidden;
