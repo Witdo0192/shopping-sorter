@@ -126,22 +126,12 @@ function collectTiles() {
                 const clone = tile.cloneNode(true);
                 clone.style.width = '';
                 clone.style.marginRight = '';
-                // вшиваем актуальные данные
-                clone.dataset.ssKey = key;
-                clone.dataset.ssTitle = getTileTitle(tile) || '';
-                clone.dataset.ssPrice = getPrice(tile);
-                const linkEl = SELECTORS ? clone.querySelector(SELECTORS.link) : null;
-                if (linkEl) {
-                    const href = linkEl.getAttribute('href');
-                    try { clone.dataset.ssUrl = new URL(href, window.location.origin).href; }
-                    catch { clone.dataset.ssUrl = href || ''; }
-                }
                 seenTiles.set(key, clone);
                 // обновляем HTML в saved если карточка там есть
                 getSavedTiles().then(saved => {
                     const idx = saved.findIndex(s => s.key === key);
                     if (idx !== -1) {
-                        saved[idx].html = clone.outerHTML;
+                        saved[idx].html = buildNormalizedTileHtml(tile);
                         saved[idx].title = getTileTitle(tile) || saved[idx].title;
                         saved[idx].price = getPrice(tile);
                         saveTiles(saved);
@@ -323,6 +313,42 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 });
 
 // ─── Главная функция ───────────────────────────────────────────────────────────
+function buildNormalizedTileHtml(tile) {
+    const key = getTileKey(tile);
+    const title = getTileTitle(tile);
+    const price = getPrice(tile);
+    const currency = detectCurrency();
+
+    // ищем картинку
+    const imgEl = tile.querySelector('img[src], img[data-src]');
+    const imgSrc = imgEl?.src || imgEl?.dataset?.src || imgEl?.dataset?.url || '';
+
+    // абсолютный URL
+    let url = '';
+    if (SELECTORS) {
+        const linkEl = tile.querySelector(SELECTORS.link);
+        const href = linkEl?.getAttribute('href') || '';
+        try { url = new URL(href, window.location.origin).href; } catch { url = href; }
+    }
+
+    const priceDisplay = price < 99999999 ? `${price.toLocaleString('ru-RU')} ${currency}` : '—';
+
+    const html = `<div class="ss-tile"
+        data-ss-key="${(key || '').replace(/"/g, '&quot;')}"
+        data-ss-title="${(title || '').replace(/"/g, '&quot;')}"
+        data-ss-price="${price}"
+        data-ss-url="${url.replace(/"/g, '&quot;')}">
+        <div class="ss-tile__img-wrap">
+            ${imgSrc ? `<img src="${imgSrc}" alt="" loading="lazy">` : '<div class="ss-tile__no-img">📦</div>'}
+        </div>
+        <div class="ss-tile__body">
+            <div class="ss-tile__title">${(title || '—').replace(/</g, '&lt;')}</div>
+            <div class="ss-tile__price">${priceDisplay}</div>
+        </div>
+    </div>`;
+    return html;
+}
+
 function createSortedProductsPopup(mode = 'asc') {
     document.getElementById('products-sorted-popup')?.remove();
     document.getElementById('shopper-sorter-style')?.remove();
@@ -370,6 +396,34 @@ function createSortedProductsPopup(mode = 'asc') {
             padding: 3px 7px; border-radius: 4px;
             font-size: 11px; font-weight: bold; font-family: sans-serif;
             pointer-events: none;
+        }
+        #products-sorted-popup .ss-tile {
+            display: flex; flex-direction: column;
+            border-radius: 10px; overflow: hidden;
+            background: #fff; border: 1px solid #eee;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.07);
+            font-family: sans-serif;
+            height: 100%;
+        }
+        #products-sorted-popup .ss-tile__img-wrap {
+            width: 100%; aspect-ratio: 1/1; overflow: hidden;
+            background: #f5f5f5; display: flex; align-items: center; justify-content: center;
+        }
+        #products-sorted-popup .ss-tile__img-wrap img {
+            width: 100%; height: 100%; object-fit: cover;
+        }
+        #products-sorted-popup .ss-tile__no-img {
+            font-size: 48px; opacity: 0.3;
+        }
+        #products-sorted-popup .ss-tile__body {
+            padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; flex: 1;
+        }
+        #products-sorted-popup .ss-tile__title {
+            font-size: 12px; color: #333; line-height: 1.4;
+            display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+        }
+        #products-sorted-popup .ss-tile__price {
+            font-size: 14px; font-weight: bold; color: #e31; margin-top: auto;
         }
     `;
     //     style.textContent += `
@@ -804,33 +858,8 @@ function createSortedProductsPopup(mode = 'asc') {
                 const key = getTileKey(tile);
                 const title = getTileTitle(tile);
                 const price = getPrice(tile);
-                // вшиваем нормализованные данные прямо в HTML карточки
-                const tmp = document.createElement('div');
-                tmp.innerHTML = tile.outerHTML;
-                const el = tmp.firstElementChild;
-                if (el) {
-                    el.dataset.ssKey = key;
-                    el.dataset.ssTitle = title || '';
-                    el.dataset.ssPrice = price;
-                    // вшиваем абсолютный URL чтобы ссылки работали с любого сайта
-                    const linkEl = SELECTORS ? el.querySelector(SELECTORS.link) : null;
-                    if (linkEl) {
-                        const href = linkEl.getAttribute('href');
-                        try {
-                            el.dataset.ssUrl = new URL(href, window.location.origin).href;
-                        } catch {
-                            el.dataset.ssUrl = href || '';
-                        }
-                    }
-                }
-                return {
-                    key,
-                    title,
-                    price,
-                    html: el ? el.outerHTML : tile.outerHTML,
-                    site: window.location.hostname,
-                    savedAt: Date.now(),
-                };
+                const html = buildNormalizedTileHtml(tile);
+                return { key, title, price, html, site: window.location.hostname, savedAt: Date.now() };
             });
 
         const added = await addToSaved(toSave);
