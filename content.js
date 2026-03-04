@@ -1035,6 +1035,9 @@ function createSortedProductsPopup(mode = 'asc') {
         updateTypeCounts([...savedTileMap.values()]);
         updatePricePlaceholders([...savedTileMap.values()]);
         updateDebugVisibility();
+        const arrow = currentMode.includes('desc') ? '↓' : '↑';
+        const label = currentMode.includes('per-gram') ? '⚖️ цена/г' : '💰 цена';
+        counter.textContent = `${tiles.length}/${savedTileMap.size} шт. · ${label} ${arrow}`;
 
         tiles.forEach(tile => {
             const tileKey = getTileKey(tile);
