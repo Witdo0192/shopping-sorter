@@ -14,7 +14,11 @@ document.addEventListener('DOMContentLoaded', function () {
                     return;
                 }
                 if (response?.success) {
-                    status.textContent = `✅ Найдено: ${response.count} товаров`;
+                    if (response.count === 0) {
+                        status.textContent = '🔖 Сохранённые товары';
+                    } else {
+                        status.textContent = `✅ Найдено: ${response.count} товаров`;
+                    }
                 } else if (response?.reason === 'unsupported') {
                     status.textContent = '⚠️ Сайт не поддерживается';
                 } else {

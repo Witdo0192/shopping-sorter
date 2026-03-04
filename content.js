@@ -289,7 +289,9 @@ function getSortValue(tile, mode) {
 chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     if (message.action === 'sortProducts') {
         if (!SELECTORS) {
-            sendResponse({ success: false, reason: 'unsupported' });
+            // на нераспознанном сайте — открываем попап только для сохранённых
+            createSortedProductsPopup(message.mode || 'asc');
+            sendResponse({ success: true, count: 0 });
             return true;
         }
         const count = createSortedProductsPopup(message.mode || 'asc');
