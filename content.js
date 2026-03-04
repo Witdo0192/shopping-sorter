@@ -49,35 +49,104 @@ async function loadSelectors() {
 const seenTiles = new Map();
 
 // ─── Хранилище сохранённых товаров ────────────────────────────────────────────
+// ─── IndexedDB для сохранённых товаров ────────────────────────────────────────
+
+const DB_NAME = 'ShoppingSorterDB';
+const DB_VERSION = 1;
+const STORE_NAME = 'savedTiles';
+
+function openDB() {
+    return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = e => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(STORE_NAME)) {
+                db.createObjectStore(STORE_NAME, { keyPath: 'key' });
+            }
+        };
+        req.onsuccess = e => resolve(e.target.result);
+        req.onerror = e => reject(e.target.error);
+    });
+}
+
 async function getSavedTiles() {
-    return new Promise(resolve => {
-        chrome.storage.local.get(['savedTiles'], data => {
-            resolve(data.savedTiles || []);
-        });
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const req = tx.objectStore(STORE_NAME).getAll();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = e => reject(e.target.error);
     });
 }
 
 async function saveTiles(tiles) {
+    const db = await openDB();
     return new Promise((resolve, reject) => {
-        chrome.storage.local.set({ savedTiles: tiles }, () => {
-            if (chrome.runtime.lastError) reject(chrome.runtime.lastError);
-            else resolve();
-        });
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        store.clear();
+        tiles.forEach(t => store.put(t));
+        tx.oncomplete = resolve;
+        tx.onerror = e => reject(e.target.error);
     });
 }
 
 async function addToSaved(newItems) {
-    const existing = await getSavedTiles();
-    const existingKeys = new Set(existing.map(t => t.key));
-    const toAdd = newItems.filter(t => !existingKeys.has(t.key));
-    await saveTiles([...existing, ...toAdd]);
-    return toAdd.length; // сколько новых добавлено
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        let added = 0;
+        const puts = newItems.map(item => new Promise((res, rej) => {
+            const check = store.get(item.key);
+            check.onsuccess = () => {
+                if (!check.result) {
+                    store.put(item);
+                    added++;
+                }
+                res();
+            };
+            check.onerror = rej;
+        }));
+        Promise.all(puts)
+            .then(() => { tx.oncomplete = () => resolve(added); })
+            .catch(reject);
+    });
 }
 
 async function removeFromSaved(keys) {
-    const existing = await getSavedTiles();
-    await saveTiles(existing.filter(t => !keys.has(t.key)));
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        keys.forEach(k => store.delete(k));
+        tx.oncomplete = resolve;
+        tx.onerror = e => reject(e.target.error);
+    });
 }
+
+// Миграция из chrome.storage.local при первом запуске
+async function migrateFromChromeStorage() {
+    return new Promise(resolve => {
+        chrome.storage.local.get(['savedTiles', 'ssMigrated'], async data => {
+            if (data.ssMigrated || !data.savedTiles?.length) {
+                resolve(); return;
+            }
+            try {
+                await saveTiles(data.savedTiles);
+                chrome.storage.local.remove('savedTiles');
+                chrome.storage.local.set({ ssMigrated: true });
+                console.log(`[ShoppingSorter] Мигрировано ${data.savedTiles.length} товаров в IndexedDB`);
+            } catch (e) {
+                console.warn('[ShoppingSorter] Ошибка миграции:', e);
+            }
+            resolve();
+        });
+    });
+}
+
+migrateFromChromeStorage();
+
 
 function getTileTitle(tile) {
     if (tile.dataset.ssTitle) return tile.dataset.ssTitle;
@@ -965,19 +1034,23 @@ function createSortedProductsPopup(mode = 'asc') {
 
     const storageIndicator = document.createElement('span');
     storageIndicator.className = 'storageIndicator';
-    storageIndicator.title = 'Занято место в хранилище расширения (chrome.storage.local, лимит 10 МБ)';
+    storageIndicator.title = 'Занято место в хранилище браузера (IndexedDB)';
     storageIndicator.style.cssText = 'font-size:12px; color:#999; margin-left: auto; cursor:help;';
 
     async function updateStorageIndicator() {
-        if (!chrome.storage.local.getBytesInUse) return;
-        const used = await new Promise(r => chrome.storage.local.getBytesInUse(null, r));
-        const limit = 10 * 1024 * 1024; // 10MB — лимит chrome.storage.local
-        const usedMb = (used / 1024 / 1024).toFixed(2);
-        const limitMb = (limit / 1024 / 1024).toFixed(0);
-        const pct = Math.round(used / limit * 100);
-        const color = pct > 80 ? '#e53935' : pct > 50 ? '#f57f17' : '#999';
-        storageIndicator.style.color = color;
-        storageIndicator.textContent = `💾 ${usedMb} / ${limitMb} МБ (${pct}%)`;
+        try {
+            const estimate = await navigator.storage.estimate();
+            const used = estimate.usage || 0;
+            const quota = estimate.quota || 0;
+            const usedMb = (used / 1024 / 1024).toFixed(1);
+            const quotaGb = (quota / 1024 / 1024 / 1024).toFixed(1);
+            const pct = quota ? Math.round(used / quota * 100) : 0;
+            const color = pct > 80 ? '#e53935' : pct > 50 ? '#f57f17' : '#999';
+            storageIndicator.style.color = color;
+            storageIndicator.textContent = `💾 ${usedMb} МБ / ${quotaGb} ГБ (${pct}%)`;
+        } catch {
+            storageIndicator.textContent = '';
+        }
     }
 
     const clearSavedBtn = document.createElement('button');
