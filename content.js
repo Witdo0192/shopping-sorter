@@ -912,6 +912,7 @@ function createSortedProductsPopup(mode = 'asc') {
     savedCounter.style.cssText = 'font-size:13px; color:#f57f17; font-weight:bold;';
 
     const storageIndicator = document.createElement('span');
+    storageIndicator.className = 'storageIndicator';
     storageIndicator.style.cssText = 'font-size:12px; color:#999; margin-left: auto;';
 
     async function updateStorageIndicator() {
