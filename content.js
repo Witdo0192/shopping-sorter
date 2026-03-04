@@ -129,14 +129,21 @@ function detectCurrency() {
 
 function getPrice(tile) {
     if (!SELECTORS) return 99999999;
-    const priceSpan = tile.querySelector(SELECTORS.price);
-    const raw = priceSpan?.textContent ?? '';
-
-    const normalized = raw
-        .replace(/\s/g, '')      // убрать пробелы
-        .replace(',', '.');      // заменить запятую на точку
-
-    return parseFloat(normalized) || 99999999;
+    const selectors = Array.isArray(SELECTORS.price)
+        ? SELECTORS.price
+        : [SELECTORS.price];
+    for (const sel of selectors) {
+        const priceSpan = tile.querySelector(sel);
+        if (priceSpan) {
+            const raw = priceSpan.textContent;
+            const normalized = raw
+                .replace(/\s/g, '')
+                .replace(',', '.');
+            const price = parseFloat(normalized) || 0;
+            if (price > 0) return price;
+        }
+    }
+    return 99999999;
 }
 
 function parseUnit(title) {

@@ -15,7 +15,7 @@
             "ozon.kz"
         ],
         "tile": "div.tile-root",
-        "price": "div > span.c35_3_12-a1.tsHeadline400Small",
+        "price": ["div > span.c35_3_12-a1.tsHeadline400Small", " span.tsHeadline500Medium"],
         "title": "span.tsBody500Medium",
         "link": "a[href]"
     },

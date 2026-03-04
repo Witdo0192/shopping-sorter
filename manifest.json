@@ -11,7 +11,8 @@
     "storage"
   ],
   "host_permissions": [
-    "*://*/*"
+    "*://*/*",
+    "file:///*"
   ],
   "web_accessible_resources": [
     {
