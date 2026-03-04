@@ -363,6 +363,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     // Строка сортировки
     let currentMode = mode;
+    let priceFilterByUnit = false;
 
     const sortRow = document.createElement('div');
     sortRow.style.cssText = 'display:flex; gap:8px; align-items:center; flex-wrap:wrap;';
@@ -544,11 +545,74 @@ function createSortedProductsPopup(mode = 'asc') {
     typeBtns.none = btnNone;
     typeRow.appendChild(btnNone);
 
+    // Строка фильтра по цене
+    const priceRow = document.createElement('div');
+    priceRow.style.cssText = 'display:flex; gap:8px; align-items:center; flex-wrap:wrap;';
+
+    const priceLabel = document.createElement('span');
+    priceLabel.textContent = 'Цена:';
+    priceLabel.style.cssText = 'font-size:13px; color:#666; white-space:nowrap;';
+
+    const priceMin = document.createElement('input');
+    priceMin.type = 'number';
+    priceMin.style.cssText = 'width:90px; padding:5px 8px; border:1px solid #ddd; border-radius:6px; font-size:13px;';
+
+    const priceSep = document.createElement('span');
+    priceSep.textContent = '—';
+    priceSep.style.cssText = 'color:#666;';
+
+    const priceMax = document.createElement('input');
+    priceMax.type = 'number';
+    priceMax.style.cssText = 'width:90px; padding:5px 8px; border:1px solid #ddd; border-radius:6px; font-size:13px;';
+
+    const priceUnitToggle = document.createElement('button');
+    priceUnitToggle.textContent = '💰 по цене';
+    priceUnitToggle.style.cssText = `
+    padding: 5px 12px; border: 2px solid #2196F3; border-radius: 20px;
+    cursor: pointer; font-size: 12px; font-weight: bold;
+    background: #2196F3; color: white; transition: all 0.15s;
+`;
+    priceFilterByUnit = false;
+    priceUnitToggle.addEventListener('click', () => {
+        priceFilterByUnit = !priceFilterByUnit;
+        priceUnitToggle.textContent = priceFilterByUnit ? '⚖️ по величине' : '💰 по цене';
+        priceUnitToggle.style.background = priceFilterByUnit ? '#4CAF50' : '#2196F3';
+        priceUnitToggle.style.borderColor = priceFilterByUnit ? '#4CAF50' : '#2196F3';
+        renderTiles(getFilteredAndSorted(searchInput.value));
+    });
+
+    priceRow.appendChild(priceLabel);
+    priceRow.appendChild(priceMin);
+    priceRow.appendChild(priceSep);
+    priceRow.appendChild(priceMax);
+    priceRow.appendChild(priceUnitToggle);
+
+    [priceMin, priceMax].forEach(input => {
+        input.addEventListener('input', () => renderTiles(getFilteredAndSorted(searchInput.value)));
+    });
+
+    function updatePricePlaceholders(tiles) {
+        if (tiles.length === 0) return;
+        const values = tiles.map(tile => {
+            if (priceFilterByUnit) {
+                const ppg = getPricePerUnit(tile);
+                return ppg ? ppg.value : null;
+            }
+            return getPrice(tile);
+        }).filter(v => v !== null && v < 99999999);
+
+        if (values.length === 0) return;
+        const min = Math.min(...values);
+        const max = Math.max(...values);
+        priceMin.placeholder = min.toFixed(priceFilterByUnit ? 2 : 0);
+        priceMax.placeholder = max.toFixed(priceFilterByUnit ? 2 : 0);
+    }
 
     header.appendChild(topRow);
     header.appendChild(sortRow);
     header.appendChild(searchRow);
     header.appendChild(typeRow);
+    header.appendChild(priceRow);
 
     const productsContainer = document.createElement('div');
     productsContainer.className = 'products-grid';
@@ -641,6 +705,21 @@ function createSortedProductsPopup(mode = 'asc') {
             const valB = getSortValue(b, currentMode);
             return desc ? valB - valA : valA - valB;
         });
+
+        // Фильтр по цене/величине
+        const minVal = parseFloat(priceMin.value);
+        const maxVal = parseFloat(priceMax.value);
+        if (!isNaN(minVal) || !isNaN(maxVal)) {
+            tiles = tiles.filter(tile => {
+                const val = priceFilterByUnit
+                    ? getPricePerUnit(tile)?.value ?? null
+                    : getPrice(tile);
+                if (val === null || val >= 99999999) return true;
+                if (!isNaN(minVal) && val < minVal) return false;
+                if (!isNaN(maxVal) && val > maxVal) return false;
+                return true;
+            });
+        }
 
         return tiles;
     }
@@ -770,6 +849,7 @@ function createSortedProductsPopup(mode = 'asc') {
         counter.textContent = `${tiles.length}/${seenTiles.size} шт. · ${label} ${arrow}`;
 
         updateTypeCounts();
+        updatePricePlaceholders([...seenTiles.values()]);
     }
 
     renderTiles(getFilteredAndSorted(''));
