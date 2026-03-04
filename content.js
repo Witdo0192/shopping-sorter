@@ -1400,11 +1400,12 @@ function createSortedProductsPopup(mode = 'asc') {
             // Чекбокс выделения
             const checkbox = document.createElement('div');
             checkbox.style.cssText = `
-    display: none; position: absolute; top: 8px; right: 8px; z-index: 20;
+    position: absolute; top: 8px; right: 8px; z-index: 20;
     width: 20px; height: 20px; border-radius: 4px; cursor: pointer;
     background: ${selectedKeys.has(tileKey) ? '#2196F3' : 'rgba(255,255,255,0.9)'};
     border: 2px solid ${selectedKeys.has(tileKey) ? '#2196F3' : '#ccc'};
-    display: flex; align-items: center; justify-content: center;
+    display: ${selectedKeys.has(tileKey) ? 'flex' : 'none'};
+    align-items: center; justify-content: center;
     font-size: 12px; color: white; font-weight: bold;
     transition: all 0.15s;
 `;
