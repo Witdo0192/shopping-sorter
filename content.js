@@ -58,8 +58,11 @@ async function getSavedTiles() {
 }
 
 async function saveTiles(tiles) {
-    return new Promise(resolve => {
-        chrome.storage.local.set({ savedTiles: tiles }, resolve);
+    return new Promise((resolve, reject) => {
+        chrome.storage.local.set({ savedTiles: tiles }, () => {
+            if (chrome.runtime.lastError) reject(chrome.runtime.lastError);
+            else resolve();
+        });
     });
 }
 
@@ -415,6 +418,7 @@ function createSortedProductsPopup(mode = 'asc') {
             pointer-events: none;
         }
         #products-sorted-popup .ppg-debug {
+            display: none;
             position: absolute; top: 8px; right: 8px; z-index: 10;
             background: rgba(0,0,0,0.75); color: white;
             padding: 3px 7px; border-radius: 4px;
@@ -552,8 +556,38 @@ function createSortedProductsPopup(mode = 'asc') {
         border: none; border-radius: 6px; cursor: pointer; font-weight: 500; white-space:nowrap;
     `;
 
+    let debugMode = false;
+    chrome.storage.local.get(['debugMode'], d => {
+        debugMode = !!d.debugMode;
+        updateDebugVisibility();
+    });
+
+    function updateDebugVisibility() {
+        popup.querySelectorAll('.ppg-debug').forEach(el => {
+            el.style.display = debugMode ? 'block' : 'none';
+        });
+        debugBtn.style.background = debugMode ? '#ff9800' : 'transparent';
+        debugBtn.style.color = debugMode ? 'white' : '#999';
+        debugBtn.style.border = debugMode ? 'none' : '1px solid #ddd';
+    }
+
+    const debugBtn = document.createElement('button');
+    debugBtn.textContent = '🐛';
+    debugBtn.title = 'Debug-режим: показывать отладочную информацию на карточках';
+    debugBtn.style.cssText = `
+        padding: 6px 10px; border: 1px solid #ddd; border-radius: 6px;
+        cursor: pointer; font-size: 13px; background: transparent; color: #999;
+        transition: all 0.15s;
+    `;
+    debugBtn.addEventListener('click', () => {
+        debugMode = !debugMode;
+        chrome.storage.local.set({ debugMode });
+        updateDebugVisibility();
+    });
+
     topRow.appendChild(tabsRow);
     topRow.appendChild(counter);
+    topRow.appendChild(debugBtn);
     topRow.appendChild(closeBtn);
 
     // Строка сортировки
@@ -889,11 +923,23 @@ function createSortedProductsPopup(mode = 'asc') {
             return { key, title, price, html, site: window.location.hostname, savedAt: Date.now() };
         }));
 
-        const added = await addToSaved(toSave);
+        let added = 0;
+        try {
+            added = await addToSaved(toSave);
+        } catch (e) {
+            showNotification(`❌ Ошибка сохранения: ${e?.message || e}`, 'error');
+            return;
+        }
         selectedKeys.clear();
         updateSelectionPanel();
         renderTiles(currentTiles);
-        showNotification(`🔖 Сохранено: ${added} товаров`);
+        if (added === 0) {
+            showNotification(`⚠️ Все выбранные товары уже сохранены`);
+        } else if (added < toSave.length) {
+            showNotification(`🔖 Сохранено: ${added} из ${toSave.length} (остальные уже были)`);
+        } else {
+            showNotification(`🔖 Сохранено: ${added} товаров`);
+        }
     });
 
     popup.appendChild(header);
@@ -988,6 +1034,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
         updateTypeCounts([...savedTileMap.values()]);
         updatePricePlaceholders([...savedTileMap.values()]);
+        updateDebugVisibility();
 
         tiles.forEach(tile => {
             const tileKey = getTileKey(tile);
@@ -1438,6 +1485,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
         updateTypeCounts();
         updatePricePlaceholders([...seenTiles.values()]);
+        updateDebugVisibility();
     }
 
     renderTiles(getFilteredAndSorted(''));
