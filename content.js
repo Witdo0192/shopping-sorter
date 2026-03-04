@@ -128,10 +128,10 @@ function collectTiles() {
                 clone.style.marginRight = '';
                 seenTiles.set(key, clone);
                 // обновляем HTML в saved если карточка там есть
-                getSavedTiles().then(saved => {
+                getSavedTiles().then(async saved => {
                     const idx = saved.findIndex(s => s.key === key);
                     if (idx !== -1) {
-                        saved[idx].html = buildNormalizedTileHtml(tile);
+                        saved[idx].html = await buildNormalizedTileHtml(tile);
                         saved[idx].title = getTileTitle(tile) || saved[idx].title;
                         saved[idx].price = getPrice(tile);
                         saveTiles(saved);
@@ -313,7 +313,24 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 });
 
 // ─── Главная функция ───────────────────────────────────────────────────────────
-function buildNormalizedTileHtml(tile) {
+async function imgToBase64(src) {
+    if (!src || src.startsWith('data:')) return src;
+    try {
+        const resp = await fetch(src, { credentials: 'omit' });
+        if (!resp.ok) return src;
+        const blob = await resp.blob();
+        return await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject();
+            reader.readAsDataURL(blob);
+        });
+    } catch {
+        return src; // fallback — оставляем оригинальный src
+    }
+}
+
+async function buildNormalizedTileHtml(tile) {
     const key = getTileKey(tile);
     const title = getTileTitle(tile);
     const price = getPrice(tile);
@@ -322,6 +339,9 @@ function buildNormalizedTileHtml(tile) {
     // ищем картинку
     const imgEl = tile.querySelector('img[src], img[data-src]');
     const imgSrc = imgEl?.src || imgEl?.dataset?.src || imgEl?.dataset?.url || '';
+
+    // конвертируем в base64 чтобы картинка работала с любого сайта
+    const imgData = imgSrc ? await imgToBase64(imgSrc) : '';
 
     // абсолютный URL
     let url = '';
@@ -339,7 +359,7 @@ function buildNormalizedTileHtml(tile) {
         data-ss-price="${price}"
         data-ss-url="${url.replace(/"/g, '&quot;')}">
         <div class="ss-tile__img-wrap">
-            ${imgSrc ? `<img src="${imgSrc}" alt="" loading="lazy">` : '<div class="ss-tile__no-img">📦</div>'}
+            ${imgData ? `<img src="${imgData}" alt="" loading="lazy">` : '<div class="ss-tile__no-img">📦</div>'}
         </div>
         <div class="ss-tile__body">
             <div class="ss-tile__title">${(title || '—').replace(/</g, '&lt;')}</div>
@@ -852,15 +872,16 @@ function createSortedProductsPopup(mode = 'asc') {
     });
 
     saveSelectedBtn.addEventListener('click', async () => {
-        const toSave = currentTiles
-            .filter(tile => selectedKeys.has(getTileKey(tile)))
-            .map(tile => {
-                const key = getTileKey(tile);
-                const title = getTileTitle(tile);
-                const price = getPrice(tile);
-                const html = buildNormalizedTileHtml(tile);
-                return { key, title, price, html, site: window.location.hostname, savedAt: Date.now() };
-            });
+        const tilesToSave = currentTiles
+            .filter(tile => selectedKeys.has(getTileKey(tile)));
+
+        const toSave = await Promise.all(tilesToSave.map(async tile => {
+            const key = getTileKey(tile);
+            const title = getTileTitle(tile);
+            const price = getPrice(tile);
+            const html = await buildNormalizedTileHtml(tile);
+            return { key, title, price, html, site: window.location.hostname, savedAt: Date.now() };
+        }));
 
         const added = await addToSaved(toSave);
         selectedKeys.clear();
