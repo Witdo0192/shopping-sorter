@@ -198,6 +198,18 @@ function parseUnit(title) {
         }
     }
 
+    // ( 3 уп. х 160 гр. ) — количество × вес в скобках
+    const bracketMultiMatch = t.match(/\(\s*(\d+)\s*(?:уп\.?|шт\.?|штук|пак\.?)\s*[xх×]\s*(\d+[\.,]?\d*)\s*(кг|г|гр|грамм|мл|л)\.?\s*\)/);
+    if (bracketMultiMatch) {
+        const count = parseFloat(bracketMultiMatch[1]);
+        const weight = parseFloat(bracketMultiMatch[2].replace(',', '.'));
+        const unitStr = bracketMultiMatch[3];
+        const multiplier = unitStr === 'кг' || unitStr === 'л' ? 1000 : 1;
+        const category = (unitStr === 'кг' || unitStr === 'г' || unitStr === 'гр' || unitStr === 'грамм') ? 'weight' : 'volume';
+        const base = category === 'weight' ? 'г' : 'мл';
+        return { value: count * weight * multiplier, category, base };
+    }
+
     // 78 г х 3 шт — вес/объём × количество
     const weightXCount = clean.match(new RegExp(`(\\d+[\\.,]?\\d*)\\s*(${unitsPattern})\\s*[xх×]\\s*(\\d+)\\s*шт`));
     if (weightXCount) {
