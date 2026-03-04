@@ -640,6 +640,11 @@ function createSortedProductsPopup(mode = 'asc') {
     typeBtns.none = btnNone;
     typeRow.appendChild(btnNone);
 
+    typeFilter.noPrice = true;
+    const btnNoPrice = createTypeBtn('noPrice', '🚫 Без цены');
+    typeBtns.noPrice = btnNoPrice;
+    typeRow.appendChild(btnNoPrice);
+
     // Строка фильтра по цене
     const priceRow = document.createElement('div');
     priceRow.style.cssText = 'display:flex; gap:8px; align-items:center; flex-wrap:wrap;';
@@ -1027,6 +1032,7 @@ function createSortedProductsPopup(mode = 'asc') {
         }
 
         tiles = tiles.filter(tile => {
+            if (getPrice(tile) === 99999999) return typeFilter.noPrice ?? true;
             const result = parseUnit(getTileTitle(tile));
             if (!result) return typeFilter.none;
             return typeFilter[result.category] ?? true;
@@ -1090,10 +1096,11 @@ function createSortedProductsPopup(mode = 'asc') {
             });
         }
 
-        const counts = { none: 0 };
+        const counts = { none: 0, noPrice: 0 };
         for (const category of Object.keys(UNITS)) counts[category] = 0;
 
         allFiltered.forEach(tile => {
+            if (getPrice(tile) === 99999999) { counts.noPrice++; return; }
             const result = parseUnit(getTileTitle(tile));
             if (!result) counts.none++;
             else counts[result.category] = (counts[result.category] || 0) + 1;
