@@ -317,7 +317,7 @@ function createSortedProductsPopup(mode = 'asc') {
             overflow-y: auto !important;
             overflow-x: hidden !important;
             padding: 20px !important;
-            display: grid !important;
+            display: grid;
             grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
             gap: 15px !important;
             scrollbar-width: thin;
@@ -348,11 +348,7 @@ function createSortedProductsPopup(mode = 'asc') {
             pointer-events: none;
         }
     `;
-    //     style.textContent += `
-    //     #products-sorted-popup ${SELECTORS.link} {
-    //         pointer-events: none !important;
-    //     }
-    // `;
+
     document.head.appendChild(style);
 
     const overlay = document.createElement('div');
