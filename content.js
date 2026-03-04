@@ -469,7 +469,32 @@ function createSortedProductsPopup(mode = 'asc') {
         border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,0.3);
         animation: slideIn 0.3s ease-out;
         display: flex; flex-direction: column; overflow: hidden;
+        position: relative;
     `;
+
+    // ─── Toast-уведомление ─────────────────────────────────────────────────────
+    const toast = document.createElement('div');
+    toast.style.cssText = `
+        position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(8px);
+        background: #333; color: white; padding: 10px 20px; border-radius: 8px;
+        font-size: 13px; font-family: sans-serif; white-space: nowrap;
+        opacity: 0; transition: opacity 0.2s, transform 0.2s; pointer-events: none;
+        z-index: 9999; box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    `;
+    popup.appendChild(toast);
+
+    let toastTimer = null;
+    function showNotification(msg, type = 'info') {
+        clearTimeout(toastTimer);
+        toast.textContent = msg;
+        toast.style.background = type === 'error' ? '#c62828' : type === 'warning' ? '#e65100' : '#2e7d32';
+        toast.style.opacity = '1';
+        toast.style.transform = 'translateX(-50%) translateY(0)';
+        toastTimer = setTimeout(() => {
+            toast.style.opacity = '0';
+            toast.style.transform = 'translateX(-50%) translateY(8px)';
+        }, 3000);
+    }
 
     // Header
     const header = document.createElement('div');
@@ -1290,29 +1315,6 @@ function createSortedProductsPopup(mode = 'asc') {
     });
 
     // ─── Toast-уведомление ─────────────────────────────────────────────────────
-    const toast = document.createElement('div');
-    toast.style.cssText = `
-        position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(8px);
-        background: #333; color: white; padding: 10px 20px; border-radius: 8px;
-        font-size: 13px; font-family: sans-serif; white-space: nowrap;
-        opacity: 0; transition: opacity 0.2s, transform 0.2s; pointer-events: none;
-        z-index: 9999; box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-    `;
-    popup.appendChild(toast);
-
-    let toastTimer = null;
-    function showNotification(msg, type = 'info') {
-        clearTimeout(toastTimer);
-        toast.textContent = msg;
-        toast.style.background = type === 'error' ? '#c62828' : type === 'warning' ? '#e65100' : '#2e7d32';
-        toast.style.opacity = '1';
-        toast.style.transform = 'translateX(-50%) translateY(0)';
-        toastTimer = setTimeout(() => {
-            toast.style.opacity = '0';
-            toast.style.transform = 'translateX(-50%) translateY(8px)';
-        }, 3000);
-    }
-
     overlay.appendChild(popup);
     document.body.appendChild(overlay);
 
