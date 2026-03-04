@@ -421,6 +421,7 @@ function createSortedProductsPopup(mode = 'asc') {
             tabSaved.style.color = '#666';
             tabSaved.style.border = '1px solid #ddd';
             updateTypeCounts();
+            updatePricePlaceholders([...seenTiles.values()]);
         } else {
             productsContainer.style.display = 'none';
             savedContainer.style.display = '';
@@ -864,6 +865,7 @@ function createSortedProductsPopup(mode = 'asc') {
         originalSeenTiles.forEach((tile, key) => seenTiles.set(key, tile));
 
         updateTypeCounts([...savedTileMap.values()]);
+        updatePricePlaceholders([...savedTileMap.values()]);
 
         tiles.forEach(tile => {
             const tileKey = getTileKey(tile);
