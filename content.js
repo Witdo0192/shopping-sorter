@@ -1011,6 +1011,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     // Очистить всё
     clearSavedBtn.addEventListener('click', async () => {
+        if (!confirm('Удалить все сохранённые товары?')) return;
         await saveTiles([]);
         savedSelectedKeys.clear();
         renderSavedTiles();
