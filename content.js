@@ -961,6 +961,9 @@ function createSortedProductsPopup(mode = 'asc') {
                 renderSavedTiles();
             });
 
+            const fullTitle = getTileTitle(tile);
+            if (fullTitle) wrap.setAttribute('data-tooltip', fullTitle);
+
             wrap.appendChild(clone);
             wrap.appendChild(checkbox);
             wrap.appendChild(siteBadge);
@@ -1015,6 +1018,28 @@ function createSortedProductsPopup(mode = 'asc') {
     });
 
     productsContainer.addEventListener('mouseleave', (e) => {
+        const wrap = e.target.closest('[data-tooltip]');
+        if (!wrap) return;
+        clearTimeout(tooltipTimer);
+        tileTooltip.style.display = 'none';
+    }, true);
+
+    savedContainer.addEventListener('mouseover', (e) => {
+        const tooltipEl = e.target.closest('[data-tooltip]');
+        if (!tooltipEl) return;
+        clearTimeout(tooltipTimer);
+        tooltipTimer = setTimeout(() => {
+            tileTooltip.textContent = tooltipEl.getAttribute('data-tooltip');
+            tileTooltip.style.display = 'block';
+        }, 100);
+    });
+
+    savedContainer.addEventListener('mousemove', (e) => {
+        tileTooltip.style.left = (e.clientX + 12) + 'px';
+        tileTooltip.style.top = (e.clientY + 12) + 'px';
+    });
+
+    savedContainer.addEventListener('mouseleave', (e) => {
         const wrap = e.target.closest('[data-tooltip]');
         if (!wrap) return;
         clearTimeout(tooltipTimer);
