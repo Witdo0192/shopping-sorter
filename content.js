@@ -853,7 +853,7 @@ function createSortedProductsPopup(mode = 'asc') {
     // ─── Панель выделения ──────────────────────────────────────────────────────────
     const selectionPanel = document.createElement('div');
     selectionPanel.style.cssText = `
-    display: none; padding: 10px 20px;
+    display: flex; padding: 10px 20px;
     background: #e3f2fd; border-top: 1px solid #90caf9;
     flex-shrink: 0; gap: 10px; align-items: center;
     flex-wrap: wrap;
