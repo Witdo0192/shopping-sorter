@@ -1,9 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Shopping Sorter",
-  "version": "8",
+  "version": "9",
   "description": "Сортирует товары в Магазинах по цене",
   "incognito": "spanning",
+  "background": {
+    "service_worker": "background.js"
+  },
   "options_page": "settings.html",
   "permissions": [
     "activeTab",

@@ -330,12 +330,10 @@ async function buildNormalizedTileHtml(tile) {
     const price = getPrice(tile);
     const currency = detectCurrency();
 
-    // ищем картинку
+    // ищем картинку и сохраняем в background IndexedDB асинхронно
     const imgEl = tile.querySelector('img[src], img[data-src]');
     const imgSrc = imgEl?.src || imgEl?.dataset?.src || imgEl?.dataset?.url || '';
-
-    // конвертируем в base64 чтобы картинка работала с любого сайта
-    const imgData = imgSrc ? await imgToBase64(imgSrc) : '';
+    if (imgSrc && key) saveImageToBackground(key, imgSrc);
 
     // абсолютный URL
     let url = '';
@@ -348,14 +346,15 @@ async function buildNormalizedTileHtml(tile) {
     const site = window.location.hostname;
     const priceDisplay = price < 99999999 ? `${price.toLocaleString('ru-RU')} ${currency}` : '—';
 
+    // html не содержит base64 — картинка подгружается при рендере из IndexedDB
     const html = `<div class="ss-tile"
         data-ss-key="${(key || '').replace(/"/g, '&quot;')}"
         data-ss-title="${(title || '').replace(/"/g, '&quot;')}"
         data-ss-price="${price}"
         data-ss-site="${site}"
         data-ss-url="${url.replace(/"/g, '&quot;')}">
-        <div class="ss-tile__img-wrap">
-            ${imgData ? `<img src="${imgData}" alt="" loading="lazy">` : '<div class="ss-tile__no-img">📦</div>'}
+        <div class="ss-tile__img-wrap ss-tile__img-loading">
+            <div class="ss-tile__no-img">📦</div>
         </div>
         <div class="ss-tile__body">
             <div class="ss-tile__title">${(title || '—').replace(/</g, '&lt;')}</div>
@@ -1296,11 +1295,25 @@ function createSortedProductsPopup(mode = 'asc') {
             wrap.appendChild(checkbox);
             savedContainer.appendChild(wrap);
         });
+
+        // подгружаем картинки из background IndexedDB
+        const keys = tiles.map(t => getTileKey(t)).filter(Boolean);
+        loadImagesFromBackground(keys).then(images => {
+            savedContainer.querySelectorAll('.ss-tile').forEach(tileEl => {
+                const key = tileEl.dataset.ssKey;
+                if (!key || !images[key]) return;
+                const wrap = tileEl.querySelector('.ss-tile__img-wrap');
+                if (!wrap) return;
+                wrap.classList.remove('ss-tile__img-loading');
+                wrap.innerHTML = `<img src="${images[key]}" alt="" loading="lazy">`;
+            });
+        });
     }
 
     // Удалить выбранные
     removeSelectedSavedBtn.addEventListener('click', async () => {
         if (!confirm(`Удалить ${savedSelectedKeys.size} выбранных товаров?`)) return;
+        chrome.runtime.sendMessage({ action: 'deleteImages', keys: [...savedSelectedKeys] });
         await removeFromSaved(savedSelectedKeys);
         savedSelectedKeys.clear();
         renderSavedTiles();
@@ -1309,6 +1322,7 @@ function createSortedProductsPopup(mode = 'asc') {
     // Очистить всё
     clearSavedBtn.addEventListener('click', async () => {
         if (!confirm('Удалить все сохранённые товары?')) return;
+        chrome.runtime.sendMessage({ action: 'clearImages' });
         await saveTiles([]);
         savedSelectedKeys.clear();
         renderSavedTiles();
