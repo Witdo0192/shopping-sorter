@@ -874,6 +874,54 @@ function createSortedProductsPopup(mode = 'asc') {
 
             const clone = tile.cloneNode(true);
 
+            // ppg-badge
+            const ppg = getPricePerUnit(tile);
+            if (ppg !== null) {
+                const currency = detectCurrency();
+                const badge = document.createElement('div');
+                badge.className = 'ppg-badge';
+                const priceLabel = `${currency}/${ppg.base}`;
+                const result = parseUnit(getTileTitle(tile));
+                const weightLabel = result
+                    ? `${result.value >= 1000 && ppg.base === 'г'
+                        ? (result.value / 1000).toFixed(1) + ' кг'
+                        : result.value >= 1000 && ppg.base === 'мл'
+                            ? (result.value / 1000).toFixed(1) + ' л'
+                            : result.value + ' ' + ppg.base}`
+                    : '';
+                badge.innerHTML = `${ppg.value.toFixed(2)} ${priceLabel}${weightLabel ? `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">${weightLabel}</span>` : ''}`;
+                badge.style.whiteSpace = 'pre';
+                wrap.appendChild(badge);
+            }
+
+            // ppg-debug
+            {
+                const debugBadge = document.createElement('div');
+                debugBadge.className = 'ppg-debug';
+                const safePpg = (ppg && typeof ppg === 'object') ? ppg : { value: null, category: '???', base: '???' };
+                const currency = detectCurrency?.() ?? '';
+                const price = getPrice?.(tile) ?? '';
+                const base = safePpg.base ?? '???';
+                const value = typeof safePpg.value === 'number' ? safePpg.value.toFixed(2) : '';
+                const priceLabel = base ? `${currency}/${base}` : '';
+                const result = parseUnit?.(getTileTitle?.(tile));
+                let weightLabel = '';
+                if (result && typeof result.value === 'number') {
+                    if (result.value >= 1000 && base === 'г') weightLabel = (result.value / 1000).toFixed(1) + ' кг';
+                    else if (result.value >= 1000 && base === 'мл') weightLabel = (result.value / 1000).toFixed(1) + ' л';
+                    else weightLabel = result.value + ' ' + base;
+                }
+                const titleRaw = getTileTitle?.(tile) ?? '';
+                const parsed = parseUnit?.(titleRaw);
+                debugBadge.textContent = [
+                    `цена: ${price}`,
+                    `ед: ${weightLabel || '—'}`,
+                    `ppg: ${value ? `${value} ${priceLabel}` : '—'}`,
+                    `raw: ${parsed ? `${parsed.value} ${parsed.unit}` : '—'}`,
+                ].join('\n');
+                wrap.appendChild(debugBadge);
+            }
+
             const checkbox = document.createElement('div');
             checkbox.style.cssText = `
             position: absolute; top: 8px; right: 8px; z-index: 20;
