@@ -1036,9 +1036,57 @@ function createSortedProductsPopup(mode = 'asc') {
 
     invertSavedBtn.style.cssText = 'padding:6px 12px; background:transparent; color:#666; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px; display:none;';
 
+    const exportBtn = document.createElement('button');
+    exportBtn.textContent = '⬆ Экспорт';
+    exportBtn.title = 'Сохранить все карточки в JSON-файл';
+    exportBtn.style.cssText = 'padding:6px 12px; background:transparent; color:#555; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px;';
+    exportBtn.addEventListener('click', async () => {
+        const saved = await getSavedTiles();
+        if (!saved.length) { showNotification('⚠️ Нет сохранённых товаров'); return; }
+        const json = JSON.stringify(saved, null, 2);
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `shopping-sorter-${new Date().toISOString().slice(0,10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+    });
+
+    const importInput = document.createElement('input');
+    importInput.type = 'file';
+    importInput.accept = '.json';
+    importInput.style.display = 'none';
+    importInput.addEventListener('change', async () => {
+        const file = importInput.files[0];
+        if (!file) return;
+        importInput.value = '';
+        try {
+            const text = await file.text();
+            const items = JSON.parse(text);
+            if (!Array.isArray(items)) throw new Error('Неверный формат');
+            const valid = items.filter(t => t.key && t.html);
+            if (!valid.length) throw new Error('Нет валидных карточек');
+            const added = await addToSaved(valid);
+            showNotification(`✅ Импортировано: ${added} новых, ${valid.length - added} уже были`);
+            renderSavedTiles();
+        } catch (e) {
+            showNotification(`❌ Ошибка импорта: ${e.message}`);
+        }
+    });
+
+    const importBtn = document.createElement('button');
+    importBtn.textContent = '⬇ Импорт';
+    importBtn.title = 'Загрузить карточки из JSON-файла';
+    importBtn.style.cssText = 'padding:6px 12px; background:transparent; color:#555; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px;';
+    importBtn.addEventListener('click', () => importInput.click());
+
     savedPanel.appendChild(savedSelectionCounter);
     savedPanel.appendChild(invertSavedBtn);
     savedPanel.appendChild(removeSelectedSavedBtn);
+    savedPanel.appendChild(exportBtn);
+    savedPanel.appendChild(importBtn);
+    savedPanel.appendChild(importInput);
     savedPanel.appendChild(clearSavedBtn);
     savedPanel.appendChild(savedCounter);
     savedPanel.appendChild(storageIndicator);
