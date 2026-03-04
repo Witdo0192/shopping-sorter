@@ -1069,6 +1069,7 @@ function createSortedProductsPopup(mode = 'asc') {
             if (!valid.length) throw new Error('Нет валидных карточек');
             const added = await addToSaved(valid);
             showNotification(`✅ Импортировано: ${added} новых, ${valid.length - added} уже были`);
+            switchTab('saved');
             renderSavedTiles();
         } catch (e) {
             showNotification(`❌ Ошибка импорта: ${e.message}`);
