@@ -45,8 +45,36 @@ async function loadSelectors() {
     }
 }
 
-// ─── Хранилище всех виденных плиток ───────────────────────────────────────────
+// ─── Хранилище всех увиденных плиток ───────────────────────────────────────────
 const seenTiles = new Map();
+
+// ─── Хранилище сохранённых товаров ────────────────────────────────────────────
+async function getSavedTiles() {
+    return new Promise(resolve => {
+        chrome.storage.local.get(['savedTiles'], data => {
+            resolve(data.savedTiles || []);
+        });
+    });
+}
+
+async function saveTiles(tiles) {
+    return new Promise(resolve => {
+        chrome.storage.local.set({ savedTiles: tiles }, resolve);
+    });
+}
+
+async function addToSaved(newItems) {
+    const existing = await getSavedTiles();
+    const existingKeys = new Set(existing.map(t => t.key));
+    const toAdd = newItems.filter(t => !existingKeys.has(t.key));
+    await saveTiles([...existing, ...toAdd]);
+    return toAdd.length; // сколько новых добавлено
+}
+
+async function removeFromSaved(keys) {
+    const existing = await getSavedTiles();
+    await saveTiles(existing.filter(t => !keys.has(t.key)));
+}
 
 function getTileTitle(tile) {
     if (!SELECTORS) return null;
@@ -355,9 +383,58 @@ function createSortedProductsPopup(mode = 'asc') {
     const topRow = document.createElement('div');
     topRow.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:10px;';
 
-    const title = document.createElement('h2');
-    title.style.cssText = 'margin:0; font-size:18px; white-space:nowrap;';
-    title.textContent = '📦 Товары';
+    const tabSearch = document.createElement('button');
+    tabSearch.textContent = '📦 Поиск';
+    tabSearch.style.cssText = `
+    padding: 6px 16px; border: none; border-radius: 6px; cursor: pointer;
+    font-weight: bold; font-size: 14px;
+    background: #2196F3; color: white;
+`;
+
+    const tabSaved = document.createElement('button');
+    tabSaved.textContent = '🔖 Сохранённые';
+    tabSaved.style.cssText = `
+    padding: 6px 16px; border: none; border-radius: 6px; cursor: pointer;
+    font-weight: bold; font-size: 14px;
+    background: transparent; color: #666; border: 1px solid #ddd;
+`;
+
+    const tabsRow = document.createElement('div');
+    tabsRow.style.cssText = 'display:flex; gap:8px; align-items:center;';
+    tabsRow.appendChild(tabSearch);
+    tabsRow.appendChild(tabSaved);
+
+    let activeTab = 'search';
+
+    function switchTab(tab) {
+        activeTab = tab;
+        if (tab === 'search') {
+            productsContainer.style.display = '';
+            savedContainer.style.display = 'none';
+            selectionPanel.style.display = selectedKeys.size > 0 ? 'flex' : 'none';
+            savedPanel.style.display = 'none';
+            tabSearch.style.background = '#2196F3';
+            tabSearch.style.color = 'white';
+            tabSearch.style.border = 'none';
+            tabSaved.style.background = 'transparent';
+            tabSaved.style.color = '#666';
+            tabSaved.style.border = '1px solid #ddd';
+        } else {
+            productsContainer.style.display = 'none';
+            savedContainer.style.display = '';
+            selectionPanel.style.display = 'none';
+            tabSearch.style.background = 'transparent';
+            tabSearch.style.color = '#666';
+            tabSearch.style.border = '1px solid #ddd';
+            tabSaved.style.background = '#4CAF50';
+            tabSaved.style.color = 'white';
+            tabSaved.style.border = 'none';
+            renderSavedTiles();
+        }
+    }
+
+    tabSearch.addEventListener('click', () => switchTab('search'));
+    tabSaved.addEventListener('click', () => switchTab('saved'));
 
     const counter = document.createElement('span');
     counter.style.cssText = 'font-size:14px; color:#666;';
@@ -369,13 +446,18 @@ function createSortedProductsPopup(mode = 'asc') {
         border: none; border-radius: 6px; cursor: pointer; font-weight: 500; white-space:nowrap;
     `;
 
-    topRow.appendChild(title);
+    topRow.appendChild(tabsRow);
     topRow.appendChild(counter);
     topRow.appendChild(closeBtn);
 
     // Строка сортировки
     let currentMode = mode;
     let priceFilterByUnit = false;
+
+    // ─── Выделение карточек ────────────────────────────────────────────────────────
+    const selectedKeys = new Set();
+    let lastSelectedIndex = -1;
+    let currentTiles = []; // текущий отображаемый список
 
     const sortRow = document.createElement('div');
     sortRow.style.cssText = 'display:flex; gap:8px; align-items:center; flex-wrap:wrap;';
@@ -629,8 +711,198 @@ function createSortedProductsPopup(mode = 'asc') {
     const productsContainer = document.createElement('div');
     productsContainer.className = 'products-grid';
 
+    // ─── Панель выделения ──────────────────────────────────────────────────────────
+    const selectionPanel = document.createElement('div');
+    selectionPanel.style.cssText = `
+    display: none; padding: 10px 20px;
+    background: #e3f2fd; border-top: 1px solid #90caf9;
+    flex-shrink: 0; gap: 10px; align-items: center;
+    flex-wrap: wrap;
+`;
+
+    const selectionCounter = document.createElement('span');
+    selectionCounter.style.cssText = 'font-size:13px; color:#1565c0; font-weight:bold;';
+
+    const selectAllBtn = document.createElement('button');
+    selectAllBtn.textContent = '☑ Выбрать все';
+    selectAllBtn.style.cssText = 'padding:6px 12px; background:#2196F3; color:white; border:none; border-radius:6px; cursor:pointer; font-size:12px;';
+
+    const deselectBtn = document.createElement('button');
+    deselectBtn.textContent = '✕ Снять выделение';
+    deselectBtn.style.cssText = 'padding:6px 12px; background:transparent; color:#666; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px;';
+
+    const saveSelectedBtn = document.createElement('button');
+    saveSelectedBtn.textContent = '🔖 Сохранить выбранные';
+    saveSelectedBtn.style.cssText = 'padding:6px 12px; background:#4CAF50; color:white; border:none; border-radius:6px; cursor:pointer; font-size:12px;';
+
+    selectionPanel.appendChild(selectionCounter);
+    selectionPanel.appendChild(selectAllBtn);
+    selectionPanel.appendChild(deselectBtn);
+    selectionPanel.appendChild(saveSelectedBtn);
+
+    function updateSelectionPanel() {
+        if (selectedKeys.size === 0) {
+            selectionPanel.style.display = 'none';
+        } else {
+            selectionPanel.style.display = 'flex';
+            selectionCounter.textContent = `Выбрано: ${selectedKeys.size}`;
+        }
+    }
+
+    selectAllBtn.addEventListener('click', () => {
+        currentTiles.forEach(tile => {
+            const k = getTileKey(tile);
+            if (k) selectedKeys.add(k);
+        });
+        lastSelectedIndex = -1;
+        updateSelectionPanel();
+        renderTiles(currentTiles);
+    });
+
+    deselectBtn.addEventListener('click', () => {
+        selectedKeys.clear();
+        lastSelectedIndex = -1;
+        updateSelectionPanel();
+        renderTiles(currentTiles);
+    });
+
+    saveSelectedBtn.addEventListener('click', async () => {
+        const toSave = currentTiles
+            .filter(tile => selectedKeys.has(getTileKey(tile)))
+            .map(tile => ({
+                key: getTileKey(tile),
+                title: getTileTitle(tile),
+                price: getPrice(tile),
+                html: tile.outerHTML,
+                site: window.location.hostname,
+                savedAt: Date.now(),
+            }));
+
+        const added = await addToSaved(toSave);
+        selectedKeys.clear();
+        updateSelectionPanel();
+        renderTiles(currentTiles);
+        showNotification(`🔖 Сохранено: ${added} товаров`);
+    });
+
     popup.appendChild(header);
     popup.appendChild(productsContainer);
+    popup.appendChild(selectionPanel);
+
+    // ─── Контейнер сохранённых товаров ────────────────────────────────────────────
+    const savedContainer = document.createElement('div');
+    savedContainer.className = 'products-grid';
+    savedContainer.style.display = 'none';
+    popup.appendChild(savedContainer);
+
+    // Панель действий для сохранённых
+    const savedPanel = document.createElement('div');
+    savedPanel.style.cssText = `
+    display: none; padding: 10px 20px;
+    background: #fff8e1; border-top: 1px solid #ffe082;
+    flex-shrink: 0; gap: 10px; align-items: center;
+`;
+
+    const savedCounter = document.createElement('span');
+    savedCounter.style.cssText = 'font-size:13px; color:#f57f17; font-weight:bold;';
+
+    const clearSavedBtn = document.createElement('button');
+    clearSavedBtn.textContent = '🗑 Очистить всё';
+    clearSavedBtn.style.cssText = 'padding:6px 12px; background:#ff5722; color:white; border:none; border-radius:6px; cursor:pointer; font-size:12px;';
+
+    const removeSelectedSavedBtn = document.createElement('button');
+    removeSelectedSavedBtn.textContent = '✕ Удалить выбранные';
+    removeSelectedSavedBtn.style.cssText = 'padding:6px 12px; background:transparent; color:#666; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px; display:none;';
+
+    savedPanel.appendChild(savedCounter);
+    savedPanel.appendChild(removeSelectedSavedBtn);
+    savedPanel.appendChild(clearSavedBtn);
+    popup.appendChild(savedPanel);
+
+    const savedSelectedKeys = new Set();
+
+    async function renderSavedTiles() {
+        savedContainer.innerHTML = '';
+        const saved = await getSavedTiles();
+
+        savedCounter.textContent = `Сохранено: ${saved.length} товаров`;
+        savedPanel.style.display = saved.length > 0 ? 'flex' : 'none';
+        removeSelectedSavedBtn.style.display = savedSelectedKeys.size > 0 ? 'block' : 'none';
+
+        if (saved.length === 0) {
+            savedContainer.innerHTML = '<div style="padding:40px; text-align:center; color:#999; font-size:14px;">Нет сохранённых товаров</div>';
+            return;
+        }
+
+        saved.forEach(item => {
+            const wrap = document.createElement('div');
+            wrap.style.cssText = 'position:relative;';
+
+            // Вставляем HTML карточки
+            wrap.innerHTML = item.html;
+
+            // Бейдж сайта
+            const siteBadge = document.createElement('div');
+            siteBadge.textContent = item.site;
+            siteBadge.style.cssText = `
+            position: absolute; bottom: 8px; left: 8px; z-index: 10;
+            background: rgba(0,0,0,0.6); color: white;
+            padding: 2px 6px; border-radius: 4px; font-size: 10px;
+        `;
+            wrap.appendChild(siteBadge);
+
+            // Чекбокс удаления
+            const checkbox = document.createElement('div');
+            checkbox.style.cssText = `
+            display: none; position: absolute; top: 8px; right: 8px; z-index: 20;
+            width: 20px; height: 20px; border-radius: 4px; cursor: pointer;
+            background: ${savedSelectedKeys.has(item.key) ? '#ff5722' : 'rgba(255,255,255,0.9)'};
+            border: 2px solid ${savedSelectedKeys.has(item.key) ? '#ff5722' : '#ccc'};
+            align-items: center; justify-content: center;
+            font-size: 12px; color: white; font-weight: bold;
+            transition: all 0.15s;
+        `;
+            checkbox.textContent = savedSelectedKeys.has(item.key) ? '✓' : '';
+
+            if (savedSelectedKeys.has(item.key)) {
+                wrap.style.outline = '2px solid #ff5722';
+                wrap.style.borderRadius = '8px';
+            }
+
+            wrap.addEventListener('mouseenter', () => { checkbox.style.display = 'flex'; });
+            wrap.addEventListener('mouseleave', () => {
+                if (!savedSelectedKeys.has(item.key)) checkbox.style.display = 'none';
+            });
+            wrap.addEventListener('click', (e) => {
+                if (!e.ctrlKey && !e.shiftKey && e.target !== checkbox) return;
+                e.preventDefault();
+                if (savedSelectedKeys.has(item.key)) {
+                    savedSelectedKeys.delete(item.key);
+                } else {
+                    savedSelectedKeys.add(item.key);
+                }
+                renderSavedTiles();
+            });
+
+            wrap.appendChild(checkbox);
+            savedContainer.appendChild(wrap);
+        });
+    }
+
+    // Удалить выбранные
+    removeSelectedSavedBtn.addEventListener('click', async () => {
+        await removeFromSaved(savedSelectedKeys);
+        savedSelectedKeys.clear();
+        renderSavedTiles();
+    });
+
+    // Очистить всё
+    clearSavedBtn.addEventListener('click', async () => {
+        await saveTiles([]);
+        savedSelectedKeys.clear();
+        renderSavedTiles();
+    });
+
     overlay.appendChild(popup);
     document.body.appendChild(overlay);
 
@@ -766,6 +1038,7 @@ function createSortedProductsPopup(mode = 'asc') {
     }
 
     function renderTiles(tiles) {
+        currentTiles = tiles;
         productsContainer.innerHTML = '';
 
         tiles.forEach(tile => {
@@ -832,6 +1105,67 @@ function createSortedProductsPopup(mode = 'asc') {
             }
 
             const clone = tile.cloneNode(true);
+            const tileKey = getTileKey(tile);
+            const tileIndex = tiles.indexOf(tile);
+
+            // Чекбокс выделения
+            const checkbox = document.createElement('div');
+            checkbox.style.cssText = `
+    display: none; position: absolute; top: 8px; right: 8px; z-index: 20;
+    width: 20px; height: 20px; border-radius: 4px; cursor: pointer;
+    background: ${selectedKeys.has(tileKey) ? '#2196F3' : 'rgba(255,255,255,0.9)'};
+    border: 2px solid ${selectedKeys.has(tileKey) ? '#2196F3' : '#ccc'};
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; color: white; font-weight: bold;
+    transition: all 0.15s;
+`;
+            checkbox.textContent = selectedKeys.has(tileKey) ? '✓' : '';
+
+            // Подсветка выделенной карточки
+            if (selectedKeys.has(tileKey)) {
+                wrap.style.outline = '2px solid #2196F3';
+                wrap.style.borderRadius = '8px';
+            }
+
+            // Показывать чекбокс при наведении
+            wrap.addEventListener('mouseenter', () => {
+                checkbox.style.display = 'flex';
+            });
+            wrap.addEventListener('mouseleave', () => {
+                if (!selectedKeys.has(tileKey)) checkbox.style.display = 'none';
+            });
+
+            // Клик по чекбоксу / Ctrl+клик / Shift+клик
+            wrap.addEventListener('click', (e) => {
+                if (!e.ctrlKey && !e.shiftKey && e.target !== checkbox) return;
+
+                e.preventDefault();
+                e.stopPropagation();
+
+                if (e.shiftKey && lastSelectedIndex !== -1) {
+                    // Выделить диапазон
+                    const from = Math.min(lastSelectedIndex, tileIndex);
+                    const to = Math.max(lastSelectedIndex, tileIndex);
+                    for (let i = from; i <= to; i++) {
+                        const k = getTileKey(currentTiles[i]);
+                        if (k) selectedKeys.add(k);
+                    }
+                } else {
+                    // Ctrl+клик или клик по чекбоксу — toggle
+                    if (selectedKeys.has(tileKey)) {
+                        selectedKeys.delete(tileKey);
+                    } else {
+                        selectedKeys.add(tileKey);
+                    }
+                    lastSelectedIndex = tileIndex;
+                }
+
+                updateSelectionPanel();
+                renderTiles(currentTiles); // перерисовываем с новым выделением
+            });
+
+            wrap.appendChild(checkbox);
+
 
             const fullTitle = getTileTitle(tile);
             if (fullTitle) {
