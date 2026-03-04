@@ -351,12 +351,14 @@ async function buildNormalizedTileHtml(tile) {
         try { url = new URL(href, window.location.origin).href; } catch { url = href; }
     }
 
+    const site = window.location.hostname;
     const priceDisplay = price < 99999999 ? `${price.toLocaleString('ru-RU')} ${currency}` : '—';
 
     const html = `<div class="ss-tile"
         data-ss-key="${(key || '').replace(/"/g, '&quot;')}"
         data-ss-title="${(title || '').replace(/"/g, '&quot;')}"
         data-ss-price="${price}"
+        data-ss-site="${site}"
         data-ss-url="${url.replace(/"/g, '&quot;')}">
         <div class="ss-tile__img-wrap">
             ${imgData ? `<img src="${imgData}" alt="" loading="lazy">` : '<div class="ss-tile__no-img">📦</div>'}
@@ -364,6 +366,7 @@ async function buildNormalizedTileHtml(tile) {
         <div class="ss-tile__body">
             <div class="ss-tile__title">${(title || '—').replace(/</g, '&lt;')}</div>
             <div class="ss-tile__price">${priceDisplay}</div>
+            <div class="ss-tile__site">${site}</div>
         </div>
     </div>`;
     return html;
@@ -444,6 +447,9 @@ function createSortedProductsPopup(mode = 'asc') {
         }
         #products-sorted-popup .ss-tile__price {
             font-size: 14px; font-weight: bold; color: #e31; margin-top: auto;
+        }
+        #products-sorted-popup .ss-tile__site {
+            font-size: 10px; color: #aaa; margin-top: 2px;
         }
     `;
     //     style.textContent += `
@@ -988,15 +994,6 @@ function createSortedProductsPopup(mode = 'asc') {
             const wrap = document.createElement('div');
             wrap.style.cssText = 'position:relative;';
 
-            const siteBadge = document.createElement('div');
-            const savedItem = saved.find(s => s.key === tileKey);
-            siteBadge.textContent = savedItem?.site || '';
-            siteBadge.style.cssText = `
-            position: absolute; bottom: 8px; left: 8px; z-index: 10;
-            background: rgba(0,0,0,0.6); color: white;
-            padding: 2px 6px; border-radius: 4px; font-size: 10px;
-            pointer-events: none;
-        `;
 
             const clone = tile.cloneNode(true);
 
@@ -1095,7 +1092,6 @@ function createSortedProductsPopup(mode = 'asc') {
 
             wrap.appendChild(clone);
             wrap.appendChild(checkbox);
-            wrap.appendChild(siteBadge);
             savedContainer.appendChild(wrap);
         });
     }
