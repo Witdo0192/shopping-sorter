@@ -13,14 +13,12 @@ document.addEventListener('DOMContentLoaded', function () {
                     status.textContent = '❌ Ошибка: обновите страницу';
                     return;
                 }
-                if (response?.success) {
-                    if (response.count === 0) {
-                        status.textContent = '🔖 Сохранённые товары';
-                    } else {
-                        status.textContent = `✅ Найдено: ${response.count} товаров`;
-                    }
-                } else if (response?.reason === 'unsupported') {
-                    status.textContent = '⚠️ Сайт не поддерживается';
+                if (response?.reason === 'unsupported') {
+                    status.textContent = '⚠️ Сайт не поддерживается — доступны только сохранённые';
+                } else if (response?.success) {
+                    status.textContent = response.count > 0
+                        ? `✅ Найдено: ${response.count} товаров`
+                        : '✅ Готово';
                 } else {
                     status.textContent = '⚠️ Товары не найдены — прокрутите страницу';
                 }
