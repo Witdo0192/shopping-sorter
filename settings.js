@@ -149,10 +149,10 @@ document.getElementById('resetAll').addEventListener('click', resetAll);
 
 document.getElementById('clearIndexedDB').addEventListener('click', () => {
     if (!confirm('Удалить все сохранённые товары? Это действие необратимо.')) return;
-    const req = indexedDB.deleteDatabase('ShoppingSorterDB');
-    req.onsuccess = () => showToast('✅ Хранилище очищено', 'success');
-    req.onerror = () => showToast('❌ Ошибка очистки', 'error');
-    req.onblocked = () => showToast('⚠️ Закройте все вкладки с расширением и повторите', 'error');
+    chrome.storage.local.remove('savedTiles', () => {
+        if (chrome.runtime.lastError) showToast('❌ Ошибка очистки', 'error');
+        else showToast('✅ Хранилище очищено', 'success');
+    });
 });
 
 init();
