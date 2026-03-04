@@ -420,6 +420,7 @@ function createSortedProductsPopup(mode = 'asc') {
             tabSaved.style.background = 'transparent';
             tabSaved.style.color = '#666';
             tabSaved.style.border = '1px solid #ddd';
+            updateTypeCounts();
         } else {
             productsContainer.style.display = 'none';
             savedContainer.style.display = '';
@@ -862,6 +863,8 @@ function createSortedProductsPopup(mode = 'asc') {
         seenTiles.clear();
         originalSeenTiles.forEach((tile, key) => seenTiles.set(key, tile));
 
+        updateTypeCounts([...savedTileMap.values()]);
+
         tiles.forEach(tile => {
             const tileKey = getTileKey(tile);
             const wrap = document.createElement('div');
@@ -1082,8 +1085,8 @@ function createSortedProductsPopup(mode = 'asc') {
         return tiles;
     }
 
-    function updateTypeCounts() {
-        let allFiltered = [...seenTiles.values()];
+    function updateTypeCounts(tilesOverride) {
+        let allFiltered = tilesOverride ? [...tilesOverride] : [...seenTiles.values()];
 
         if (searchInput.value.trim()) {
             const tokens = parseSearchQuery(searchInput.value);
