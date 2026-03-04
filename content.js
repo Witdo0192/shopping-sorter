@@ -130,6 +130,12 @@ function collectTiles() {
                 clone.dataset.ssKey = key;
                 clone.dataset.ssTitle = getTileTitle(tile) || '';
                 clone.dataset.ssPrice = getPrice(tile);
+                const linkEl = SELECTORS ? clone.querySelector(SELECTORS.link) : null;
+                if (linkEl) {
+                    const href = linkEl.getAttribute('href');
+                    try { clone.dataset.ssUrl = new URL(href, window.location.origin).href; }
+                    catch { clone.dataset.ssUrl = href || ''; }
+                }
                 seenTiles.set(key, clone);
                 // обновляем HTML в saved если карточка там есть
                 getSavedTiles().then(saved => {
@@ -806,6 +812,16 @@ function createSortedProductsPopup(mode = 'asc') {
                     el.dataset.ssKey = key;
                     el.dataset.ssTitle = title || '';
                     el.dataset.ssPrice = price;
+                    // вшиваем абсолютный URL чтобы ссылки работали с любого сайта
+                    const linkEl = SELECTORS ? el.querySelector(SELECTORS.link) : null;
+                    if (linkEl) {
+                        const href = linkEl.getAttribute('href');
+                        try {
+                            el.dataset.ssUrl = new URL(href, window.location.origin).href;
+                        } catch {
+                            el.dataset.ssUrl = href || '';
+                        }
+                    }
                 }
                 return {
                     key,
@@ -994,6 +1010,19 @@ function createSortedProductsPopup(mode = 'asc') {
 
             const fullTitle = getTileTitle(tile);
             if (fullTitle) wrap.setAttribute('data-tooltip', fullTitle);
+
+            // кликабельная ссылка на картинку с абсолютным URL
+            const ssUrl = tile.dataset.ssUrl;
+            const imgEl = clone.querySelector('img');
+            if (ssUrl && imgEl) {
+                const a = document.createElement('a');
+                a.href = ssUrl;
+                a.target = '_blank';
+                a.rel = 'noopener';
+                a.style.cssText = 'display:block; pointer-events: auto !important;';
+                imgEl.parentNode.insertBefore(a, imgEl);
+                a.appendChild(imgEl);
+            }
 
             wrap.appendChild(clone);
             wrap.appendChild(checkbox);
