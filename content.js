@@ -905,11 +905,26 @@ function createSortedProductsPopup(mode = 'asc') {
     savedPanel.style.cssText = `
     display: none; padding: 10px 20px;
     background: #fff8e1; border-top: 1px solid #ffe082;
-    flex-shrink: 0; gap: 10px; align-items: center;
+    flex-shrink: 0; gap: 10px; align-items: center; flex-wrap: wrap;
 `;
 
     const savedCounter = document.createElement('span');
     savedCounter.style.cssText = 'font-size:13px; color:#f57f17; font-weight:bold;';
+
+    const storageIndicator = document.createElement('span');
+    storageIndicator.style.cssText = 'font-size:12px; color:#999; margin-left: auto;';
+
+    async function updateStorageIndicator() {
+        if (!chrome.storage.local.getBytesInUse) return;
+        const used = await new Promise(r => chrome.storage.local.getBytesInUse(null, r));
+        const limit = 10 * 1024 * 1024; // 10MB — лимит chrome.storage.local
+        const usedMb = (used / 1024 / 1024).toFixed(2);
+        const limitMb = (limit / 1024 / 1024).toFixed(0);
+        const pct = Math.round(used / limit * 100);
+        const color = pct > 80 ? '#e53935' : pct > 50 ? '#f57f17' : '#999';
+        storageIndicator.style.color = color;
+        storageIndicator.textContent = `💾 ${usedMb} / ${limitMb} МБ (${pct}%)`;
+    }
 
     const clearSavedBtn = document.createElement('button');
     clearSavedBtn.textContent = '🗑 Очистить всё';
@@ -922,6 +937,7 @@ function createSortedProductsPopup(mode = 'asc') {
     savedPanel.appendChild(savedCounter);
     savedPanel.appendChild(removeSelectedSavedBtn);
     savedPanel.appendChild(clearSavedBtn);
+    savedPanel.appendChild(storageIndicator);
     popup.appendChild(savedPanel);
 
     const savedSelectedKeys = new Set();
@@ -933,6 +949,7 @@ function createSortedProductsPopup(mode = 'asc') {
         savedCounter.textContent = `Сохранено: ${saved.length} товаров`;
         savedPanel.style.display = saved.length > 0 ? 'flex' : 'none';
         removeSelectedSavedBtn.style.display = savedSelectedKeys.size > 0 ? 'block' : 'none';
+        updateStorageIndicator();
 
         if (saved.length === 0) {
             savedContainer.innerHTML = '<div style="padding:40px; text-align:center; color:#999; font-size:14px;">Нет сохранённых товаров</div>';
