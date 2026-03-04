@@ -911,14 +911,11 @@ function createSortedProductsPopup(mode = 'asc') {
                     else if (result.value >= 1000 && base === 'мл') weightLabel = (result.value / 1000).toFixed(1) + ' л';
                     else weightLabel = result.value + ' ' + base;
                 }
-                const titleRaw = getTileTitle?.(tile) ?? '';
-                const parsed = parseUnit?.(titleRaw);
-                debugBadge.textContent = [
-                    `цена: ${price}`,
-                    `ед: ${weightLabel || '—'}`,
-                    `ppg: ${value ? `${value} ${priceLabel}` : '—'}`,
-                    `raw: ${parsed ? `${parsed.value} ${parsed.unit}` : '—'}`,
-                ].join('\n');
+                debugBadge.innerHTML =
+                    `цена1: ${value} ${priceLabel}` +
+                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">вес: ${weightLabel ?? '???'}</span>` +
+                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">цена2: ${price}&nbsp;</span>`;
+                debugBadge.style.whiteSpace = 'pre';
                 wrap.appendChild(debugBadge);
             }
 
