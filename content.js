@@ -969,7 +969,7 @@ function createSortedProductsPopup(mode = 'asc') {
 `;
 
     const savedCounter = document.createElement('span');
-    savedCounter.style.cssText = 'font-size:13px; color:#f57f17; font-weight:bold;';
+    savedCounter.style.cssText = 'font-size:13px; color:#f57f17; font-weight:bold; margin-left:auto;';
 
     const storageIndicator = document.createElement('span');
     storageIndicator.className = 'storageIndicator';
@@ -1004,6 +1004,7 @@ function createSortedProductsPopup(mode = 'asc') {
         savedSelectionCounter.style.display = n > 0 ? 'inline' : 'none';
         savedSelectionCounter.textContent = `Выбрано: ${n}`;
         removeSelectedSavedBtn.style.display = n > 0 ? 'block' : 'none';
+        invertSavedBtn.style.display = n > 0 ? 'inline-block' : 'none';
     }
 
     const invertSavedBtn = document.createElement('button');
@@ -1033,11 +1034,13 @@ function createSortedProductsPopup(mode = 'asc') {
         updateSavedSelectionCounter();
     });
 
-    savedPanel.appendChild(savedCounter);
+    invertSavedBtn.style.cssText = 'padding:6px 12px; background:transparent; color:#666; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px; display:none;';
+
     savedPanel.appendChild(savedSelectionCounter);
     savedPanel.appendChild(invertSavedBtn);
     savedPanel.appendChild(removeSelectedSavedBtn);
     savedPanel.appendChild(clearSavedBtn);
+    savedPanel.appendChild(savedCounter);
     savedPanel.appendChild(storageIndicator);
     popup.appendChild(savedPanel);
 
