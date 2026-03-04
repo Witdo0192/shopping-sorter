@@ -276,6 +276,53 @@
       background: rgba(255, 71, 87, 0.08);
     }
 
+    .danger-zone {
+      margin-top: 32px;
+      border: 1px solid rgba(255, 71, 87, 0.3);
+      border-radius: 8px;
+      padding: 20px;
+      background: rgba(255, 71, 87, 0.04);
+    }
+
+    .danger-zone__title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--danger);
+      margin-bottom: 16px;
+      letter-spacing: 0.5px;
+    }
+
+    .danger-zone__row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .danger-zone__label {
+      font-size: 13px;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+
+    .danger-zone__desc {
+      font-size: 11px;
+      color: var(--text2);
+      line-height: 1.5;
+    }
+
+    .btn-danger {
+      background: transparent;
+      color: var(--danger);
+      border: 1px solid rgba(255, 71, 87, 0.4);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .btn-danger:hover {
+      background: rgba(255, 71, 87, 0.12);
+    }
+
     .toast {
       position: fixed;
       bottom: 28px;
@@ -358,6 +405,17 @@
     <div class="actions-global">
       <button class="btn-reset-all" id="resetAll">↺ Сбросить всё</button>
       <button class="btn-save-all" id="saveAll">💾 Сохранить всё</button>
+    </div>
+
+    <div class="danger-zone">
+      <div class="danger-zone__title">⚠️ Опасная зона</div>
+      <div class="danger-zone__row">
+        <div>
+          <div class="danger-zone__label">Сохранённые товары (IndexedDB)</div>
+          <div class="danger-zone__desc">Удалить все сохранённые карточки из хранилища расширения. Действие необратимо.</div>
+        </div>
+        <button class="btn-danger" id="clearIndexedDB">🗑 Очистить</button>
+      </div>
     </div>
   </div>
 

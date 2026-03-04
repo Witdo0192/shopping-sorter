@@ -667,6 +667,8 @@ function createSortedProductsPopup(mode = 'asc') {
     const selectedKeys = new Set();
     let lastSelectedIndex = -1;
     let currentTiles = []; // текущий отображаемый список
+    let lastSavedSelectedIndex = -1;
+    let currentSavedTiles = [];
 
     const sortRow = document.createElement('div');
     sortRow.style.cssText = 'display:flex; gap:8px; align-items:center; flex-wrap:wrap;';
@@ -1112,10 +1114,13 @@ function createSortedProductsPopup(mode = 'asc') {
         const label = currentMode.includes('per-gram') ? '⚖️ цена/г' : '💰 цена';
         counter.textContent = `${tiles.length}/${savedTileMap.size} шт. · ${label} ${arrow}`;
 
-        tiles.forEach(tile => {
+        currentSavedTiles = tiles;
+
+        tiles.forEach((tile, tileIndex) => {
             const tileKey = getTileKey(tile);
             const wrap = document.createElement('div');
             wrap.style.cssText = 'position:relative;';
+            wrap.dataset.savedKey = tileKey;
 
 
             const clone = tile.cloneNode(true);
@@ -1166,8 +1171,8 @@ function createSortedProductsPopup(mode = 'asc') {
             }
 
             const checkbox = document.createElement('div');
+            checkbox.className = 'saved-checkbox';
             checkbox.style.cssText = `
-            position: absolute; top: 8px; right: 8px; z-index: 20;
             width: 20px; height: 20px; border-radius: 4px; cursor: pointer;
             background: ${savedSelectedKeys.has(tileKey) ? '#ff5722' : 'rgba(255,255,255,0.9)'};
             border: 2px solid ${savedSelectedKeys.has(tileKey) ? '#ff5722' : '#ccc'};
@@ -1189,12 +1194,40 @@ function createSortedProductsPopup(mode = 'asc') {
             wrap.addEventListener('click', (e) => {
                 if (!e.ctrlKey && !e.shiftKey && e.target !== checkbox) return;
                 e.preventDefault();
-                if (savedSelectedKeys.has(tileKey)) {
-                    savedSelectedKeys.delete(tileKey);
+
+                if (e.shiftKey && lastSavedSelectedIndex !== -1) {
+                    const from = Math.min(lastSavedSelectedIndex, tileIndex);
+                    const to = Math.max(lastSavedSelectedIndex, tileIndex);
+                    for (let i = from; i <= to; i++) {
+                        const k = getTileKey(currentSavedTiles[i]);
+                        if (k) savedSelectedKeys.add(k);
+                    }
                 } else {
-                    savedSelectedKeys.add(tileKey);
+                    if (savedSelectedKeys.has(tileKey)) {
+                        savedSelectedKeys.delete(tileKey);
+                    } else {
+                        savedSelectedKeys.add(tileKey);
+                    }
+                    lastSavedSelectedIndex = tileIndex;
                 }
-                renderSavedTiles();
+
+                // обновляем визуал всех затронутых карточек без ребилда DOM
+                savedContainer.querySelectorAll('[data-saved-key]').forEach(w => {
+                    const k = w.dataset.savedKey;
+                    const selected = savedSelectedKeys.has(k);
+                    const cb = w.querySelector('.saved-checkbox');
+                    if (cb) {
+                        cb.style.display = selected ? 'flex' : 'none';
+                        cb.style.background = selected ? '#ff5722' : 'rgba(255,255,255,0.9)';
+                        cb.style.borderColor = selected ? '#ff5722' : '#ccc';
+                        cb.textContent = selected ? '✓' : '';
+                    }
+                    w.style.outline = selected ? '2px solid #ff5722' : '';
+                    w.style.borderRadius = selected ? '8px' : '';
+                });
+
+                // обновляем панель кнопок
+                removeSelectedSavedBtn.style.display = savedSelectedKeys.size > 0 ? 'block' : 'none';
             });
 
             const fullTitle = getTileTitle(tile);
