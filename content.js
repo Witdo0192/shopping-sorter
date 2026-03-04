@@ -510,7 +510,7 @@ function createSortedProductsPopup(mode = 'asc') {
         if (tab === 'search') {
             productsContainer.style.display = '';
             savedContainer.style.display = 'none';
-            selectionPanel.style.display = selectedKeys.size > 0 ? 'flex' : 'none';
+            selectionPanel.style.display = 'flex';
             savedPanel.style.display = 'none';
             tabSearch.style.background = '#2196F3';
             tabSearch.style.color = 'white';
@@ -524,6 +524,7 @@ function createSortedProductsPopup(mode = 'asc') {
             productsContainer.style.display = 'none';
             savedContainer.style.display = '';
             selectionPanel.style.display = 'none';
+            savedPanel.style.display = 'flex';
             tabSearch.style.background = 'transparent';
             tabSearch.style.color = '#666';
             tabSearch.style.border = '1px solid #ddd';
@@ -894,12 +895,7 @@ function createSortedProductsPopup(mode = 'asc') {
     selectionPanel.appendChild(saveSelectedBtn);
 
     function updateSelectionPanel() {
-        if (selectedKeys.size === 0) {
-            selectionPanel.style.display = 'none';
-        } else {
-            selectionPanel.style.display = 'flex';
-            selectionCounter.textContent = `Выбрано: ${selectedKeys.size}`;
-        }
+        selectionCounter.textContent = selectedKeys.size > 0 ? `Выбрано: ${selectedKeys.size}` : '';
     }
 
     selectAllBtn.addEventListener('click', () => {
@@ -1100,7 +1096,7 @@ function createSortedProductsPopup(mode = 'asc') {
         const saved = await getSavedTiles();
 
         savedCounter.textContent = `Сохранено: ${saved.length} товаров`;
-        savedPanel.style.display = saved.length > 0 ? 'flex' : 'none';
+        savedPanel.style.display = 'flex';
         updateSavedSelectionCounter();
         updateStorageIndicator();
 
