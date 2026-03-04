@@ -834,57 +834,80 @@ function createSortedProductsPopup(mode = 'asc') {
             return;
         }
 
+        // Парсим HTML обратно в DOM-элементы
+        const savedTileMap = new Map();
         saved.forEach(item => {
+            const tmp = document.createElement('div');
+            tmp.innerHTML = item.html;
+            const el = tmp.firstElementChild;
+            if (el) savedTileMap.set(item.key, el);
+        });
+
+        // Применяем те же фильтры и сортировку через getFilteredAndSorted
+        // но на основе savedTileMap вместо seenTiles
+        const originalSeenTiles = seenTiles;
+        // Временно подменяем seenTiles
+        seenTiles.clear();
+        savedTileMap.forEach((tile, key) => seenTiles.set(key, tile));
+
+        let tiles = getFilteredAndSorted(searchInput.value);
+
+        // Восстанавливаем seenTiles
+        seenTiles.clear();
+        originalSeenTiles.forEach((tile, key) => seenTiles.set(key, tile));
+
+        tiles.forEach(tile => {
+            const tileKey = getTileKey(tile);
             const wrap = document.createElement('div');
             wrap.style.cssText = 'position:relative;';
 
-            // Вставляем HTML карточки
-            wrap.innerHTML = item.html;
-
-            // Бейдж сайта
             const siteBadge = document.createElement('div');
-            siteBadge.textContent = item.site;
+            const savedItem = saved.find(s => s.key === tileKey);
+            siteBadge.textContent = savedItem?.site || '';
             siteBadge.style.cssText = `
             position: absolute; bottom: 8px; left: 8px; z-index: 10;
             background: rgba(0,0,0,0.6); color: white;
             padding: 2px 6px; border-radius: 4px; font-size: 10px;
+            pointer-events: none;
         `;
-            wrap.appendChild(siteBadge);
 
-            // Чекбокс удаления
+            const clone = tile.cloneNode(true);
+
             const checkbox = document.createElement('div');
             checkbox.style.cssText = `
-            display: none; position: absolute; top: 8px; right: 8px; z-index: 20;
+            position: absolute; top: 8px; right: 8px; z-index: 20;
             width: 20px; height: 20px; border-radius: 4px; cursor: pointer;
-            background: ${savedSelectedKeys.has(item.key) ? '#ff5722' : 'rgba(255,255,255,0.9)'};
-            border: 2px solid ${savedSelectedKeys.has(item.key) ? '#ff5722' : '#ccc'};
+            background: ${savedSelectedKeys.has(tileKey) ? '#ff5722' : 'rgba(255,255,255,0.9)'};
+            border: 2px solid ${savedSelectedKeys.has(tileKey) ? '#ff5722' : '#ccc'};
             align-items: center; justify-content: center;
-            font-size: 12px; color: white; font-weight: bold;
-            transition: all 0.15s;
+            font-size: 12px; color: white; font-weight: bold; transition: all 0.15s;
+            display: ${savedSelectedKeys.has(tileKey) ? 'flex' : 'none'};
         `;
-            checkbox.textContent = savedSelectedKeys.has(item.key) ? '✓' : '';
+            checkbox.textContent = savedSelectedKeys.has(tileKey) ? '✓' : '';
 
-            if (savedSelectedKeys.has(item.key)) {
+            if (savedSelectedKeys.has(tileKey)) {
                 wrap.style.outline = '2px solid #ff5722';
                 wrap.style.borderRadius = '8px';
             }
 
             wrap.addEventListener('mouseenter', () => { checkbox.style.display = 'flex'; });
             wrap.addEventListener('mouseleave', () => {
-                if (!savedSelectedKeys.has(item.key)) checkbox.style.display = 'none';
+                if (!savedSelectedKeys.has(tileKey)) checkbox.style.display = 'none';
             });
             wrap.addEventListener('click', (e) => {
                 if (!e.ctrlKey && !e.shiftKey && e.target !== checkbox) return;
                 e.preventDefault();
-                if (savedSelectedKeys.has(item.key)) {
-                    savedSelectedKeys.delete(item.key);
+                if (savedSelectedKeys.has(tileKey)) {
+                    savedSelectedKeys.delete(tileKey);
                 } else {
-                    savedSelectedKeys.add(item.key);
+                    savedSelectedKeys.add(tileKey);
                 }
                 renderSavedTiles();
             });
 
+            wrap.appendChild(clone);
             wrap.appendChild(checkbox);
+            wrap.appendChild(siteBadge);
             savedContainer.appendChild(wrap);
         });
     }
@@ -1201,13 +1224,12 @@ function createSortedProductsPopup(mode = 'asc') {
     renderTiles(getFilteredAndSorted(''));
 
     searchInput.addEventListener('input', () => {
-        renderTiles(getFilteredAndSorted(searchInput.value));
+        if (activeTab === 'search') {
+            renderTiles(getFilteredAndSorted(searchInput.value));
+        } else {
+            renderSavedTiles();
+        }
     });
-    clearBtn.onclick = () => {
-        searchInput.value = '';
-        renderTiles(getFilteredAndSorted(''));
-        searchInput.focus();
-    };
 
     // Блокируем скролл страницы
     const scrollY = window.scrollY;
