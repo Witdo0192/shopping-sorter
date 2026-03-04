@@ -303,7 +303,7 @@ function createSortedProductsPopup(mode = 'asc') {
     document.getElementById('products-sorted-popup')?.remove();
     document.getElementById('shopper-sorter-style')?.remove();
 
-    if (seenTiles.size === 0) return 0;
+    const noSearchTiles = seenTiles.size === 0;
 
     const style = document.createElement('style');
     style.id = 'shopper-sorter-style';
@@ -348,7 +348,11 @@ function createSortedProductsPopup(mode = 'asc') {
             pointer-events: none;
         }
     `;
-
+    //     style.textContent += `
+    //     #products-sorted-popup ${SELECTORS.link} {
+    //         pointer-events: none !important;
+    //     }
+    // `;
     document.head.appendChild(style);
 
     const overlay = document.createElement('div');
@@ -1060,6 +1064,10 @@ function createSortedProductsPopup(mode = 'asc') {
         currentTiles = tiles;
         productsContainer.innerHTML = '';
 
+        if (noSearchTiles) {
+            productsContainer.innerHTML = '<div style="padding:40px; text-align:center; color:#999; font-size:14px;">На странице товары не найдены</div>';
+            return;
+        }
         tiles.forEach(tile => {
             const wrap = document.createElement('div');
             wrap.style.cssText = 'position:relative;';
