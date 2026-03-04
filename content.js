@@ -483,7 +483,7 @@ function createSortedProductsPopup(mode = 'asc') {
                 b.style.background = currentMode === bm ? '#2196F3' : 'transparent';
                 b.style.color = currentMode === bm ? 'white' : '#2196F3';
             });
-            renderTiles(getFilteredAndSorted(searchInput.value));
+            applyFilters();
         });
         return btn;
     }
@@ -588,7 +588,7 @@ function createSortedProductsPopup(mode = 'asc') {
             typeFilter[key] = !typeFilter[key];
             btn.style.background = typeFilter[key] ? '#4CAF50' : 'transparent';
             btn.style.color = typeFilter[key] ? 'white' : '#4CAF50';
-            renderTiles(getFilteredAndSorted(searchInput.value));
+            applyFilters();
         });
         return btn;
     }
@@ -615,7 +615,7 @@ function createSortedProductsPopup(mode = 'asc') {
         toggleAllBtn.textContent = newState ? '✓ Все' : '○ Все';
         toggleAllBtn.style.background = newState ? '#888' : 'transparent';
         toggleAllBtn.style.color = newState ? 'white' : '#888';
-        renderTiles(getFilteredAndSorted(searchInput.value));
+        applyFilters();
     });
 
     typeRow.appendChild(typeLabel);
@@ -673,7 +673,7 @@ function createSortedProductsPopup(mode = 'asc') {
         priceUnitToggle.textContent = priceFilterByUnit ? '⚖️ по величине' : '💰 по цене';
         priceUnitToggle.style.background = priceFilterByUnit ? '#4CAF50' : '#2196F3';
         priceUnitToggle.style.borderColor = priceFilterByUnit ? '#4CAF50' : '#2196F3';
-        renderTiles(getFilteredAndSorted(searchInput.value));
+        applyFilters();
     });
 
     priceRow.appendChild(priceLabel);
@@ -683,7 +683,7 @@ function createSortedProductsPopup(mode = 'asc') {
     priceRow.appendChild(priceUnitToggle);
 
     [priceMin, priceMax].forEach(input => {
-        input.addEventListener('input', () => renderTiles(getFilteredAndSorted(searchInput.value)));
+        input.addEventListener('input', () => applyFilters());
     });
 
     function updatePricePlaceholders(tiles) {
@@ -968,7 +968,6 @@ function createSortedProductsPopup(mode = 'asc') {
 
     // ─── Фильтрация и сортировка ───────────────────────────────────────────────
     function getFilteredAndSorted(searchQuery) {
-        if (!SELECTORS) return [];
         let tiles = [...seenTiles.values()];
 
         if (searchQuery.trim()) {
@@ -1033,7 +1032,6 @@ function createSortedProductsPopup(mode = 'asc') {
     }
 
     function updateTypeCounts() {
-        if (!SELECTORS) return;
         let allFiltered = [...seenTiles.values()];
 
         if (searchInput.value.trim()) {
@@ -1058,6 +1056,14 @@ function createSortedProductsPopup(mode = 'asc') {
 
         for (const [category, btn] of Object.entries(typeBtns)) {
             btn.textContent = `${btn.dataset.label} (${counts[category] || 0})`;
+        }
+    }
+
+    function applyFilters() {
+        if (activeTab === 'saved') {
+            renderSavedTiles();
+        } else {
+            renderTiles(getFilteredAndSorted(searchInput.value));
         }
     }
 
@@ -1230,7 +1236,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     searchInput.addEventListener('input', () => {
         if (activeTab === 'search') {
-            renderTiles(getFilteredAndSorted(searchInput.value));
+            applyFilters();
         } else {
             renderSavedTiles();
         }
