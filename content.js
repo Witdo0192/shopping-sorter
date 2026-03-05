@@ -897,6 +897,7 @@ function createSortedProductsPopup(mode = 'asc') {
             scaleSlider.value = cardScale;
             productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
             savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
+            savedContainer.style.gridAutoRows = `${Math.round(cardScale * 1.8)}px`;
         }
     });
 
@@ -917,6 +918,7 @@ function createSortedProductsPopup(mode = 'asc') {
         cardScale = parseInt(scaleSlider.value);
         productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
         savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
+        savedContainer.style.gridAutoRows = `${Math.round(cardScale * 1.8)}px`;
         chrome.storage.local.set({ cardScale });
     });
     scaleWrap.appendChild(scaleLabel);
@@ -1152,7 +1154,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     const savedContainer = document.createElement('div');
     savedContainer.className = 'products-grid';
-    savedContainer.style.cssText = 'display:none;';
+    savedContainer.style.cssText = `display:none; grid-auto-rows: ${Math.round(180 * 1.8)}px;`;
 
     // ─── Панель выделения ──────────────────────────────────────────────────────────
     const selectionPanel = document.createElement('div');
