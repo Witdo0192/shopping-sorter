@@ -71,6 +71,7 @@ async function addToSaved(newItems) {
     const existingKeys = new Set(existing.map(t => t.key));
     const toAdd = newItems.filter(t => !existingKeys.has(t.key));
     await saveTiles([...existing, ...toAdd]);
+    toAdd.forEach(t => savedKeysCache.add(t.key));
     refreshSavedKeysCache();
     return toAdd.length;
 }
@@ -79,6 +80,7 @@ async function removeFromSaved(keys) {
     const existing = await getSavedTiles();
     await saveTiles(existing.filter(t => !keys.has(t.key)));
     chrome.runtime.sendMessage({ action: 'deleteImages', keys: [...keys] });
+    keys.forEach(k => savedKeysCache.delete(k));
     refreshSavedKeysCache();
 }
 
@@ -162,6 +164,29 @@ function refreshSavedKeysCache() {
     getSavedTiles().then(saved => {
         savedKeysCache.clear();
         saved.forEach(s => savedKeysCache.add(s.key));
+        // обновляем значки «сохранено» в поиске без перерендера
+        const popup = document.getElementById('products-sorted-popup');
+        if (!popup) return;
+        popup.querySelectorAll('.products-grid:not(.saved-grid) > div').forEach(wrap => {
+            const tileEl = wrap.querySelector('[data-ss-key]');
+            const key = tileEl?.dataset.ssKey;
+            if (!key) return;
+            let badge = wrap.querySelector('.ss-saved-indicator');
+            if (savedKeysCache.has(key) && !badge) {
+                badge = document.createElement('div');
+                badge.className = 'ss-saved-indicator';
+                badge.title = 'Товар сохранён';
+                badge.style.cssText = `position:absolute; top:6px; right:6px; z-index:15;
+                    background:#4CAF50; color:white; border-radius:50%;
+                    width:22px; height:22px; display:flex; align-items:center;
+                    justify-content:center; font-size:13px; pointer-events:none;
+                    box-shadow:0 1px 4px rgba(0,0,0,0.3);`;
+                badge.textContent = '🔖';
+                wrap.appendChild(badge);
+            } else if (!savedKeysCache.has(key) && badge) {
+                badge.remove();
+            }
+        });
     });
 }
 refreshSavedKeysCache();
@@ -2378,6 +2403,22 @@ function createSortedProductsPopup(mode = 'asc') {
 
             wrap.appendChild(checkbox);
 
+            // значок "сохранено" если товар есть в сохранённых
+            const tileKeySearch = getTileKey(tile);
+            if (tileKeySearch && savedKeysCache.has(tileKeySearch)) {
+                const savedBadge = document.createElement('div');
+                savedBadge.className = 'ss-saved-indicator';
+                savedBadge.title = 'Товар сохранён';
+                savedBadge.style.cssText = `
+                    position:absolute; top:6px; right:6px; z-index:15;
+                    background:#4CAF50; color:white; border-radius:50%;
+                    width:22px; height:22px; display:flex; align-items:center;
+                    justify-content:center; font-size:13px; pointer-events:none;
+                    box-shadow:0 1px 4px rgba(0,0,0,0.3);
+                `;
+                savedBadge.textContent = '🔖';
+                wrap.appendChild(savedBadge);
+            }
 
             const fullTitle = getTileTitle(tile);
             if (fullTitle) {
