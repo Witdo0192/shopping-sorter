@@ -2164,7 +2164,8 @@ function createSortedProductsPopup(mode = 'asc') {
         savedContainer.innerHTML = '';
         // высота ячейки = картинка + текстовая область (~110px)
         const imgH = Math.round(cardScale * 0.9);
-        savedContainer.style.gridAutoRows = `${imgH + 110}px`;
+        // при группировке grid-auto-rows убирается в renderSavedClusters чтобы разделители не растягивались
+        if (!groupingActive) savedContainer.style.gridAutoRows = `${imgH + 110}px`;
         const saved = await getSavedTiles();
 
         savedCounter.textContent = `Сохранено: ${saved.length} товаров`;
@@ -2221,12 +2222,13 @@ function createSortedProductsPopup(mode = 'asc') {
         const palette = ['#E3F2FD','#F3E5F5','#E8F5E9','#FFF3E0','#FCE4EC','#E0F7FA','#F9FBE7','#EDE7F6'];
 
         async function renderSavedTilesList(orderedTiles, groupColorMap) {
+            const tileH = groupingActive ? `${Math.round(cardScale * 0.9) + 110}px` : '100%';
             orderedTiles.forEach((tile, tileIndex) => {
                 const groupColor = groupColorMap?.get(getTileKey(tile)) || null;
             const tileKey = getTileKey(tile);
             const savedItem = visibleSaved.find(s => s.key === tileKey) || saved.find(s => s.key === tileKey) || {};
             const wrap = document.createElement('div');
-            wrap.style.cssText = 'position:relative; display:flex; flex-direction:column; height:100%;';
+            wrap.style.cssText = `position:relative; display:flex; flex-direction:column; height:${tileH};`;
             wrap.dataset.savedKey = tileKey;
             const tileUrl = tile.dataset?.ssUrl || savedItem.url || '';
             wrap.dataset.tileUrl = tileUrl;
@@ -2420,33 +2422,49 @@ function createSortedProductsPopup(mode = 'asc') {
         if (groupingActive) {
             const searchText = searchInput.value.trim().toLowerCase();
 
+            // фильтр с поддержкой parseSearchQuery (!, пробел, кавычки)
+            const savedSearchTokens = searchInput.value.trim() ? parseSearchQuery(searchInput.value) : null;
+            function savedTileMatchesSearch(tile) {
+                if (!savedSearchTokens) return true;
+                const text = (getTileTitle(tile) || '').toLowerCase();
+                return savedSearchTokens.every(token => {
+                    const m = matchesToken(text, token);
+                    return token.exclude ? !m : m;
+                });
+            }
+
+            function makeSep(text, color, isSolo) {
+                const sep = document.createElement('div');
+                sep.style.cssText = `grid-column:1/-1; align-self:start; height:auto;
+                    display:flex; align-items:center; gap:8px; padding:4px 8px;
+                    background:${isSolo ? '#f5f5f5' : color}; border-radius:6px;
+                    font-size:12px; color:${isSolo ? '#888' : '#555'}; font-weight:bold;
+                    ${isSolo ? 'border-top:2px solid #ddd; margin-top:4px;' : ''}`;
+                sep.textContent = text;
+                return sep;
+            }
+
             function renderSavedClusters(clusters) {
+                // при группировке убираем grid-auto-rows чтобы разделители не растягивались
+                savedContainer.style.gridAutoRows = '';
                 const colorMap = new Map();
                 const soloTiles = [];
-                let groupNum = 0;
+                let groupIdx = 0;
                 clusters.forEach(({ tiles: clusterTiles, solo }) => {
                     if (solo) {
-                        const tile = clusterTiles[0];
-                        if (!searchText || (getTileTitle(tile)||'').toLowerCase().includes(searchText))
-                            soloTiles.push(tile);
+                        if (savedTileMatchesSearch(clusterTiles[0])) soloTiles.push(clusterTiles[0]);
                         return;
                     }
-                    const visible = searchText ? clusterTiles.filter(t => (getTileTitle(t)||'').toLowerCase().includes(searchText)) : clusterTiles;
-                    if (visible.length === 0) return;
-                    const color = palette[groupNum % palette.length];
-                    groupNum++;
+                    const color = palette[groupIdx % palette.length];
+                    groupIdx++;
+                    const visible = clusterTiles.filter(savedTileMatchesSearch);
                     visible.forEach(t => colorMap.set(getTileKey(t), color));
-                    const sep = document.createElement('div');
-                    sep.style.cssText = `grid-column:1/-1; display:flex; align-items:center; gap:8px; padding:4px 8px; background:${color}; border-radius:6px; font-size:12px; color:#555; font-weight:bold;`;
-                    sep.textContent = `Группа ${groupNum} · ${clusterTiles.length} похожих`;
-                    savedContainer.appendChild(sep);
+                    savedContainer.appendChild(makeSep(`Группа ${groupIdx} · ${visible.length}/${clusterTiles.length} похожих`, color, false));
                     renderSavedTilesList(visible, colorMap);
                 });
-                if (soloTiles.length > 0) {
-                    const sep = document.createElement('div');
-                    sep.style.cssText = `grid-column:1/-1; display:flex; align-items:center; gap:8px; padding:4px 8px; background:#f5f5f5; border-radius:6px; font-size:12px; color:#888; font-weight:bold; border-top:2px solid #ddd; margin-top:4px;`;
-                    sep.textContent = `Не распознанные · ${soloTiles.length}`;
-                    savedContainer.appendChild(sep);
+                const totalSolo = clusters.filter(c => c.solo).length;
+                if (totalSolo > 0) {
+                    savedContainer.appendChild(makeSep(`Не распознанные · ${soloTiles.length}/${totalSolo}`, '', true));
                     renderSavedTilesList(soloTiles, null);
                 }
             }
@@ -2713,33 +2731,43 @@ function createSortedProductsPopup(mode = 'asc') {
             const searchText = searchInput.value.trim().toLowerCase();
             const palette = ['#E3F2FD','#F3E5F5','#E8F5E9','#FFF3E0','#FCE4EC','#E0F7FA','#F9FBE7','#EDE7F6'];
 
+            // фильтр по тексту с поддержкой parseSearchQuery (!, пробел, кавычки)
+            const searchTokens = searchInput.value.trim() ? parseSearchQuery(searchInput.value) : null;
+            function tileMatchesSearch(tile) {
+                if (!searchTokens) return true;
+                const text = (getTileTitle(tile) || '').toLowerCase();
+                return searchTokens.every(token => {
+                    const m = matchesToken(text, token);
+                    return token.exclude ? !m : m;
+                });
+            }
+
             function renderClusters(clusters) {
                 productsContainer.innerHTML = '';
                 const soloTiles = [];
-                let groupNum = 0;
+                let groupIdx = 0;
                 clusters.forEach(({ tiles: clusterTiles, solo }) => {
                     if (solo) {
-                        const tile = clusterTiles[0];
-                        if (!searchText || (getTileTitle(tile)||'').toLowerCase().includes(searchText))
-                            soloTiles.push(tile);
+                        if (tileMatchesSearch(clusterTiles[0])) soloTiles.push(clusterTiles[0]);
                         return;
                     }
-                    // сортируем внутри группы, не меняя состав
+                    const color = palette[groupIdx % palette.length];
+                    groupIdx++;
+                    // сортируем все тайлы группы, фильтруем только для отображения
                     const sorted = getFilteredAndSorted('', clusterTiles);
-                    const visible = searchText ? sorted.filter(t => (getTileTitle(t)||'').toLowerCase().includes(searchText)) : sorted;
-                    if (visible.length === 0) return;
-                    const color = palette[groupNum % palette.length];
-                    groupNum++;
+                    const visible = sorted.filter(tileMatchesSearch);
+                    // показываем разделитель всегда, меняем только счётчик видимых
                     const sep = document.createElement('div');
                     sep.style.cssText = `grid-column:1/-1; display:flex; align-items:center; gap:8px; padding:4px 8px; background:${color}; border-radius:6px; font-size:12px; color:#555; font-weight:bold;`;
-                    sep.textContent = `Группа ${groupNum} · ${clusterTiles.length} похожих товаров`;
+                    sep.textContent = `Группа ${groupIdx} · ${visible.length}/${clusterTiles.length} похожих товаров`;
                     productsContainer.appendChild(sep);
                     visible.forEach(tile => renderOneTile(tile, color, true));
                 });
-                if (soloTiles.length > 0) {
+                if (soloTiles.length > 0 || clusters.some(c => c.solo)) {
                     const sep = document.createElement('div');
                     sep.style.cssText = `grid-column:1/-1; display:flex; align-items:center; gap:8px; padding:4px 8px; background:#f5f5f5; border-radius:6px; font-size:12px; color:#888; font-weight:bold; border-top:2px solid #ddd; margin-top:4px;`;
-                    sep.textContent = `Не распознанные · ${soloTiles.length} товаров`;
+                    const totalSolo = clusters.filter(c => c.solo).length;
+                    sep.textContent = `Не распознанные · ${soloTiles.length}/${totalSolo}`;
                     productsContainer.appendChild(sep);
                     const sortedSolo = getFilteredAndSorted('', soloTiles);
                     sortedSolo.forEach(tile => renderOneTile(tile, null, false));
