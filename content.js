@@ -169,8 +169,15 @@ function watchTileImage(tile, key) {
         clone.style.width = '';
         clone.style.marginRight = '';
         seenTiles.set(key, clone);
-        // перезаписываем картинку в IndexedDB
-        saveImageToBackground(key, src, true);
+        // перезаписываем картинку в IndexedDB и обновляем DOM в сохранённых
+        saveImageToBackground(key, src, true).then(dataUrl => {
+            if (!dataUrl) return;
+            const savedTileEl = document.querySelector(`#products-sorted-popup .ss-tile[data-ss-key="${CSS.escape(key)}"]`);
+            if (savedTileEl) {
+                const wrap = savedTileEl.querySelector('.ss-tile__img-wrap');
+                if (wrap) wrap.innerHTML = `<img src="${dataUrl}" alt="" loading="lazy">`;
+            }
+        });
     });
     obs.observe(imgEl, { attributes: true, attributeFilter: ['src', 'data-src'] });
 }
@@ -386,8 +393,9 @@ async function imgToBase64(src) {
 
 async function saveImageToBackground(key, src, force = false) {
     const dataUrl = await imgToBase64(src);
-    if (!dataUrl) return;
+    if (!dataUrl) return null;
     chrome.runtime.sendMessage({ action: 'setImage', key, dataUrl, force });
+    return dataUrl;
 }
 
 async function loadImagesFromBackground(keys) {
@@ -794,6 +802,23 @@ function createSortedProductsPopup(mode = 'asc') {
     hint.addEventListener('mouseenter', () => searchTooltip.style.display = 'block');
     hint.addEventListener('mouseleave', () => searchTooltip.style.display = 'none');
 
+    clearBtn.addEventListener('click', () => {
+        // сбрасываем поиск
+        searchInput.value = '';
+        // сбрасываем цены
+        priceMin.value = '';
+        priceMax.value = '';
+        // сбрасываем typeFilter — всё включаем
+        for (const key of Object.keys(typeFilter)) typeFilter[key] = true;
+        document.querySelectorAll('[data-type-btn]').forEach(btn => {
+            const key = btn.dataset.typeBtn;
+            if (key) typeFilter[key] = true;
+            btn.style.background = '#4CAF50';
+            btn.style.color = 'white';
+        });
+        renderTiles(currentTiles);
+    });
+
     searchRow.appendChild(searchInput);
     searchRow.appendChild(clearBtn);
     searchRow.appendChild(hint);
@@ -809,6 +834,7 @@ function createSortedProductsPopup(mode = 'asc') {
         const btn = document.createElement('button');
         btn.dataset.key = key;
         btn.dataset.label = label;
+        btn.dataset.typeBtn = key;
         btn.textContent = label;
         btn.style.cssText = `
             padding: 5px 12px; border: 2px solid #4CAF50; border-radius: 20px;
@@ -1208,12 +1234,12 @@ function createSortedProductsPopup(mode = 'asc') {
                 // обновляем img прямо в DOM без ребилда
                 const tileEl = savedContainer.querySelector(`.ss-tile[data-ss-key="${CSS.escape(item.key)}"]`);
                 if (!tileEl) return;
-                const dataUrl = await new Promise(r =>
+                const imgData = await new Promise(r =>
                     chrome.runtime.sendMessage({ action: 'getImages', keys: [item.key] }, resp => r(resp?.result?.[item.key]))
                 );
-                if (dataUrl) {
+                if (imgData?.dataUrl) {
                     const wrap = tileEl.querySelector('.ss-tile__img-wrap');
-                    if (wrap) wrap.innerHTML = `<img src="${dataUrl}" alt="" loading="lazy">`;
+                    if (wrap) wrap.innerHTML = `<img src="${imgData.dataUrl}" alt="" loading="lazy">`;
                 }
             });
 
@@ -1445,11 +1471,22 @@ function createSortedProductsPopup(mode = 'asc') {
         loadImagesFromBackground(keys).then(images => {
             savedContainer.querySelectorAll('.ss-tile').forEach(tileEl => {
                 const key = tileEl.dataset.ssKey;
-                if (!key || !images[key]) return;
+                const imgData = images[key];
+                if (!key || !imgData) return;
                 const wrap = tileEl.querySelector('.ss-tile__img-wrap');
-                if (!wrap) return;
-                wrap.classList.remove('ss-tile__img-loading');
-                wrap.innerHTML = `<img src="${images[key]}" alt="" loading="lazy">`;
+                if (wrap) {
+                    wrap.classList.remove('ss-tile__img-loading');
+                    wrap.innerHTML = `<img src="${imgData.dataUrl}" alt="" loading="lazy">`;
+                }
+                // обновляем debug badge — время синхронизации
+                const debugBadge = tileEl.closest('[style*="position:relative"]')?.querySelector('.ppg-debug');
+                if (debugBadge && imgData.syncedAt) {
+                    const d = new Date(imgData.syncedAt);
+                    const ts = `${d.toLocaleDateString('ru-RU')} ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
+                    const syncLine = debugBadge.querySelector('.sync-line');
+                    if (syncLine) syncLine.textContent = `🔄 ${ts}`;
+                    else debugBadge.innerHTML += `\n<span class="sync-line" style="font-size:9px;opacity:0.8">🔄 ${ts}</span>`;
+                }
             });
         });
     }

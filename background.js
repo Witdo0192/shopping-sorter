@@ -22,7 +22,7 @@ async function setImage(key, dataUrl) {
     const db = await openImagesDB();
     return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readwrite');
-        tx.objectStore(STORE_NAME).put({ key, dataUrl });
+        tx.objectStore(STORE_NAME).put({ key, dataUrl, syncedAt: Date.now() });
         tx.oncomplete = resolve;
         tx.onerror = e => reject(e.target.error);
     });
@@ -49,7 +49,7 @@ async function getImages(keys) {
         keys.forEach(key => {
             const req = store.get(key);
             req.onsuccess = () => {
-                if (req.result) result[key] = req.result.dataUrl;
+                if (req.result) result[key] = { dataUrl: req.result.dataUrl, syncedAt: req.result.syncedAt || null };
                 if (--pending === 0) resolve(result);
             };
             req.onerror = () => {
