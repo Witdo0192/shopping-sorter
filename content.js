@@ -1458,6 +1458,10 @@ function createSortedProductsPopup(mode = 'asc') {
     function renderFolderRow(tiles) {
         folderRow.innerHTML = '';
         const folders = getAllFolders(tiles);
+        // сбрасываем фильтр если папка исчезла
+        if (activeFolderFilter && !folders.includes(activeFolderFilter)) {
+            activeFolderFilter = null;
+        }
         if (!folders.length) { folderRow.style.display = 'none'; return; }
         folderRow.style.display = 'flex';
 
@@ -1490,83 +1494,85 @@ function createSortedProductsPopup(mode = 'asc') {
         menu.style.cssText = `
             position:absolute; z-index:100001; background:#fff;
             border:1px solid #ddd; border-radius:8px; padding:8px;
-            box-shadow:0 4px 16px rgba(0,0,0,0.15); min-width:180px;
+            box-shadow:0 4px 16px rgba(0,0,0,0.15); min-width:200px;
             font-size:13px;
         `;
+
+        // Определяем какие ключи затронуты: выделенные или только эта карточка
+        const targetKeys = savedSelectedKeys.size > 0
+            ? [...savedSelectedKeys]
+            : [tileKey];
+        const isMulti = targetKeys.length > 1;
+
+        if (isMulti) {
+            const hint = document.createElement('div');
+            hint.textContent = `Выбрано: ${targetKeys.length} карточек`;
+            hint.style.cssText = 'font-size:11px; color:#888; padding:2px 6px 6px; border-bottom:1px solid #eee; margin-bottom:4px;';
+            menu.appendChild(hint);
+        }
 
         const currentFolders = new Set(savedItem.folders || []);
         const allFolders = getAllFolders(allSaved);
 
-        // существующие папки с чекбоксами
-        allFolders.forEach(f => {
-            const row = document.createElement('label');
-            row.style.cssText = 'display:flex; align-items:center; gap:6px; padding:4px 6px; cursor:pointer; border-radius:4px;';
-            row.addEventListener('mouseenter', () => row.style.background = '#f5f5f5');
-            row.addEventListener('mouseleave', () => row.style.background = '');
-            const cb = document.createElement('input');
-            cb.type = 'checkbox';
-            cb.checked = currentFolders.has(f);
-            cb.addEventListener('change', async () => {
-                if (cb.checked) {
-                    currentFolders.add(f);
-                    await updateTileFolders(tileKey, [...currentFolders]);
-                    renderSavedTiles();
-                } else {
-                    cb.checked = true; // пока не подтвердили
-                    // кастомный диалог
-                    const dlg = document.createElement('div');
-                    dlg.style.cssText = `
-                        position:absolute; z-index:100002; background:#fff;
-                        border:1px solid #ddd; border-radius:8px; padding:12px;
-                        box-shadow:0 4px 16px rgba(0,0,0,0.2); font-size:13px;
-                        min-width:200px;
-                    `;
-                    dlg.innerHTML = `<div style="margin-bottom:8px;font-weight:bold">Удалить из папки «${f}»?</div>`;
-                    const btnFolder = document.createElement('button');
-                    btnFolder.textContent = '📁 Только из папки';
-                    btnFolder.style.cssText = 'display:block;width:100%;margin-bottom:4px;padding:6px;border:1px solid #ddd;border-radius:4px;cursor:pointer;text-align:left;background:#fff;';
-                    const btnAll = document.createElement('button');
-                    btnAll.textContent = '🗑 Удалить карточку совсем';
-                    btnAll.style.cssText = 'display:block;width:100%;margin-bottom:4px;padding:6px;border:1px solid #ffcdd2;border-radius:4px;cursor:pointer;text-align:left;background:#fff8f8;color:#c62828;';
-                    const btnCancel = document.createElement('button');
-                    btnCancel.textContent = '✕ Отмена';
-                    btnCancel.style.cssText = 'display:block;width:100%;padding:6px;border:1px solid #ddd;border-radius:4px;cursor:pointer;text-align:left;background:#fff;color:#999;';
-
-                    btnFolder.addEventListener('click', async () => {
-                        dlg.remove();
-                        currentFolders.delete(f);
-                        cb.checked = false;
-                        await updateTileFolders(tileKey, [...currentFolders]);
-                        renderSavedTiles();
-                    });
-                    btnAll.addEventListener('click', async () => {
-                        dlg.remove();
-                        menu.remove();
-                        await removeFromSaved(new Set([tileKey]));
-                        renderSavedTiles();
-                    });
-                    btnCancel.addEventListener('click', () => { dlg.remove(); cb.checked = true; });
-
-                    dlg.appendChild(btnFolder);
-                    dlg.appendChild(btnAll);
-                    dlg.appendChild(btnCancel);
-
-                    // позиционируем рядом с меню
-                    const menuRect = menu.getBoundingClientRect();
-                    const popupRect = popup.getBoundingClientRect();
-                    dlg.style.top = menu.style.top;
-                    dlg.style.left = (menuRect.right - popupRect.left + 4) + 'px';
-                    popup.appendChild(dlg);
-                    setTimeout(() => {
-                        const closeDlg = e => { if (!dlg.contains(e.target)) { dlg.remove(); document.removeEventListener('click', closeDlg); } };
-                        document.addEventListener('click', closeDlg);
-                    }, 0);
-                }
+        // кнопка «удалить из текущей папки» — только если активна папка
+        if (activeFolderFilter) {
+            const removeFromFolderBtn = document.createElement('button');
+            removeFromFolderBtn.textContent = `📤 Убрать из «${activeFolderFilter}»`;
+            removeFromFolderBtn.style.cssText = 'display:block;width:100%;margin-bottom:6px;padding:6px;border:1px solid #ffe0b2;border-radius:4px;cursor:pointer;text-align:left;background:#fff8f3;color:#e65100;';
+            removeFromFolderBtn.addEventListener('click', async () => {
+                menu.remove();
+                const tiles = await getSavedTiles();
+                const updated = tiles.map(t => {
+                    if (!targetKeys.includes(t.key)) return t;
+                    return { ...t, folders: (t.folders || []).filter(f => f !== activeFolderFilter) };
+                });
+                await saveTiles(updated);
+                // если папка опустела — сбрасываем фильтр
+                const remaining = updated.filter(t => (t.folders || []).includes(activeFolderFilter));
+                if (remaining.length === 0) activeFolderFilter = null;
+                renderSavedTiles();
             });
-            row.appendChild(cb);
-            row.appendChild(document.createTextNode(f));
-            menu.appendChild(row);
-        });
+            menu.appendChild(removeFromFolderBtn);
+        }
+
+        // существующие папки с чекбоксами
+        if (allFolders.length > 0) {
+            const folderLabel = document.createElement('div');
+            folderLabel.textContent = 'Папки:';
+            folderLabel.style.cssText = 'font-size:11px; color:#888; padding:2px 6px 4px;';
+            menu.appendChild(folderLabel);
+
+            allFolders.forEach(f => {
+                const row = document.createElement('label');
+                row.style.cssText = 'display:flex; align-items:center; gap:6px; padding:4px 6px; cursor:pointer; border-radius:4px;';
+                row.addEventListener('mouseenter', () => row.style.background = '#f5f5f5');
+                row.addEventListener('mouseleave', () => row.style.background = '');
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                // для мульти — checked если ВСЕ выбранные в этой папке
+                if (isMulti) {
+                    const inFolder = targetKeys.filter(k => (allSaved.find(s => s.key === k)?.folders || []).includes(f));
+                    cb.checked = inFolder.length === targetKeys.length;
+                    cb.indeterminate = inFolder.length > 0 && inFolder.length < targetKeys.length;
+                } else {
+                    cb.checked = currentFolders.has(f);
+                }
+                cb.addEventListener('change', async () => {
+                    const tiles = await getSavedTiles();
+                    const updated = tiles.map(t => {
+                        if (!targetKeys.includes(t.key)) return t;
+                        const folders = new Set(t.folders || []);
+                        if (cb.checked) folders.add(f); else folders.delete(f);
+                        return { ...t, folders: [...folders] };
+                    });
+                    await saveTiles(updated);
+                    renderSavedTiles();
+                });
+                row.appendChild(cb);
+                row.appendChild(document.createTextNode(f));
+                menu.appendChild(row);
+            });
+        }
 
         // новая папка
         const newRow = document.createElement('div');
@@ -1581,8 +1587,14 @@ function createSortedProductsPopup(mode = 'asc') {
         addBtn.addEventListener('click', async () => {
             const name = newInput.value.trim();
             if (!name) return;
-            currentFolders.add(name);
-            await updateTileFolders(tileKey, [...currentFolders]);
+            const tiles = await getSavedTiles();
+            const updated = tiles.map(t => {
+                if (!targetKeys.includes(t.key)) return t;
+                const folders = new Set(t.folders || []);
+                folders.add(name);
+                return { ...t, folders: [...folders] };
+            });
+            await saveTiles(updated);
             menu.remove();
             renderSavedTiles();
         });
@@ -1599,6 +1611,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
         popup.style.position = 'relative';
         popup.appendChild(menu);
+        newInput.focus();
         // закрываем только при клике ВНЕ меню
         const closeHandler = e => {
             if (!menu.contains(e.target)) {
@@ -1608,6 +1621,7 @@ function createSortedProductsPopup(mode = 'asc') {
         };
         setTimeout(() => document.addEventListener('click', closeHandler), 0);
     }
+
 
     async function updateTileFolders(key, folders) {
         const tiles = await getSavedTiles();
