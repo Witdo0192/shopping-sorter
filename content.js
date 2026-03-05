@@ -406,7 +406,7 @@ async function buildNormalizedTileHtml(tile) {
             <div class="ss-tile__no-img">📦</div>
         </div>
         <div class="ss-tile__body">
-            <div class="ss-tile__title">${(title || '—').replace(/</g, '&lt;')}</div>
+            <div class="ss-tile__title">${url ? `<a href="${url.replace(/"/g, '&quot;')}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;" onclick="event.stopPropagation()">${(title || '—').replace(/</g, '&lt;')}</a>` : (title || '—').replace(/</g, '&lt;')}</div>
             <div class="ss-tile__price">${priceDisplay}</div>
             <div class="ss-tile__site">${site}</div>
         </div>
@@ -1380,6 +1380,21 @@ function createSortedProductsPopup(mode = 'asc') {
                 a.style.cssText = 'display:block; pointer-events: auto !important;';
                 imgEl.parentNode.insertBefore(a, imgEl);
                 a.appendChild(imgEl);
+            }
+
+            // ссылка на заголовке
+            if (ssUrl) {
+                const titleEl = clone.querySelector('.ss-tile__title');
+                if (titleEl && !titleEl.querySelector('a')) {
+                    const a = document.createElement('a');
+                    a.href = ssUrl;
+                    a.target = '_blank';
+                    a.rel = 'noopener';
+                    a.style.cssText = 'color:inherit; text-decoration:none;';
+                    a.textContent = titleEl.textContent;
+                    titleEl.textContent = '';
+                    titleEl.appendChild(a);
+                }
             }
 
             wrap.appendChild(clone);
