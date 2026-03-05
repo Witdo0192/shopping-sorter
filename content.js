@@ -531,7 +531,6 @@ function createSortedProductsPopup(mode = 'asc') {
             font-family: sans-serif;
         }
         #products-sorted-popup .products-grid.saved-grid {
-            grid-auto-rows: auto;
         }
         #products-sorted-popup .products-grid.saved-grid > div {
             display: flex; flex-direction: column;
@@ -1805,6 +1804,9 @@ function createSortedProductsPopup(mode = 'asc') {
 
     async function renderSavedTiles() {
         savedContainer.innerHTML = '';
+        // высота ячейки = картинка + текстовая область (~110px)
+        const imgH = Math.round(cardScale * 0.9);
+        savedContainer.style.gridAutoRows = `${imgH + 110}px`;
         const saved = await getSavedTiles();
 
         savedCounter.textContent = `Сохранено: ${saved.length} товаров`;
@@ -1862,7 +1864,7 @@ function createSortedProductsPopup(mode = 'asc') {
             const tileKey = getTileKey(tile);
             const savedItem = visibleSaved.find(s => s.key === tileKey) || saved.find(s => s.key === tileKey) || {};
             const wrap = document.createElement('div');
-            wrap.style.cssText = 'position:relative; display:flex; flex-direction:column;';
+            wrap.style.cssText = 'position:relative; display:flex; flex-direction:column; height:100%;';
             wrap.dataset.savedKey = tileKey;
 
 
@@ -2252,7 +2254,7 @@ function createSortedProductsPopup(mode = 'asc') {
         }
         tiles.forEach(tile => {
             const wrap = document.createElement('div');
-            wrap.style.cssText = 'position:relative; display:flex; flex-direction:column;';
+            wrap.style.cssText = 'position:relative; display:flex; flex-direction:column; height:100%;';
 
             const ppg = getPricePerUnit(tile);
             if (ppg !== null) {
