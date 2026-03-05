@@ -909,6 +909,7 @@ function createSortedProductsPopup(mode = 'asc') {
     scaleSlider.min = '120';
     scaleSlider.max = '320';
     scaleSlider.step = '10';
+    scaleSlider.title = 'Масштаб карточек (120–320px)';
     scaleSlider.style.cssText = 'width:80px; cursor:pointer; accent-color:#2196F3;';
     scaleSlider.addEventListener('input', () => {
         cardScale = parseInt(scaleSlider.value);
