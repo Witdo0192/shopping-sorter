@@ -642,6 +642,126 @@ function showSaveFolderDialog(anchorBtn, existingFolders, onConfirm) {
     }, 0);
 }
 
+// ─── Визуальное сравнение карточек (pHash + цветовая гистограмма) ─────────────
+
+async function getImageDataFromSrc(src) {
+    return new Promise(resolve => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = 32; canvas.height = 32;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, 32, 32);
+                resolve(ctx.getImageData(0, 0, 32, 32));
+            } catch { resolve(null); }
+        };
+        img.onerror = () => resolve(null);
+        img.src = src;
+    });
+}
+
+function computePHash(imageData) {
+    if (!imageData) return null;
+    const { data } = imageData;
+    const gray = new Float32Array(64);
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            let sum = 0;
+            for (let dr = 0; dr < 4; dr++) {
+                for (let dc = 0; dc < 4; dc++) {
+                    const px = ((r * 4 + dr) * 32 + (c * 4 + dc)) * 4;
+                    sum += 0.299 * data[px] + 0.587 * data[px+1] + 0.114 * data[px+2];
+                }
+            }
+            gray[r * 8 + c] = sum / 16;
+        }
+    }
+    const avg = gray.reduce((a, b) => a + b, 0) / 64;
+    let hash = 0n;
+    for (let i = 0; i < 64; i++) {
+        if (gray[i] >= avg) hash |= (1n << BigInt(i));
+    }
+    return hash;
+}
+
+function computeColorHistogram(imageData) {
+    if (!imageData) return null;
+    const { data } = imageData;
+    const hist = new Float32Array(48);
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] < 128) continue;
+        hist[Math.floor(data[i]   / 16)]      += 1;
+        hist[16 + Math.floor(data[i+1] / 16)] += 1;
+        hist[32 + Math.floor(data[i+2] / 16)] += 1;
+        count++;
+    }
+    if (count > 0) for (let i = 0; i < 48; i++) hist[i] /= count;
+    return hist;
+}
+
+function hammingDistance(a, b) {
+    if (a == null || b == null) return 64;
+    let x = a ^ b, d = 0;
+    while (x) { d += Number(x & 1n); x >>= 1n; }
+    return d;
+}
+
+function histogramDistance(a, b) {
+    if (!a || !b) return 1;
+    let sum = 0;
+    for (let i = 0; i < 48; i++) sum += Math.abs(a[i] - b[i]);
+    return sum / 3;
+}
+
+function combinedSimilarity(fa, fb) {
+    const hd = hammingDistance(fa.phash, fb.phash);
+    const cd = histogramDistance(fa.hist, fb.hist);
+    return 0.6 * (1 - hd / 64) + 0.4 * (1 - cd);
+}
+
+const _featureCache = new Map();
+
+async function extractFeatures(key, src) {
+    if (_featureCache.has(key)) return _featureCache.get(key);
+    const imageData = await getImageDataFromSrc(src);
+    const features = { phash: computePHash(imageData), hist: computeColorHistogram(imageData) };
+    _featureCache.set(key, features);
+    return features;
+}
+
+function clusterBySimilarity(items, threshold = 0.72) {
+    const clusters = [], assigned = new Set();
+    for (let i = 0; i < items.length; i++) {
+        if (assigned.has(i)) continue;
+        const cluster = [i];
+        assigned.add(i);
+        for (let j = i + 1; j < items.length; j++) {
+            if (assigned.has(j)) continue;
+            if (combinedSimilarity(items[i].features, items[j].features) >= threshold) {
+                cluster.push(j);
+                assigned.add(j);
+            }
+        }
+        clusters.push(cluster);
+    }
+    return clusters;
+}
+
+async function groupTilesByVisualSimilarity(tiles, getImgSrc) {
+    const items = await Promise.all(tiles.map(async (tile, i) => {
+        const src = getImgSrc(tile);
+        const key = getTileKey(tile) || String(i);
+        const features = src ? await extractFeatures(key, src) : { phash: null, hist: null };
+        return { tile, features };
+    }));
+    const clusters = clusterBySimilarity(items);
+    clusters.sort((a, b) => b.length - a.length);
+    return clusters.map(indices => indices.map(i => items[i].tile));
+}
+
 function createSortedProductsPopup(mode = 'asc') {
     document.getElementById('products-sorted-popup')?.remove();
     document.getElementById('shopper-sorter-style')?.remove();
@@ -1102,6 +1222,30 @@ function createSortedProductsPopup(mode = 'asc') {
     });
     scaleWrap.appendChild(scaleLabel);
     scaleWrap.appendChild(scaleSlider);
+
+    // кнопка группировки похожих
+    const groupBtn = document.createElement('button');
+    groupBtn.textContent = '👁 Похожие';
+    groupBtn.title = 'Группировать карточки по визуальному сходству';
+    groupBtn.style.cssText = `
+        padding:4px 10px; font-size:12px; border-radius:6px; cursor:pointer;
+        border:1px solid #ccc; background:#fff; color:#555;
+        transition:all 0.15s; white-space:nowrap;
+    `;
+    let groupingActive = false;
+    groupBtn.addEventListener('click', () => {
+        groupingActive = !groupingActive;
+        groupBtn.style.background = groupingActive ? '#2196F3' : '#fff';
+        groupBtn.style.color = groupingActive ? '#fff' : '#555';
+        groupBtn.style.borderColor = groupingActive ? '#2196F3' : '#ccc';
+        if (activeTab === 'search') {
+            renderTiles(getFilteredAndSorted(searchInput.value));
+        } else {
+            renderSavedTiles();
+        }
+    });
+    scaleWrap.appendChild(groupBtn);
+
     sortRow.appendChild(scaleWrap);
     const searchRow = document.createElement('div');
     searchRow.style.cssText = 'display:flex; gap:8px; align-items:center;';
@@ -2056,7 +2200,11 @@ function createSortedProductsPopup(mode = 'asc') {
 
         currentSavedTiles = tiles;
 
-        tiles.forEach((tile, tileIndex) => {
+        const palette = ['#E3F2FD','#F3E5F5','#E8F5E9','#FFF3E0','#FCE4EC','#E0F7FA','#F9FBE7','#EDE7F6'];
+
+        async function renderSavedTilesList(orderedTiles, groupColorMap) {
+            orderedTiles.forEach((tile, tileIndex) => {
+                const groupColor = groupColorMap?.get(getTileKey(tile)) || null;
             const tileKey = getTileKey(tile);
             const savedItem = visibleSaved.find(s => s.key === tileKey) || saved.find(s => s.key === tileKey) || {};
             const wrap = document.createElement('div');
@@ -2246,8 +2394,37 @@ function createSortedProductsPopup(mode = 'asc') {
 
             wrap.appendChild(checkbox);
             wrap.appendChild(folderBtn);
+            if (groupColor) wrap.style.outline = `2px solid ${groupColor}`;
             savedContainer.appendChild(wrap);
-        });
+            }); // end orderedTiles.forEach
+        } // end renderSavedTilesList
+
+        if (groupingActive) {
+            const getImgSrc = tile => {
+                const img = tile.querySelector('img[src]');
+                return img?.src || '';
+            };
+            groupTilesByVisualSimilarity(tiles, getImgSrc).then(clusters => {
+                const colorMap = new Map();
+                const orderedTiles = [];
+                clusters.forEach((cluster, ci) => {
+                    if (cluster.length > 1) {
+                        const color = palette[ci % palette.length];
+                        cluster.forEach(t => colorMap.set(getTileKey(t), color));
+                        const sep = document.createElement('div');
+                        sep.style.cssText = `grid-column:1/-1; display:flex; align-items:center; gap:8px;
+                            padding:4px 8px; background:${color}; border-radius:6px;
+                            font-size:12px; color:#555; font-weight:bold;`;
+                        sep.textContent = `Группа ${ci + 1} · ${cluster.length} похожих`;
+                        savedContainer.appendChild(sep);
+                    }
+                    cluster.forEach(t => orderedTiles.push(t));
+                });
+                renderSavedTilesList(orderedTiles, colorMap);
+            });
+        } else {
+            renderSavedTilesList(tiles, null);
+        }
 
         // подгружаем картинки из background IndexedDB
         const keys = tiles.map(t => getTileKey(t)).filter(Boolean);
@@ -2480,7 +2657,36 @@ function createSortedProductsPopup(mode = 'asc') {
             productsContainer.innerHTML = '<div style="padding:40px; text-align:center; color:#999; font-size:14px;">На странице товары не найдены</div>';
             return;
         }
-        tiles.forEach(tile => {
+
+        if (groupingActive) {
+            productsContainer.innerHTML = '<div style="padding:20px; text-align:center; color:#999; font-size:13px;">🔍 Анализирую изображения...</div>';
+            const getImgSrc = tile => {
+                const img = tile.querySelector('img[src]');
+                return img?.src || '';
+            };
+            groupTilesByVisualSimilarity(tiles, getImgSrc).then(clusters => {
+                productsContainer.innerHTML = '';
+                const palette = ['#E3F2FD','#F3E5F5','#E8F5E9','#FFF3E0','#FCE4EC','#E0F7FA','#F9FBE7','#EDE7F6'];
+                clusters.forEach((cluster, ci) => {
+                    if (cluster.length > 1) {
+                        const color = palette[ci % palette.length];
+                        const sep = document.createElement('div');
+                        sep.style.cssText = `grid-column:1/-1; display:flex; align-items:center; gap:8px;
+                            padding:4px 8px; background:${color}; border-radius:6px;
+                            font-size:12px; color:#555; font-weight:bold;`;
+                        sep.textContent = `Группа ${ci + 1} · ${cluster.length} похожих товаров`;
+                        productsContainer.appendChild(sep);
+                    }
+                    cluster.forEach(tile => renderOneTile(tile, ci < palette.length ? palette[ci % palette.length] : null, cluster.length > 1));
+                });
+                refreshSavedKeysCache();
+            });
+            return;
+        }
+
+        tiles.forEach(tile => renderOneTile(tile, null, false));
+
+        function renderOneTile(tile, groupColor, inGroup) {
             const wrap = document.createElement('div');
             wrap.style.cssText = 'position:relative; display:flex; flex-direction:column; height:100%;';
 
@@ -2629,8 +2835,9 @@ function createSortedProductsPopup(mode = 'asc') {
             }
 
             wrap.appendChild(clone);
+            if (groupColor && inGroup) wrap.style.outline = `2px solid ${groupColor}`;
             productsContainer.appendChild(wrap);
-        });
+        } // end renderOneTile
 
         refreshSavedKeysCache(); // расставляем значки 🔖 сразу после рендера
         const arrow = currentMode.includes('desc') ? '↓' : '↑';
