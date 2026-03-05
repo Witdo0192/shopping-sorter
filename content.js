@@ -1055,17 +1055,21 @@ function createSortedProductsPopup(mode = 'asc') {
 
         // IndexedDB — картинки, размер из background (его origin)
         let imgMb = '?';
+        let imgCount = '';
         try {
             const resp = await new Promise(r => chrome.runtime.sendMessage({ action: 'getStorageSize' }, r));
-            if (resp?.ok) imgMb = (resp.bytes / 1024 / 1024).toFixed(1);
+            if (resp?.ok) {
+                imgMb = (resp.bytes / 1024 / 1024).toFixed(1);
+                imgCount = ` (${resp.count} шт.)`;
+            }
         } catch {}
 
         const color = localPct > 80 ? '#e53935' : localPct > 50 ? '#f57f17' : '#999';
         storageIndicator.style.color = color;
-        storageIndicator.textContent = `💾 атрибуты: ${localMb}/${localLimit} МБ · картинки: ${imgMb} МБ`;
+        storageIndicator.textContent = `💾 атрибуты: ${localMb}/${localLimit} МБ · картинки: ${imgMb} МБ${imgCount}`;
         storageIndicator.title =
             `chrome.storage.local (метаданные): ${localMb} МБ из ${localLimit} МБ (${localPct}%)\n` +
-            `IndexedDB (картинки): ~${imgMb} МБ (лимит — десятки ГБ)`;
+            `IndexedDB (картинки): ~${imgMb} МБ${imgCount} (лимит — десятки ГБ)`;
     }
 
     const clearSavedBtn = document.createElement('button');

@@ -95,8 +95,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return true;
     }
     if (msg.action === 'getStorageSize') {
-        navigator.storage.estimate()
-            .then(est => sendResponse({ ok: true, bytes: est.usage || 0 }))
+        openImagesDB()
+            .then(db => new Promise((resolve, reject) => {
+                const tx = db.transaction(STORE_NAME, 'readonly');
+                const req = tx.objectStore(STORE_NAME).getAll();
+                req.onsuccess = () => {
+                    const bytes = req.result.reduce((sum, r) => sum + (r.dataUrl?.length || 0), 0);
+                    const count = req.result.length;
+                    resolve({ bytes: Math.round(bytes * 0.75), count }); // base64 → байты
+                };
+                req.onerror = e => reject(e.target.error);
+            }))
+            .then(r => sendResponse({ ok: true, ...r }))
             .catch(e => sendResponse({ ok: false, error: e.message }));
         return true;
     }
