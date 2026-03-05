@@ -529,7 +529,7 @@ function createSortedProductsPopup(mode = 'asc') {
             background: #fff; border: 1px solid #eee;
             box-shadow: 0 1px 4px rgba(0,0,0,0.07);
             font-family: sans-serif;
-            height: 100%;
+            height: 100%; max-height: 420px;
         }
         #products-sorted-popup .ss-tile__img-wrap {
             width: 100%; aspect-ratio: 1/1; overflow: hidden;
@@ -1852,7 +1852,7 @@ function createSortedProductsPopup(mode = 'asc') {
             const tileKey = getTileKey(tile);
             const savedItem = visibleSaved.find(s => s.key === tileKey) || saved.find(s => s.key === tileKey) || {};
             const wrap = document.createElement('div');
-            wrap.style.cssText = 'position:relative; height:100%; display:flex; flex-direction:column;';
+            wrap.style.cssText = 'position:relative;';
             wrap.dataset.savedKey = tileKey;
 
 
@@ -2242,7 +2242,7 @@ function createSortedProductsPopup(mode = 'asc') {
         }
         tiles.forEach(tile => {
             const wrap = document.createElement('div');
-            wrap.style.cssText = 'position:relative; height:100%; display:flex; flex-direction:column;';
+            wrap.style.cssText = 'position:relative;';
 
             const ppg = getPricePerUnit(tile);
             if (ppg !== null) {
