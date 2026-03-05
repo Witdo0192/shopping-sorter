@@ -534,6 +534,114 @@ async function buildNormalizedTileHtml(tile) {
     return html;
 }
 
+async function getAllFoldersGlobal() {
+    const tiles = await getSavedTiles();
+    const set = new Set();
+    tiles.forEach(t => (t.folders || []).forEach(f => set.add(f)));
+    return [...set].sort();
+}
+
+function showSaveFolderDialog(anchorBtn, existingFolders, onConfirm) {
+    document.querySelector('.ss-save-folder-dialog')?.remove();
+
+    const dialog = document.createElement('div');
+    dialog.className = 'ss-save-folder-dialog';
+    dialog.style.cssText = `
+        position:fixed; z-index:100050;
+        background:#fff; border:1px solid #ddd; border-radius:10px;
+        padding:14px; min-width:220px; max-width:300px;
+        box-shadow:0 4px 20px rgba(0,0,0,0.18); font-family:sans-serif;
+    `;
+
+    const chosen = new Set();
+
+    const title = document.createElement('div');
+    title.textContent = '📁 Сохранить в папку';
+    title.style.cssText = 'font-size:13px; font-weight:bold; margin-bottom:10px; color:#333;';
+    dialog.appendChild(title);
+
+    // существующие папки
+    existingFolders.forEach(f => {
+        const row = document.createElement('label');
+        row.style.cssText = 'display:flex; align-items:center; gap:8px; padding:4px 0; cursor:pointer; font-size:13px;';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.style.cursor = 'pointer';
+        cb.addEventListener('change', () => cb.checked ? chosen.add(f) : chosen.delete(f));
+        row.appendChild(cb);
+        row.appendChild(document.createTextNode(f));
+        dialog.appendChild(row);
+    });
+
+    // новая папка
+    const newRow = document.createElement('div');
+    newRow.style.cssText = 'display:flex; gap:6px; margin-top:8px;';
+    const newInput = document.createElement('input');
+    newInput.type = 'text';
+    newInput.placeholder = 'Новая папка...';
+    newInput.style.cssText = 'flex:1; padding:4px 8px; border:1px solid #ccc; border-radius:6px; font-size:12px;';
+    const addBtn = document.createElement('button');
+    addBtn.textContent = '+';
+    addBtn.style.cssText = 'padding:4px 8px; background:#2196F3; color:white; border:none; border-radius:6px; cursor:pointer; font-size:13px;';
+    addBtn.addEventListener('click', () => {
+        const name = newInput.value.trim();
+        if (!name || existingFolders.includes(name)) { newInput.focus(); return; }
+        existingFolders.push(name);
+        chosen.add(name);
+        // добавим чекбокс
+        const row = document.createElement('label');
+        row.style.cssText = 'display:flex; align-items:center; gap:8px; padding:4px 0; cursor:pointer; font-size:13px;';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.checked = true; cb.style.cursor = 'pointer';
+        cb.addEventListener('change', () => cb.checked ? chosen.add(name) : chosen.delete(name));
+        row.appendChild(cb);
+        row.appendChild(document.createTextNode(name));
+        dialog.insertBefore(row, newRow);
+        newInput.value = '';
+    });
+    newInput.addEventListener('keydown', e => { if (e.key === 'Enter') addBtn.click(); });
+    newRow.appendChild(newInput);
+    newRow.appendChild(addBtn);
+    dialog.appendChild(newRow);
+
+    // кнопки
+    const btnRow = document.createElement('div');
+    btnRow.style.cssText = 'display:flex; gap:8px; margin-top:12px;';
+
+    const saveBtn = document.createElement('button');
+    saveBtn.textContent = '🔖 Сохранить';
+    saveBtn.style.cssText = 'flex:1; padding:6px; background:#4CAF50; color:white; border:none; border-radius:6px; cursor:pointer; font-size:13px; font-weight:bold;';
+    saveBtn.addEventListener('click', () => {
+        dialog.remove();
+        onConfirm([...chosen]);
+    });
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.textContent = 'Отмена';
+    cancelBtn.style.cssText = 'padding:6px 10px; background:#f5f5f5; border:1px solid #ddd; border-radius:6px; cursor:pointer; font-size:12px;';
+    cancelBtn.addEventListener('click', () => dialog.remove());
+
+    btnRow.appendChild(saveBtn);
+    btnRow.appendChild(cancelBtn);
+    dialog.appendChild(btnRow);
+
+    // позиционирование
+    document.body.appendChild(dialog);
+    const rect = anchorBtn.getBoundingClientRect();
+    const dw = dialog.offsetWidth, dh = dialog.offsetHeight;
+    let top = rect.bottom + 6, left = rect.left;
+    if (left + dw > window.innerWidth - 10) left = window.innerWidth - dw - 10;
+    if (top + dh > window.innerHeight - 10) top = rect.top - dh - 6;
+    dialog.style.top = top + 'px';
+    dialog.style.left = left + 'px';
+
+    // закрытие по клику вне
+    setTimeout(() => {
+        const close = e => { if (!dialog.contains(e.target) && e.target !== anchorBtn) { dialog.remove(); document.removeEventListener('mousedown', close); } };
+        document.addEventListener('mousedown', close);
+    }, 0);
+}
+
 function createSortedProductsPopup(mode = 'asc') {
     document.getElementById('products-sorted-popup')?.remove();
     document.getElementById('shopper-sorter-style')?.remove();
@@ -1295,32 +1403,56 @@ function createSortedProductsPopup(mode = 'asc') {
     saveSelectedBtn.addEventListener('click', async () => {
         const tilesToSave = currentTiles
             .filter(tile => selectedKeys.has(getTileKey(tile)));
+        if (tilesToSave.length === 0) return;
 
-        const toSave = await Promise.all(tilesToSave.map(async tile => {
-            const key = getTileKey(tile);
-            const title = getTileTitle(tile);
-            const price = getPrice(tile);
-            const html = await buildNormalizedTileHtml(tile);
-            return { key, title, price, html, site: window.location.hostname, savedAt: Date.now() };
-        }));
+        // показываем диалог выбора папок
+        const existingFolders = getAllFoldersGlobal ? await getAllFoldersGlobal() : [];
+        showSaveFolderDialog(saveSelectedBtn, existingFolders, async (chosenFolders) => {
+            const toSave = await Promise.all(tilesToSave.map(async tile => {
+                const key = getTileKey(tile);
+                const title = getTileTitle(tile);
+                const price = getPrice(tile);
+                const html = await buildNormalizedTileHtml(tile);
+                return { key, title, price, html, site: window.location.hostname, savedAt: Date.now(), folders: chosenFolders };
+            }));
 
-        let added = 0;
-        try {
-            added = await addToSaved(toSave);
-        } catch (e) {
-            showNotification(`❌ Ошибка сохранения: ${e?.message || e}`, 'error');
-            return;
-        }
-        selectedKeys.clear();
-        updateSelectionPanel();
-        renderTiles(currentTiles);
-        if (added === 0) {
-            showNotification(`⚠️ Все выбранные товары уже сохранены`, 'warning');
-        } else if (added < toSave.length) {
-            showNotification(`🔖 Сохранено: ${added} из ${toSave.length} (остальные уже были)`, 'warning');
-        } else {
-            showNotification(`🔖 Сохранено: ${added} товаров`);
-        }
+            let added = 0;
+            try {
+                added = await addToSaved(toSave);
+                // если уже сохранены — добавим папки к существующим
+                if (chosenFolders.length > 0) {
+                    const all = await getSavedTiles();
+                    let changed = false;
+                    for (const tile of toSave) {
+                        const existing = all.find(t => t.key === tile.key);
+                        if (existing) {
+                            const merged = [...new Set([...(existing.folders || []), ...chosenFolders])];
+                            if (merged.length !== (existing.folders || []).length) {
+                                existing.folders = merged;
+                                changed = true;
+                            }
+                        }
+                    }
+                    if (changed) await saveTiles(all);
+                }
+            } catch (e) {
+                showNotification(`❌ Ошибка сохранения: ${e?.message || e}`, 'error');
+                return;
+            }
+            selectedKeys.clear();
+            updateSelectionPanel();
+            renderTiles(currentTiles);
+            const folderStr = chosenFolders.length ? ` → 📁 ${chosenFolders.join(', ')}` : '';
+            if (added === 0 && chosenFolders.length === 0) {
+                showNotification(`⚠️ Все выбранные товары уже сохранены`, 'warning');
+            } else if (added === 0) {
+                showNotification(`📁 Папки обновлены для ${toSave.length} товаров${folderStr}`);
+            } else if (added < toSave.length) {
+                showNotification(`🔖 Сохранено: ${added} из ${toSave.length}${folderStr}`, 'warning');
+            } else {
+                showNotification(`🔖 Сохранено: ${added} товаров${folderStr}`);
+            }
+        });
     });
 
     popup.appendChild(header);
