@@ -71,6 +71,7 @@ async function addToSaved(newItems) {
     const existingKeys = new Set(existing.map(t => t.key));
     const toAdd = newItems.filter(t => !existingKeys.has(t.key));
     await saveTiles([...existing, ...toAdd]);
+    refreshSavedKeysCache();
     return toAdd.length;
 }
 
@@ -78,6 +79,7 @@ async function removeFromSaved(keys) {
     const existing = await getSavedTiles();
     await saveTiles(existing.filter(t => !keys.has(t.key)));
     chrome.runtime.sendMessage({ action: 'deleteImages', keys: [...keys] });
+    refreshSavedKeysCache();
 }
 
 // Миграция: вырезаем base64 из старых html, переносим картинки в IndexedDB
@@ -153,6 +155,22 @@ function isTileValid(tile) {
 }
 
 const watchedTiles = new Set(); // ключи плиток за которыми уже следим
+const savedKeysCache = new Set(); // кэш ключей сохранённых карточек
+
+// обновляем кэш при старте и после любых изменений в savedTiles
+function refreshSavedKeysCache() {
+    getSavedTiles().then(saved => {
+        savedKeysCache.clear();
+        saved.forEach(s => savedKeysCache.add(s.key));
+    });
+}
+refreshSavedKeysCache();
+
+// при старте удаляем осиротевшие картинки из IndexedDB
+getSavedTiles().then(saved => {
+    const keys = saved.map(s => s.key).filter(Boolean);
+    chrome.runtime.sendMessage({ action: 'pruneImages', keys });
+});
 
 function watchTileImage(tile, key) {
     if (watchedTiles.has(key)) return;
@@ -161,20 +179,19 @@ function watchTileImage(tile, key) {
     if (!imgEl) return;
 
     function onImageUpdate() {
-        // берём наилучший src: натуральный размер > src > data-src
         const src = (imgEl.naturalWidth > 10 && imgEl.currentSrc)
             ? imgEl.currentSrc
             : imgEl.src || imgEl.dataset?.src || imgEl.dataset?.url || '';
         if (!src || src.startsWith('data:') || src === imgEl.dataset._lastSrc) return;
-        // игнорируем маленькие/размытые заглушки (обычно < 1KB по URL паттерну)
         if (src.includes('placeholder') || src.includes('blur') || src.includes('tiny')) return;
         imgEl.dataset._lastSrc = src;
-        // обновляем clone в seenTiles
+        // обновляем clone в seenTiles всегда
         const clone = tile.cloneNode(true);
         clone.style.width = '';
         clone.style.marginRight = '';
         seenTiles.set(key, clone);
-        // перезаписываем картинку в IndexedDB и обновляем DOM в сохранённых
+        // картинку в IndexedDB сохраняем ТОЛЬКО если карточка есть в сохранённых
+        if (!savedKeysCache.has(key)) return;
         saveImageToBackground(key, src, true).then(dataUrl => {
             if (!dataUrl) return;
             const savedTileEl = document.querySelector(`#products-sorted-popup .ss-tile[data-ss-key="${CSS.escape(key)}"]`);
@@ -185,11 +202,8 @@ function watchTileImage(tile, key) {
         });
     }
 
-    // следим за атрибутами src/data-src/srcset
     const obs = new MutationObserver(onImageUpdate);
     obs.observe(imgEl, { attributes: true, attributeFilter: ['src', 'data-src', 'srcset'] });
-
-    // также слушаем load — срабатывает когда браузер загрузил полный размер
     imgEl.addEventListener('load', onImageUpdate);
 }
 

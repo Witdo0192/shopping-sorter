@@ -134,4 +134,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             .catch(e => sendResponse({ ok: false, error: e.message }));
         return true;
     }
+    if (msg.action === 'pruneImages') {
+        // удаляем все картинки кроме переданных ключей
+        const keepKeys = new Set(msg.keys);
+        openImagesDB().then(db => new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            const store = tx.objectStore(STORE_NAME);
+            const req = store.getAllKeys();
+            req.onsuccess = () => {
+                req.result.forEach(k => { if (!keepKeys.has(k)) store.delete(k); });
+            };
+            tx.oncomplete = () => resolve(req.result?.length || 0);
+            tx.onerror = e => reject(e.target.error);
+        }))
+        .then(total => sendResponse({ ok: true, removed: total - keepKeys.size }))
+        .catch(e => sendResponse({ ok: false, error: e.message }));
+        return true;
+    }
 });
