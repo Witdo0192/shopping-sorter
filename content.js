@@ -529,6 +529,7 @@ function createSortedProductsPopup(mode = 'asc') {
             background: #fff; border: 1px solid #eee;
             box-shadow: 0 1px 4px rgba(0,0,0,0.07);
             font-family: sans-serif;
+            height: 100%;
         }
         #products-sorted-popup .ss-tile__img-wrap {
             width: 100%; aspect-ratio: 1/1; overflow: hidden;
@@ -1151,7 +1152,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     const savedContainer = document.createElement('div');
     savedContainer.className = 'products-grid';
-    savedContainer.style.display = 'none';
+    savedContainer.style.cssText = 'display:none; grid-auto-rows: 1fr;';
 
     // ─── Панель выделения ──────────────────────────────────────────────────────────
     const selectionPanel = document.createElement('div');
@@ -1272,7 +1273,7 @@ function createSortedProductsPopup(mode = 'asc') {
     savedPanelRow2.style.cssText = 'display:flex; gap:8px; align-items:center; flex-wrap:wrap;';
 
     const savedCounter = document.createElement('span');
-    savedCounter.style.cssText = 'font-size:13px; color:#f57f17; font-weight:bold; margin-left:auto;';
+    savedCounter.style.cssText = 'font-size:13px; color:#f57f17; font-weight:bold;';
 
     const storageIndicator = document.createElement('span');
     storageIndicator.className = 'storageIndicator';
@@ -1453,20 +1454,38 @@ function createSortedProductsPopup(mode = 'asc') {
         updateSavedSelectionCounter();
     });
 
-    // строка 1: выделение и счётчик
+    const selectAllSavedBtn = document.createElement('button');
+    selectAllSavedBtn.textContent = '☑ Все';
+    selectAllSavedBtn.title = 'Выбрать все карточки';
+    selectAllSavedBtn.style.cssText = 'padding:5px 10px; background:transparent; color:#666; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px;';
+    selectAllSavedBtn.addEventListener('click', () => {
+        savedContainer.querySelectorAll('[data-saved-key]').forEach(w => {
+            const k = w.dataset.savedKey;
+            if (k) savedSelectedKeys.add(k);
+            const cb = w.querySelector('.saved-checkbox');
+            if (cb) { cb.style.display = 'flex'; cb.style.background = '#ff5722'; cb.style.borderColor = '#ff5722'; cb.textContent = '✓'; }
+            w.style.outline = '2px solid #ff5722';
+            w.style.borderRadius = '8px';
+        });
+        updateSavedSelectionCounter();
+    });
+
+    // строка 1: выделение
+    savedPanelRow1.appendChild(selectAllSavedBtn);
     savedPanelRow1.appendChild(savedSelectionCounter);
     savedPanelRow1.appendChild(deselectSavedBtn);
     savedPanelRow1.appendChild(invertSavedBtn);
     savedPanelRow1.appendChild(removeSelectedSavedBtn);
     savedPanelRow1.appendChild(exportSelectedBtn);
-    savedPanelRow1.appendChild(savedCounter);
-    savedPanelRow1.appendChild(storageIndicator);
 
-    // строка 2: экспорт/импорт/очистка
+    // строка 2: импорт/экспорт/очистка + счётчик и хранилище прижаты вправо
     savedPanelRow2.appendChild(exportBtn);
     savedPanelRow2.appendChild(importBtn);
     savedPanelRow2.appendChild(importInput);
     savedPanelRow2.appendChild(clearSavedBtn);
+    savedCounter.style.marginLeft = 'auto';
+    savedPanelRow2.appendChild(savedCounter);
+    savedPanelRow2.appendChild(storageIndicator);
 
     savedPanel.appendChild(savedPanelRow1);
     savedPanel.appendChild(savedPanelRow2);
@@ -1833,7 +1852,7 @@ function createSortedProductsPopup(mode = 'asc') {
             const tileKey = getTileKey(tile);
             const savedItem = visibleSaved.find(s => s.key === tileKey) || saved.find(s => s.key === tileKey) || {};
             const wrap = document.createElement('div');
-            wrap.style.cssText = 'position:relative;';
+            wrap.style.cssText = 'position:relative; height:100%; display:flex; flex-direction:column;';
             wrap.dataset.savedKey = tileKey;
 
 
@@ -2223,7 +2242,7 @@ function createSortedProductsPopup(mode = 'asc') {
         }
         tiles.forEach(tile => {
             const wrap = document.createElement('div');
-            wrap.style.cssText = 'position:relative;';
+            wrap.style.cssText = 'position:relative; height:100%; display:flex; flex-direction:column;';
 
             const ppg = getPricePerUnit(tile);
             if (ppg !== null) {
