@@ -311,7 +311,7 @@ async function imgToBase64(src) {
     if (!src || src.startsWith('data:')) return src;
     try {
         const resp = await fetch(src, { credentials: 'omit' });
-        if (!resp.ok) return src;
+        if (!resp.ok) return null;
         const blob = await resp.blob();
         return await new Promise((resolve, reject) => {
             const reader = new FileReader();
@@ -320,8 +320,22 @@ async function imgToBase64(src) {
             reader.readAsDataURL(blob);
         });
     } catch {
-        return src; // fallback — оставляем оригинальный src
+        return null;
     }
+}
+
+async function saveImageToBackground(key, src) {
+    const dataUrl = await imgToBase64(src);
+    if (!dataUrl) return;
+    chrome.runtime.sendMessage({ action: 'setImage', key, dataUrl });
+}
+
+async function loadImagesFromBackground(keys) {
+    return new Promise(resolve => {
+        chrome.runtime.sendMessage({ action: 'getImages', keys }, resp => {
+            resolve(resp?.result || {});
+        });
+    });
 }
 
 async function buildNormalizedTileHtml(tile) {
