@@ -874,7 +874,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     clearBtn.addEventListener('click', () => {
         searchInput.value = '';
-        renderTiles(currentTiles);
+        renderTiles(getFilteredAndSorted(''));
     });
 
     searchRow.appendChild(searchInput);
