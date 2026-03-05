@@ -529,14 +529,22 @@ function createSortedProductsPopup(mode = 'asc') {
             background: #fff; border: 1px solid #eee;
             box-shadow: 0 1px 4px rgba(0,0,0,0.07);
             font-family: sans-serif;
-            height: 100%; max-height: 420px;
+        }
+        #products-sorted-popup .products-grid.saved-grid {
+            grid-auto-rows: auto;
+        }
+        #products-sorted-popup .products-grid.saved-grid > div {
+            display: flex; flex-direction: column;
+        }
+        #products-sorted-popup .products-grid.saved-grid > div > .ss-tile {
+            flex: 1;
         }
         #products-sorted-popup .ss-tile__img-wrap {
-            width: 100%; aspect-ratio: 1/1; overflow: hidden;
+            width: 100%; height: var(--tile-img-height, 160px); overflow: hidden; flex-shrink: 0;
             background: #f5f5f5; display: flex; align-items: center; justify-content: center;
         }
         #products-sorted-popup .ss-tile__img-wrap img {
-            width: 100%; height: 100%; object-fit: cover;
+            width: 100%; height: 100%; object-fit: contain;
         }
         #products-sorted-popup .ss-tile__no-img {
             font-size: 48px; opacity: 0.3;
@@ -897,7 +905,7 @@ function createSortedProductsPopup(mode = 'asc') {
             scaleSlider.value = cardScale;
             productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
             savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
-            savedContainer.style.gridAutoRows = `${Math.round(cardScale * 1.8)}px`;
+            savedContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
         }
     });
 
@@ -918,7 +926,7 @@ function createSortedProductsPopup(mode = 'asc') {
         cardScale = parseInt(scaleSlider.value);
         productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
         savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
-        savedContainer.style.gridAutoRows = `${Math.round(cardScale * 1.8)}px`;
+        savedContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
         chrome.storage.local.set({ cardScale });
     });
     scaleWrap.appendChild(scaleLabel);
@@ -1153,8 +1161,8 @@ function createSortedProductsPopup(mode = 'asc') {
     productsContainer.className = 'products-grid';
 
     const savedContainer = document.createElement('div');
-    savedContainer.className = 'products-grid';
-    savedContainer.style.cssText = `display:none; grid-auto-rows: ${Math.round(180 * 1.8)}px;`;
+    savedContainer.className = 'products-grid saved-grid';
+    savedContainer.style.cssText = `display:none; --tile-img-height: 160px;`;
 
     // ─── Панель выделения ──────────────────────────────────────────────────────────
     const selectionPanel = document.createElement('div');
