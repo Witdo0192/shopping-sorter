@@ -84,8 +84,13 @@ async function clearImages() {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.action === 'setImage') {
-        setImage(msg.key, msg.dataUrl)
-            .then(() => sendResponse({ ok: true }))
+        // проверяем есть ли уже картинка — не перезаписываем
+        getImage(msg.key)
+            .then(existing => {
+                if (existing) { sendResponse({ ok: true, skipped: true }); return; }
+                return setImage(msg.key, msg.dataUrl)
+                    .then(() => sendResponse({ ok: true }));
+            })
             .catch(e => sendResponse({ ok: false, error: e.message }));
         return true;
     }
