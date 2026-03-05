@@ -73,6 +73,7 @@ async function addToSaved(newItems) {
     await saveTiles([...existing, ...toAdd]);
     toAdd.forEach(t => savedKeysCache.add(t.key));
     refreshSavedKeysCache();
+    window._invalidateGroupCache?.();
     return toAdd.length;
 }
 
@@ -82,6 +83,7 @@ async function removeFromSaved(keys) {
     chrome.runtime.sendMessage({ action: 'deleteImages', keys: [...keys] });
     keys.forEach(k => savedKeysCache.delete(k));
     refreshSavedKeysCache();
+    window._invalidateGroupCache?.();
 }
 
 // Миграция: вырезаем base64 из старых html, переносим картинки в IndexedDB
@@ -1237,11 +1239,23 @@ function createSortedProductsPopup(mode = 'asc') {
         transition:all 0.15s; white-space:nowrap;
     `;
     let groupingActive = false;
+    // кэш групп: {clusters: [{tiles, solo}], tileKeys: Set}
+    let _searchGroupCache = null;
+    let _savedGroupCache = null;
+
+    function invalidateGroupCache() {
+        _searchGroupCache = null;
+        _savedGroupCache = null;
+    }
+    window._invalidateGroupCache = invalidateGroupCache;
+
     groupBtn.addEventListener('click', () => {
         groupingActive = !groupingActive;
         groupBtn.style.background = groupingActive ? '#2196F3' : '#fff';
         groupBtn.style.color = groupingActive ? '#fff' : '#555';
         groupBtn.style.borderColor = groupingActive ? '#2196F3' : '#ccc';
+        // при включении сбрасываем кэш чтобы пересчитать свежие группы
+        invalidateGroupCache();
         if (activeTab === 'search') {
             renderTiles(getFilteredAndSorted(searchInput.value));
         } else {
@@ -2404,49 +2418,59 @@ function createSortedProductsPopup(mode = 'asc') {
         } // end renderSavedTilesList
 
         if (groupingActive) {
-            const getImgSrc = tile => tile.querySelector('img[src]')?.src || '';
             const searchText = searchInput.value.trim().toLowerCase();
 
-            groupTilesByVisualSimilarity(tiles, getImgSrc).then(clusters => {
+            function renderSavedClusters(clusters) {
                 const colorMap = new Map();
                 const soloTiles = [];
                 let groupNum = 0;
-
                 clusters.forEach(({ tiles: clusterTiles, solo }) => {
                     if (solo) {
                         const tile = clusterTiles[0];
-                        if (!searchText || (getTileTitle(tile) || '').toLowerCase().includes(searchText))
+                        if (!searchText || (getTileTitle(tile)||'').toLowerCase().includes(searchText))
                             soloTiles.push(tile);
                         return;
                     }
-                    const visible = searchText
-                        ? clusterTiles.filter(t => (getTileTitle(t) || '').toLowerCase().includes(searchText))
-                        : clusterTiles;
+                    const visible = searchText ? clusterTiles.filter(t => (getTileTitle(t)||'').toLowerCase().includes(searchText)) : clusterTiles;
                     if (visible.length === 0) return;
-
                     const color = palette[groupNum % palette.length];
                     groupNum++;
                     visible.forEach(t => colorMap.set(getTileKey(t), color));
                     const sep = document.createElement('div');
-                    sep.style.cssText = `grid-column:1/-1; display:flex; align-items:center; gap:8px;
-                        padding:4px 8px; background:${color}; border-radius:6px;
-                        font-size:12px; color:#555; font-weight:bold;`;
-                    sep.textContent = `Группа ${groupNum} · ${visible.length} похожих`;
+                    sep.style.cssText = `grid-column:1/-1; display:flex; align-items:center; gap:8px; padding:4px 8px; background:${color}; border-radius:6px; font-size:12px; color:#555; font-weight:bold;`;
+                    sep.textContent = `Группа ${groupNum} · ${clusterTiles.length} похожих`;
                     savedContainer.appendChild(sep);
                     renderSavedTilesList(visible, colorMap);
                 });
-
                 if (soloTiles.length > 0) {
                     const sep = document.createElement('div');
-                    sep.style.cssText = `grid-column:1/-1; display:flex; align-items:center; gap:8px;
-                        padding:4px 8px; background:#f5f5f5; border-radius:6px;
-                        font-size:12px; color:#888; font-weight:bold;
-                        border-top:2px solid #ddd; margin-top:4px;`;
+                    sep.style.cssText = `grid-column:1/-1; display:flex; align-items:center; gap:8px; padding:4px 8px; background:#f5f5f5; border-radius:6px; font-size:12px; color:#888; font-weight:bold; border-top:2px solid #ddd; margin-top:4px;`;
                     sep.textContent = `Не распознанные · ${soloTiles.length}`;
                     savedContainer.appendChild(sep);
                     renderSavedTilesList(soloTiles, null);
                 }
-            });
+            }
+
+            // используем кэш если есть
+            if (_savedGroupCache) {
+                renderSavedClusters(_savedGroupCache);
+            } else {
+                // грузим картинки из IndexedDB, потом группируем
+                savedContainer.innerHTML = '<div style="padding:20px; text-align:center; color:#999; font-size:13px; grid-column:1/-1">🔍 Загружаю изображения для анализа...</div>';
+                const allKeys = tiles.map(t => getTileKey(t)).filter(Boolean);
+                loadImagesFromBackground(allKeys).then(images => {
+                    // создаём временные img с data-url для анализа
+                    const getImgSrc = tile => {
+                        const key = getTileKey(tile);
+                        return images[key]?.dataUrl || tile.querySelector('img[src]')?.src || '';
+                    };
+                    savedContainer.innerHTML = '';
+                    groupTilesByVisualSimilarity(tiles, getImgSrc).then(clusters => {
+                        _savedGroupCache = clusters;
+                        renderSavedClusters(clusters);
+                    });
+                });
+            }
         } else {
             renderSavedTilesList(tiles, null);
         }
@@ -2686,60 +2710,56 @@ function createSortedProductsPopup(mode = 'asc') {
         }
 
         if (groupingActive) {
-            productsContainer.innerHTML = '<div style="padding:20px; text-align:center; color:#999; font-size:13px;">🔍 Анализирую изображения...</div>';
-            const getImgSrc = tile => tile.querySelector('img[src]')?.src || '';
-            // tiles здесь уже отфильтрованы по цене/типу, но порядок групп фиксируем
-            // берём полный отсортированный список без текстового фильтра
-            const allSorted = getFilteredAndSorted(''); // без текстового фильтра
             const searchText = searchInput.value.trim().toLowerCase();
+            const palette = ['#E3F2FD','#F3E5F5','#E8F5E9','#FFF3E0','#FCE4EC','#E0F7FA','#F9FBE7','#EDE7F6'];
 
-            groupTilesByVisualSimilarity(allSorted, getImgSrc).then(clusters => {
+            function renderClusters(clusters) {
                 productsContainer.innerHTML = '';
-                const palette = ['#E3F2FD','#F3E5F5','#E8F5E9','#FFF3E0','#FCE4EC','#E0F7FA','#F9FBE7','#EDE7F6'];
                 const soloTiles = [];
                 let groupNum = 0;
-
                 clusters.forEach(({ tiles: clusterTiles, solo }) => {
                     if (solo) {
-                        // одиночки — накапливаем
                         const tile = clusterTiles[0];
-                        if (!searchText || (getTileTitle(tile) || '').toLowerCase().includes(searchText))
+                        if (!searchText || (getTileTitle(tile)||'').toLowerCase().includes(searchText))
                             soloTiles.push(tile);
                         return;
                     }
-                    // сортируем внутри группы по текущему режиму
+                    // сортируем внутри группы, не меняя состав
                     const sorted = getFilteredAndSorted('', clusterTiles);
-                    // применяем текстовый фильтр — скрываем карточки, не убираем группу
-                    const visible = searchText
-                        ? sorted.filter(t => (getTileTitle(t) || '').toLowerCase().includes(searchText))
-                        : sorted;
+                    const visible = searchText ? sorted.filter(t => (getTileTitle(t)||'').toLowerCase().includes(searchText)) : sorted;
                     if (visible.length === 0) return;
-
                     const color = palette[groupNum % palette.length];
                     groupNum++;
                     const sep = document.createElement('div');
-                    sep.style.cssText = `grid-column:1/-1; display:flex; align-items:center; gap:8px;
-                        padding:4px 8px; background:${color}; border-radius:6px;
-                        font-size:12px; color:#555; font-weight:bold;`;
-                    sep.textContent = `Группа ${groupNum} · ${visible.length} похожих товаров`;
+                    sep.style.cssText = `grid-column:1/-1; display:flex; align-items:center; gap:8px; padding:4px 8px; background:${color}; border-radius:6px; font-size:12px; color:#555; font-weight:bold;`;
+                    sep.textContent = `Группа ${groupNum} · ${clusterTiles.length} похожих товаров`;
                     productsContainer.appendChild(sep);
                     visible.forEach(tile => renderOneTile(tile, color, true));
                 });
-
-                // одиночные карточки
                 if (soloTiles.length > 0) {
                     const sep = document.createElement('div');
-                    sep.style.cssText = `grid-column:1/-1; display:flex; align-items:center; gap:8px;
-                        padding:4px 8px; background:#f5f5f5; border-radius:6px;
-                        font-size:12px; color:#888; font-weight:bold;
-                        border-top:2px solid #ddd; margin-top:4px;`;
+                    sep.style.cssText = `grid-column:1/-1; display:flex; align-items:center; gap:8px; padding:4px 8px; background:#f5f5f5; border-radius:6px; font-size:12px; color:#888; font-weight:bold; border-top:2px solid #ddd; margin-top:4px;`;
                     sep.textContent = `Не распознанные · ${soloTiles.length} товаров`;
                     productsContainer.appendChild(sep);
                     const sortedSolo = getFilteredAndSorted('', soloTiles);
                     sortedSolo.forEach(tile => renderOneTile(tile, null, false));
                 }
-
                 refreshSavedKeysCache();
+            }
+
+            // используем кэш если есть — группы стабильны
+            if (_searchGroupCache) {
+                renderClusters(_searchGroupCache);
+                return;
+            }
+
+            productsContainer.innerHTML = '<div style="padding:20px; text-align:center; color:#999; font-size:13px;">🔍 Анализирую изображения...</div>';
+            // группируем по ВСЕМ тайлам seenTiles, без фильтров
+            const allTiles = [...seenTiles.values()];
+            const getImgSrc = tile => tile.querySelector('img[src]')?.src || '';
+            groupTilesByVisualSimilarity(allTiles, getImgSrc).then(clusters => {
+                _searchGroupCache = clusters;
+                renderClusters(clusters);
             });
             return;
         }
