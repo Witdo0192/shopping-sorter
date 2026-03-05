@@ -1089,6 +1089,7 @@ function createSortedProductsPopup(mode = 'asc') {
         savedSelectionCounter.textContent = `Выбрано: ${n}`;
         removeSelectedSavedBtn.style.display = n > 0 ? 'block' : 'none';
         invertSavedBtn.style.display = n > 0 ? 'inline-block' : 'none';
+        exportSelectedBtn.style.display = n > 0 ? 'inline-block' : 'none';
     }
 
     const invertSavedBtn = document.createElement('button');
@@ -1120,21 +1121,36 @@ function createSortedProductsPopup(mode = 'asc') {
 
     invertSavedBtn.style.cssText = 'padding:6px 12px; background:transparent; color:#666; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px; display:none;';
 
-    const exportBtn = document.createElement('button');
-    exportBtn.textContent = '⬆ Экспорт';
-    exportBtn.title = 'Сохранить все карточки в JSON-файл';
-    exportBtn.style.cssText = 'padding:6px 12px; background:transparent; color:#555; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px;';
-    exportBtn.addEventListener('click', async () => {
-        const saved = await getSavedTiles();
-        if (!saved.length) { showNotification('⚠️ Нет сохранённых товаров'); return; }
-        const json = JSON.stringify(saved, null, 2);
+    function downloadJson(tiles, suffix = '') {
+        const json = JSON.stringify(tiles, null, 2);
         const blob = new Blob([json], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `shopping-sorter-${new Date().toISOString().slice(0,10)}.json`;
+        a.download = `shopping-sorter${suffix}-${new Date().toISOString().slice(0,10)}.json`;
         a.click();
         URL.revokeObjectURL(url);
+    }
+
+    const exportBtn = document.createElement('button');
+    exportBtn.textContent = '⬆ Экспорт всех';
+    exportBtn.title = 'Сохранить все карточки в JSON-файл';
+    exportBtn.style.cssText = 'padding:6px 12px; background:transparent; color:#555; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px;';
+    exportBtn.addEventListener('click', async () => {
+        const saved = await getSavedTiles();
+        if (!saved.length) { showNotification('⚠️ Нет сохранённых товаров', 'warning'); return; }
+        downloadJson(saved);
+    });
+
+    const exportSelectedBtn = document.createElement('button');
+    exportSelectedBtn.textContent = '⬆ Экспорт выбранных';
+    exportSelectedBtn.title = 'Сохранить выбранные карточки в JSON-файл';
+    exportSelectedBtn.style.cssText = 'padding:6px 12px; background:transparent; color:#555; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px; display:none;';
+    exportSelectedBtn.addEventListener('click', async () => {
+        if (!savedSelectedKeys.size) { showNotification('⚠️ Ничего не выбрано', 'warning'); return; }
+        const saved = await getSavedTiles();
+        const selected = saved.filter(t => savedSelectedKeys.has(t.key));
+        downloadJson(selected, '-selected');
     });
 
     const importInput = document.createElement('input');
@@ -1169,6 +1185,7 @@ function createSortedProductsPopup(mode = 'asc') {
     savedPanel.appendChild(savedSelectionCounter);
     savedPanel.appendChild(invertSavedBtn);
     savedPanel.appendChild(removeSelectedSavedBtn);
+    savedPanel.appendChild(exportSelectedBtn);
     savedPanel.appendChild(exportBtn);
     savedPanel.appendChild(importBtn);
     savedPanel.appendChild(importInput);
