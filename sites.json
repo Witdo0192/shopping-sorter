@@ -1,23 +1,56 @@
 {
+    "lamoda": {
+        "domains": [
+            "lamoda.ru"
+        ],
+        "link": "div.x-product-card__link > a[role=\"link\"]",
+        "price": [
+            "span.x-product-card-description__price-new",
+            "span.x-product-card-description__price-single.x-product-card-description__price-WEB8507_price_bold"
+        ],
+        "tile": "div._gridItem_1l7ym_11",
+        "title": "div.x-product-card-description__microdata-wrap > div.x-product-card-description__product-name"
+    },
+    "megamarket": {
+        "domains": [
+            "megamarket.ru"
+        ],
+        "link": "div > a.catalog-item-regular-desktop__title-link",
+        "price": "div[data-test=\"product-price\"]",
+        "tile": "div[data-test=\"product-item\"]",
+        "title": "div > a.catalog-item-regular-desktop__title-link"
+    },
     "ozon": {
         "domains": [
             "ozon.ru",
             "ozon.de",
             "ozon.by"
         ],
-        "tile": "div.tile-root",
+        "link": "a[href]",
         "price": "span.c35_3_12-a1",
-        "title": "span.tsBody500Medium",
-        "link": "a[href]"
+        "tile": "div.tile-root",
+        "title": "span.tsBody500Medium"
     },
     "ozon_kz": {
         "domains": [
             "ozon.kz"
         ],
+        "link": "a[href]",
+        "price": [
+            "div > span.c35_3_12-a1.tsHeadline400Small",
+            " span.tsHeadline500Medium"
+        ],
         "tile": "div.tile-root",
-        "price": ["div > span.c35_3_12-a1.tsHeadline400Small", " span.tsHeadline500Medium"],
-        "title": "span.tsBody500Medium",
-        "link": "a[href]"
+        "title": "span.tsBody500Medium"
+    },
+    "vseinstrumenti": {
+        "domains": [
+            "vseinstrumenti.ru"
+        ],
+        "link": "div.T3uC-8 > a.Glm7SF",
+        "price": "p[data-qa=\"product-price-current\"]",
+        "tile": "div._item_2k2ln_8",
+        "title": "div.T3uC-8 > a > span._text_5vy1f_54"
     },
     "wildberries": {
         "domains": [
@@ -25,45 +58,18 @@
             "wildberries.by",
             "wildberries.kz"
         ],
-        "tile": "article.product-card",
+        "link": "a.product-card__link",
         "price": "ins.price__lower-price",
-        "title": "span.product-card__name",
-        "link": "a.product-card__link"
-    },
-    "vseinstrumenti": {
-        "domains": [
-            "vseinstrumenti.ru"
-        ],
-        "tile": "div._item_2k2ln_8",
-        "price": "p[data-qa=\"product-price-current\"]",
-        "title": "div.T3uC-8 > a > span._text_5vy1f_54",
-        "link": "div.T3uC-8 > a.Glm7SF"
-    },
-    "lamoda": {
-        "domains": [
-            "lamoda.ru"
-        ],
-        "tile": "div._gridItem_1l7ym_11",
-        "price": "span.x-product-card-description__price-new",
-        "title": "div.x-product-card-description__microdata-wrap > div.x-product-card-description__product-name",
-        "link": "div.x-product-card__link > a[role=\"link\"]"
+        "tile": "article.product-card",
+        "title": "span.product-card__name"
     },
     "yarcheplus": {
         "domains": [
             "yarcheplus.ru"
         ],
-        "tile": "div.product-card-template_size_big",
+        "link": "a.lkn2Ylc1S",
         "price": "div.awDg02i5o > div.cwDg02i5o",
-        "title": "div.ckn2Ylc1S > div.doFy5xub4",
-        "link": "a.lkn2Ylc1S"
-    },
-        "megamarket": {
-        "domains": [
-            "megamarket.ru"
-        ],
-        "tile": "div[data-test=\"product-item\"]", 
-        "price": "div[data-test=\"product-price\"]",
-        "title": "div > a.catalog-item-regular-desktop__title-link",
-        "link": "div > a.catalog-item-regular-desktop__title-link" 
+        "tile": "div.product-card-template_size_big",
+        "title": "div.ckn2Ylc1S > div.doFy5xub4"
     }
 }

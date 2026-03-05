@@ -892,6 +892,7 @@ function createSortedProductsPopup(mode = 'asc') {
     chrome.storage.local.get(['cardScale'], d => {
         if (d.cardScale) {
             cardScale = d.cardScale;
+            scaleSlider.value = cardScale;
             productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
             savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
         }
@@ -908,7 +909,6 @@ function createSortedProductsPopup(mode = 'asc') {
     scaleSlider.min = '120';
     scaleSlider.max = '320';
     scaleSlider.step = '10';
-    scaleSlider.value = cardScale;
     scaleSlider.style.cssText = 'width:80px; cursor:pointer; accent-color:#2196F3;';
     scaleSlider.addEventListener('input', () => {
         cardScale = parseInt(scaleSlider.value);
@@ -1439,9 +1439,6 @@ function createSortedProductsPopup(mode = 'asc') {
     savedPanel.appendChild(clearSavedBtn);
     savedPanel.appendChild(savedCounter);
     savedPanel.appendChild(storageIndicator);
-    popup.appendChild(savedPanel);
-
-    // ─── Строка папок ──────────────────────────────────────────────────────────────
     const folderRow = document.createElement('div');
     folderRow.style.cssText = `
         display: none; padding: 6px 20px; gap: 6px; align-items: center;
@@ -1482,7 +1479,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     popup.appendChild(folderRow);
     popup.appendChild(savedContainer);
-
+    popup.appendChild(savedPanel);
     const savedSelectedKeys = new Set();
 
     function showFolderMenu(anchorBtn, tileKey, savedItem, allSaved) {
@@ -1509,15 +1506,61 @@ function createSortedProductsPopup(mode = 'asc') {
             cb.type = 'checkbox';
             cb.checked = currentFolders.has(f);
             cb.addEventListener('change', async () => {
-                if (cb.checked) currentFolders.add(f);
-                else {
-                    if (!confirm(`Удалить «${tileKey}» из папки «${f}»?\n\nОК — только из папки\nОтмена — не удалять`)) {
-                        cb.checked = true; return;
-                    }
-                    currentFolders.delete(f);
+                if (cb.checked) {
+                    currentFolders.add(f);
+                    await updateTileFolders(tileKey, [...currentFolders]);
+                    renderSavedTiles();
+                } else {
+                    cb.checked = true; // пока не подтвердили
+                    // кастомный диалог
+                    const dlg = document.createElement('div');
+                    dlg.style.cssText = `
+                        position:absolute; z-index:100002; background:#fff;
+                        border:1px solid #ddd; border-radius:8px; padding:12px;
+                        box-shadow:0 4px 16px rgba(0,0,0,0.2); font-size:13px;
+                        min-width:200px;
+                    `;
+                    dlg.innerHTML = `<div style="margin-bottom:8px;font-weight:bold">Удалить из папки «${f}»?</div>`;
+                    const btnFolder = document.createElement('button');
+                    btnFolder.textContent = '📁 Только из папки';
+                    btnFolder.style.cssText = 'display:block;width:100%;margin-bottom:4px;padding:6px;border:1px solid #ddd;border-radius:4px;cursor:pointer;text-align:left;background:#fff;';
+                    const btnAll = document.createElement('button');
+                    btnAll.textContent = '🗑 Удалить карточку совсем';
+                    btnAll.style.cssText = 'display:block;width:100%;margin-bottom:4px;padding:6px;border:1px solid #ffcdd2;border-radius:4px;cursor:pointer;text-align:left;background:#fff8f8;color:#c62828;';
+                    const btnCancel = document.createElement('button');
+                    btnCancel.textContent = '✕ Отмена';
+                    btnCancel.style.cssText = 'display:block;width:100%;padding:6px;border:1px solid #ddd;border-radius:4px;cursor:pointer;text-align:left;background:#fff;color:#999;';
+
+                    btnFolder.addEventListener('click', async () => {
+                        dlg.remove();
+                        currentFolders.delete(f);
+                        cb.checked = false;
+                        await updateTileFolders(tileKey, [...currentFolders]);
+                        renderSavedTiles();
+                    });
+                    btnAll.addEventListener('click', async () => {
+                        dlg.remove();
+                        menu.remove();
+                        await removeFromSaved(new Set([tileKey]));
+                        renderSavedTiles();
+                    });
+                    btnCancel.addEventListener('click', () => { dlg.remove(); cb.checked = true; });
+
+                    dlg.appendChild(btnFolder);
+                    dlg.appendChild(btnAll);
+                    dlg.appendChild(btnCancel);
+
+                    // позиционируем рядом с меню
+                    const menuRect = menu.getBoundingClientRect();
+                    const popupRect = popup.getBoundingClientRect();
+                    dlg.style.top = menu.style.top;
+                    dlg.style.left = (menuRect.right - popupRect.left + 4) + 'px';
+                    popup.appendChild(dlg);
+                    setTimeout(() => {
+                        const closeDlg = e => { if (!dlg.contains(e.target)) { dlg.remove(); document.removeEventListener('click', closeDlg); } };
+                        document.addEventListener('click', closeDlg);
+                    }, 0);
                 }
-                await updateTileFolders(tileKey, [...currentFolders]);
-                renderSavedTiles();
             });
             row.appendChild(cb);
             row.appendChild(document.createTextNode(f));
@@ -1555,7 +1598,14 @@ function createSortedProductsPopup(mode = 'asc') {
 
         popup.style.position = 'relative';
         popup.appendChild(menu);
-        setTimeout(() => document.addEventListener('click', () => menu.remove(), { once: true }), 0);
+        // закрываем только при клике ВНЕ меню
+        const closeHandler = e => {
+            if (!menu.contains(e.target)) {
+                menu.remove();
+                document.removeEventListener('click', closeHandler);
+            }
+        };
+        setTimeout(() => document.addEventListener('click', closeHandler), 0);
     }
 
     async function updateTileFolders(key, folders) {
