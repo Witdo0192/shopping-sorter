@@ -644,6 +644,7 @@ function createSortedProductsPopup(mode = 'asc') {
             savedContainer.style.display = 'none';
             selectionPanel.style.display = 'flex';
             savedPanel.style.display = 'none';
+            folderRow.style.display = 'none';
             refreshSearchImgBtn.style.display = debugMode ? 'inline-block' : 'none';
             refreshSavedImgBtn.style.display = 'none';
             tabSearch.style.background = '#2196F3';
@@ -1258,10 +1259,17 @@ function createSortedProductsPopup(mode = 'asc') {
     // Панель действий для сохранённых
     const savedPanel = document.createElement('div');
     savedPanel.style.cssText = `
-    display: none; padding: 10px 20px;
+    display: none; padding: 8px 20px;
     background: #fff8e1; border-top: 1px solid #ffe082;
-    flex-shrink: 0; gap: 10px; align-items: center; flex-wrap: wrap;
+    flex-shrink: 0; flex-direction: column; gap: 6px;
 `;
+
+    // строка 1: счётчик, кнопки выделения, хранилище
+    const savedPanelRow1 = document.createElement('div');
+    savedPanelRow1.style.cssText = 'display:flex; gap:8px; align-items:center; flex-wrap:wrap;';
+    // строка 2: импорт/экспорт/очистка
+    const savedPanelRow2 = document.createElement('div');
+    savedPanelRow2.style.cssText = 'display:flex; gap:8px; align-items:center; flex-wrap:wrap;';
 
     const savedCounter = document.createElement('span');
     savedCounter.style.cssText = 'font-size:13px; color:#f57f17; font-weight:bold; margin-left:auto;';
@@ -1316,6 +1324,7 @@ function createSortedProductsPopup(mode = 'asc') {
         removeSelectedSavedBtn.style.display = n > 0 ? 'block' : 'none';
         invertSavedBtn.style.display = n > 0 ? 'inline-block' : 'none';
         exportSelectedBtn.style.display = n > 0 ? 'inline-block' : 'none';
+        deselectSavedBtn.style.display = n > 0 ? 'inline-block' : 'none';
     }
 
     const invertSavedBtn = document.createElement('button');
@@ -1430,16 +1439,37 @@ function createSortedProductsPopup(mode = 'asc') {
     importBtn.style.cssText = 'padding:6px 12px; background:transparent; color:#555; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px;';
     importBtn.addEventListener('click', () => importInput.click());
 
-    savedPanel.appendChild(savedSelectionCounter);
-    savedPanel.appendChild(invertSavedBtn);
-    savedPanel.appendChild(removeSelectedSavedBtn);
-    savedPanel.appendChild(exportSelectedBtn);
-    savedPanel.appendChild(exportBtn);
-    savedPanel.appendChild(importBtn);
-    savedPanel.appendChild(importInput);
-    savedPanel.appendChild(clearSavedBtn);
-    savedPanel.appendChild(savedCounter);
-    savedPanel.appendChild(storageIndicator);
+    const deselectSavedBtn = document.createElement('button');
+    deselectSavedBtn.textContent = '✕ Снять';
+    deselectSavedBtn.title = 'Снять выделение';
+    deselectSavedBtn.style.cssText = 'padding:5px 10px; background:transparent; color:#666; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px; display:none;';
+    deselectSavedBtn.addEventListener('click', () => {
+        savedSelectedKeys.clear();
+        savedContainer.querySelectorAll('[data-saved-key]').forEach(w => {
+            const cb = w.querySelector('.saved-checkbox');
+            if (cb) { cb.style.display = 'none'; cb.textContent = ''; cb.style.background = 'rgba(255,255,255,0.9)'; cb.style.borderColor = '#ccc'; }
+            w.style.outline = '';
+        });
+        updateSavedSelectionCounter();
+    });
+
+    // строка 1: выделение и счётчик
+    savedPanelRow1.appendChild(savedSelectionCounter);
+    savedPanelRow1.appendChild(deselectSavedBtn);
+    savedPanelRow1.appendChild(invertSavedBtn);
+    savedPanelRow1.appendChild(removeSelectedSavedBtn);
+    savedPanelRow1.appendChild(exportSelectedBtn);
+    savedPanelRow1.appendChild(savedCounter);
+    savedPanelRow1.appendChild(storageIndicator);
+
+    // строка 2: экспорт/импорт/очистка
+    savedPanelRow2.appendChild(exportBtn);
+    savedPanelRow2.appendChild(importBtn);
+    savedPanelRow2.appendChild(importInput);
+    savedPanelRow2.appendChild(clearSavedBtn);
+
+    savedPanel.appendChild(savedPanelRow1);
+    savedPanel.appendChild(savedPanelRow2);
     const folderRow = document.createElement('div');
     folderRow.style.cssText = `
         display: none; padding: 6px 20px; gap: 6px; align-items: center;
@@ -1480,6 +1510,121 @@ function createSortedProductsPopup(mode = 'asc') {
             btn.addEventListener('click', () => { activeFolderFilter = f; renderSavedTiles(); });
             folderRow.appendChild(btn);
         });
+
+        // кнопка управления папками
+        const manageFoldersBtn = document.createElement('button');
+        manageFoldersBtn.textContent = '✏️';
+        manageFoldersBtn.title = 'Управление папками (переименование, удаление)';
+        manageFoldersBtn.style.cssText = `padding:4px 8px; border-radius:14px; border:1px solid #bbb; cursor:pointer; font-size:12px; margin-left:auto; background:#fff;`;
+        manageFoldersBtn.addEventListener('click', e => { e.stopPropagation(); showManageFoldersMenu(manageFoldersBtn, folders); });
+        folderRow.appendChild(manageFoldersBtn);
+    }
+
+    function showManageFoldersMenu(anchorBtn, folders) {
+        document.getElementById('ss-manage-folders-menu')?.remove();
+        const menu = document.createElement('div');
+        menu.id = 'ss-manage-folders-menu';
+        menu.style.cssText = `
+            position:fixed; z-index:100010; background:#fff;
+            border:1px solid #ddd; border-radius:8px; padding:8px;
+            box-shadow:0 4px 16px rgba(0,0,0,0.2); min-width:220px; font-size:13px;
+        `;
+
+        const title = document.createElement('div');
+        title.textContent = 'Управление папками';
+        title.style.cssText = 'font-weight:bold; padding:2px 6px 8px; border-bottom:1px solid #eee; margin-bottom:6px;';
+        menu.appendChild(title);
+
+        const selectedFolders = new Set();
+
+        folders.forEach(f => {
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex; align-items:center; gap:6px; padding:3px 4px; border-radius:4px;';
+            row.addEventListener('mouseenter', () => row.style.background = '#f5f5f5');
+            row.addEventListener('mouseleave', () => row.style.background = '');
+
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.style.cursor = 'pointer';
+            cb.addEventListener('change', () => {
+                if (cb.checked) selectedFolders.add(f); else selectedFolders.delete(f);
+                deleteSelBtn.style.display = selectedFolders.size > 0 ? 'block' : 'none';
+            });
+
+            const nameSpan = document.createElement('span');
+            nameSpan.textContent = f;
+            nameSpan.style.cssText = 'flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+
+            const renameBtn = document.createElement('button');
+            renameBtn.textContent = '✏️';
+            renameBtn.title = 'Переименовать';
+            renameBtn.style.cssText = 'padding:2px 5px; border:1px solid #ddd; border-radius:4px; cursor:pointer; font-size:11px; background:#fff; flex-shrink:0;';
+            renameBtn.addEventListener('click', async e => {
+                e.stopPropagation();
+                // инлайн-редактирование
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.value = f;
+                input.style.cssText = 'flex:1; padding:2px 4px; border:1px solid #2196F3; border-radius:4px; font-size:12px; outline:none;';
+                row.replaceChild(input, nameSpan);
+                renameBtn.textContent = '✓';
+                input.focus();
+                input.select();
+
+                const doRename = async () => {
+                    const newName = input.value.trim();
+                    if (!newName || newName === f) { row.replaceChild(nameSpan, input); renameBtn.textContent = '✏️'; return; }
+                    const tiles = await getSavedTiles();
+                    const updated = tiles.map(t => ({
+                        ...t,
+                        folders: (t.folders || []).map(fn => fn === f ? newName : fn)
+                    }));
+                    await saveTiles(updated);
+                    if (activeFolderFilter === f) activeFolderFilter = newName;
+                    menu.remove();
+                    renderSavedTiles();
+                };
+                renameBtn.addEventListener('click', doRename, { once: true });
+                input.addEventListener('keydown', e => { if (e.key === 'Enter') doRename(); if (e.key === 'Escape') { row.replaceChild(nameSpan, input); renameBtn.textContent = '✏️'; } });
+            });
+
+            row.appendChild(cb);
+            row.appendChild(nameSpan);
+            row.appendChild(renameBtn);
+            menu.appendChild(row);
+        });
+
+        // кнопка удалить выбранные
+        const deleteSelBtn = document.createElement('button');
+        deleteSelBtn.textContent = '🗑 Удалить выбранные папки';
+        deleteSelBtn.style.cssText = 'display:none; width:100%; margin-top:8px; padding:6px; border:1px solid #ffcdd2; border-radius:4px; cursor:pointer; background:#fff8f8; color:#c62828; font-size:12px;';
+        deleteSelBtn.addEventListener('click', async () => {
+            if (!confirm(`Удалить папки: ${[...selectedFolders].join(', ')}?\nКарточки останутся, только уберутся из этих папок.`)) return;
+            const tiles = await getSavedTiles();
+            const updated = tiles.map(t => ({
+                ...t,
+                folders: (t.folders || []).filter(f => !selectedFolders.has(f))
+            }));
+            await saveTiles(updated);
+            if (selectedFolders.has(activeFolderFilter)) activeFolderFilter = null;
+            menu.remove();
+            renderSavedTiles();
+        });
+        menu.appendChild(deleteSelBtn);
+
+        // позиционируем
+        const rect = anchorBtn.getBoundingClientRect();
+        menu.style.top = (rect.bottom + 4) + 'px';
+        menu.style.right = (document.documentElement.clientWidth - rect.right) + 'px';
+        document.body.appendChild(menu);
+
+        const closeHandler = e => {
+            if (!menu.contains(e.target) && e.target !== anchorBtn) {
+                menu.remove();
+                document.removeEventListener('click', closeHandler);
+            }
+        };
+        setTimeout(() => document.addEventListener('click', closeHandler), 0);
     }
 
     popup.appendChild(folderRow);
