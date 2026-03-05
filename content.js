@@ -160,7 +160,10 @@ const watchedTiles = new Set(); // ключи плиток за которыми
 const savedKeysCache = new Set(); // кэш ключей сохранённых карточек
 
 // обновляем кэш при старте и после любых изменений в savedTiles
+let _refreshCacheTimer = null;
 function refreshSavedKeysCache() {
+    clearTimeout(_refreshCacheTimer);
+    _refreshCacheTimer = setTimeout(() => {
     getSavedTiles().then(saved => {
         savedKeysCache.clear();
         saved.forEach(s => savedKeysCache.add(s.key));
@@ -168,37 +171,25 @@ function refreshSavedKeysCache() {
         const popup = document.getElementById('products-sorted-popup');
         if (!popup) return;
         popup.querySelectorAll('.products-grid:not(.saved-grid) > div').forEach(wrap => {
-            const tileEl = wrap.querySelector('[data-ss-key]');
-            const key = tileEl?.dataset.ssKey;
+            const key = wrap.dataset.tileKey || wrap.querySelector('[data-ss-key]')?.dataset.ssKey;
             if (!key) return;
             let badgeWrap = wrap.querySelector('.ss-saved-indicator-wrap');
             if (savedKeysCache.has(key) && !badgeWrap) {
                 badgeWrap = document.createElement('div');
                 badgeWrap.className = 'ss-saved-indicator-wrap';
-                badgeWrap.style.cssText = 'position:absolute; top:6px; right:6px; z-index:15;';
-
+                badgeWrap.style.cssText = 'position:absolute; top:6px; right:6px; z-index:25; pointer-events:none;';
                 const badge = document.createElement('div');
                 badge.className = 'ss-saved-indicator';
-                badge.style.cssText = `background:#4CAF50; color:white; border-radius:50%;
-                    width:22px; height:22px; display:flex; align-items:center;
-                    justify-content:center; font-size:13px; cursor:help;
-                    box-shadow:0 1px 4px rgba(0,0,0,0.3);`;
+                badge.style.cssText = 'background:#4CAF50; color:white; border-radius:50%; width:22px; height:22px; display:flex; align-items:center; justify-content:center; font-size:13px; box-shadow:0 1px 4px rgba(0,0,0,0.3);';
                 badge.textContent = '\u{1F516}';
-
-                const tooltip = document.createElement('div');
-                tooltip.className = 'ss-desc-tooltip above';
-                tooltip.innerHTML = '<b>\u2705 Товар сохранён</b><br><span style="font-size:11px;opacity:0.8">Ctrl+клик для выделения</span>';
-
                 badgeWrap.appendChild(badge);
-                badgeWrap.appendChild(tooltip);
-                badgeWrap.addEventListener('mouseenter', () => { tooltip.style.display = 'block'; });
-                badgeWrap.addEventListener('mouseleave', () => { tooltip.style.display = 'none'; });
                 wrap.appendChild(badgeWrap);
             } else if (!savedKeysCache.has(key) && badgeWrap) {
                 badgeWrap.remove();
             }
         });
     });
+    }, 50); // debounce — предотвращает дублирование при двойном вызове
 }
 refreshSavedKeysCache();
 
@@ -239,6 +230,7 @@ function watchTileImage(tile, key) {
 
 function collectTiles() {
     if (!SELECTORS) return;
+    let newKeys = [];
     document.querySelectorAll(SELECTORS.tile).forEach(tile => {
         const key = getTileKey(tile);
         if (!key) return;
@@ -251,10 +243,37 @@ function collectTiles() {
                 clone.style.width = '';
                 clone.style.marginRight = '';
                 seenTiles.set(key, clone);
+                newKeys.push(key);
             }
         }
         // следим за обновлением картинки даже если плитка уже есть
         watchTileImage(tile, key);
+    });
+    // обновляем значки 🔍 в сохранённых если появились новые тайлы в поиске
+    if (newKeys.length > 0) refreshSearchBadgesInSaved(newKeys);
+}
+
+function refreshSearchBadgesInSaved(keys) {
+    const popup = document.getElementById('products-sorted-popup');
+    if (!popup) return;
+    const savedGrid = popup.querySelector('.saved-grid');
+    if (!savedGrid) return;
+    keys.forEach(key => {
+        const tileEl = savedGrid.querySelector(`.ss-tile[data-ss-key="${CSS.escape(key)}"]`);
+        if (!tileEl) return;
+        if (!tileEl.querySelector('.ss-search-indicator')) {
+            const badge = document.createElement('div');
+            badge.className = 'ss-search-indicator';
+            badge.textContent = '🔍';
+            badge.style.cssText = `
+                position:absolute; top:6px; right:6px; z-index:25;
+                background:#2196F3; color:white; border-radius:50%;
+                width:22px; height:22px; display:flex; align-items:center;
+                justify-content:center; font-size:12px;
+                box-shadow:0 1px 4px rgba(0,0,0,0.3); pointer-events:none;
+            `;
+            tileEl.appendChild(badge);
+        }
     });
 }
 
@@ -561,10 +580,11 @@ function createSortedProductsPopup(mode = 'asc') {
         }
         #products-sorted-popup .ss-tile {
             display: flex; flex-direction: column;
-            border-radius: 10px; overflow: hidden;
+            border-radius: 10px;
             background: #fff; border: 1px solid #eee;
             box-shadow: 0 1px 4px rgba(0,0,0,0.07);
             font-family: sans-serif;
+            position: relative;
         }
         #products-sorted-popup .products-grid.saved-grid {
         }
@@ -577,6 +597,7 @@ function createSortedProductsPopup(mode = 'asc') {
         #products-sorted-popup .ss-tile__img-wrap {
             width: 100%; height: var(--tile-img-height, 160px); overflow: hidden; flex-shrink: 0;
             background: #f5f5f5; display: flex; align-items: center; justify-content: center;
+            border-radius: 10px 10px 0 0;
         }
         #products-sorted-popup .ss-tile__img-wrap img {
             width: 100%; height: 100%; object-fit: contain;
@@ -689,6 +710,7 @@ function createSortedProductsPopup(mode = 'asc') {
             selectionPanel.style.display = 'flex';
             savedPanel.style.display = 'none';
             folderRow.style.display = 'none';
+            refreshSavedKeysCache(); // обновляем значки 🔖
             refreshSearchImgBtn.style.display = debugMode ? 'inline-block' : 'none';
             refreshSavedImgBtn.style.display = 'none';
             tabSearch.style.background = '#2196F3';
@@ -1902,6 +1924,8 @@ function createSortedProductsPopup(mode = 'asc') {
             const wrap = document.createElement('div');
             wrap.style.cssText = 'position:relative; display:flex; flex-direction:column; height:100%;';
             wrap.dataset.savedKey = tileKey;
+            const tileUrl = tile.dataset?.ssUrl || savedItem.url || '';
+            wrap.dataset.tileUrl = tileUrl;
 
 
             const clone = tile.cloneNode(true);
@@ -2050,8 +2074,23 @@ function createSortedProductsPopup(mode = 'asc') {
 
             wrap.appendChild(clone);
 
-            const folderBtn = document.createElement('button');
+            // значок 🔍 если карточка найдена в текущем поиске — добавляем внутрь ss-tile
+            if (seenTiles.has(tileKey)) {
+                const searchBadge = document.createElement('div');
+                searchBadge.className = 'ss-search-indicator';
+                searchBadge.textContent = '🔍';
+                searchBadge.style.cssText = `
+                    position:absolute; top:6px; right:6px; z-index:25;
+                    background:#2196F3; color:white; border-radius:50%;
+                    width:22px; height:22px; display:flex; align-items:center;
+                    justify-content:center; font-size:12px;
+                    box-shadow:0 1px 4px rgba(0,0,0,0.3); pointer-events:none;
+                `;
+                clone.appendChild(searchBadge);
+            } else {
+            }
             const itemFolders = savedItem.folders || [];
+            const folderBtn = document.createElement('button');
             folderBtn.textContent = itemFolders.length ? '📁' : '📂';
             folderBtn.title = itemFolders.length ? `Папки: ${itemFolders.join(', ')}` : 'Добавить в папку';
             folderBtn.style.cssText = `
@@ -2138,8 +2177,11 @@ function createSortedProductsPopup(mode = 'asc') {
         clearTimeout(tooltipTimer);
         tooltipTimer = setTimeout(() => {
             const title = tooltipEl.getAttribute('data-tooltip') || '';
-            const key = tooltipEl.querySelector('[data-ss-key]')?.dataset.ssKey || tooltipEl.dataset.savedKey;
-            const isSaved = key && savedKeysCache.has(key);
+            const key = tooltipEl.dataset.tileKey;
+            const url = tooltipEl.dataset.tileUrl;
+            // сравниваем по ключу и по URL
+            const isSaved = (key && savedKeysCache.has(key)) ||
+                (url && [...savedKeysCache].some(k => k === url || k.includes(url) || url.includes(k)));
             const statusLine = isSaved ? '<span style="color:#81c784">🔖 Сохранён</span>' : '<span style="color:#ef9a9a">🔖 Не сохранён</span>';
             tileTooltip.innerHTML = (title ? `<div style="margin-bottom:4px">${title}</div>` : '') + statusLine;
             tileTooltip.style.display = 'block';
@@ -2164,9 +2206,14 @@ function createSortedProductsPopup(mode = 'asc') {
         clearTimeout(tooltipTimer);
         tooltipTimer = setTimeout(() => {
             const title = tooltipEl.getAttribute('data-tooltip') || '';
-            const key = tooltipEl.querySelector('[data-ss-key]')?.dataset.ssKey || tooltipEl.dataset.savedKey;
-            const isInSearch = key && seenTiles.has(key);
-            const statusLine = isInSearch ? '<span style="color:#81c784">🔍 Есть в поиске</span>' : '<span style="color:#ef9a9a">🔍 Нет в поиске</span>';
+            const key = tooltipEl.dataset.savedKey;
+            const url = tooltipEl.dataset.tileUrl;
+            // сравниваем по ключу и по URL
+            const isInSearch = (key && seenTiles.has(key)) ||
+                (url && [...seenTiles.keys()].some(k => k === url || k.includes(url) || url.includes(k)));
+            const statusLine = isInSearch
+                ? '<span style="color:#81c784">🔍 Есть в поиске</span>'
+                : '<span style="color:#ef9a9a">🔍 Нет в поиске</span>';
             tileTooltip.innerHTML = (title ? `<div style="margin-bottom:4px">${title}</div>` : '') + statusLine;
             tileTooltip.style.display = 'block';
         }, 100);
@@ -2361,6 +2408,9 @@ function createSortedProductsPopup(mode = 'asc') {
             const clone = tile.cloneNode(true);
             const tileKey = getTileKey(tile);
             const tileIndex = tiles.indexOf(tile);
+            const tileUrl = tile.dataset?.ssUrl || clone.dataset?.ssUrl || '';
+            wrap.dataset.tileKey = tileKey;
+            wrap.dataset.tileUrl = tileUrl;
 
             // Чекбокс выделения
             const checkbox = document.createElement('div');
@@ -2421,23 +2471,6 @@ function createSortedProductsPopup(mode = 'asc') {
 
             wrap.appendChild(checkbox);
 
-            // значок "сохранено" если товар есть в сохранённых
-            const tileKeySearch = getTileKey(tile);
-            if (tileKeySearch && savedKeysCache.has(tileKeySearch)) {
-                const savedBadge = document.createElement('div');
-                savedBadge.className = 'ss-saved-indicator';
-                savedBadge.title = 'Товар сохранён';
-                savedBadge.style.cssText = `
-                    position:absolute; top:6px; right:6px; z-index:15;
-                    background:#4CAF50; color:white; border-radius:50%;
-                    width:22px; height:22px; display:flex; align-items:center;
-                    justify-content:center; font-size:13px; pointer-events:none;
-                    box-shadow:0 1px 4px rgba(0,0,0,0.3);
-                `;
-                savedBadge.textContent = '🔖';
-                wrap.appendChild(savedBadge);
-            }
-
             const fullTitle = getTileTitle(tile);
             if (fullTitle) {
                 wrap.setAttribute('data-tooltip', fullTitle);
@@ -2461,6 +2494,7 @@ function createSortedProductsPopup(mode = 'asc') {
             productsContainer.appendChild(wrap);
         });
 
+        refreshSavedKeysCache(); // расставляем значки 🔖 сразу после рендера
         const arrow = currentMode.includes('desc') ? '↓' : '↑';
         const label = currentMode.includes('per-gram') ? '⚖️ цена/г' : '💰 цена';
         counter.textContent = `${tiles.length}/${seenTiles.size} шт. · ${label} ${arrow}`;
