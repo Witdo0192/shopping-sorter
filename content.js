@@ -160,9 +160,14 @@ function watchTileImage(tile, key) {
     const imgEl = tile.querySelector('img');
     if (!imgEl) return;
 
-    const obs = new MutationObserver(() => {
-        const src = imgEl.src || imgEl.dataset?.src || imgEl.dataset?.url || '';
+    function onImageUpdate() {
+        // берём наилучший src: натуральный размер > src > data-src
+        const src = (imgEl.naturalWidth > 10 && imgEl.currentSrc)
+            ? imgEl.currentSrc
+            : imgEl.src || imgEl.dataset?.src || imgEl.dataset?.url || '';
         if (!src || src.startsWith('data:') || src === imgEl.dataset._lastSrc) return;
+        // игнорируем маленькие/размытые заглушки (обычно < 1KB по URL паттерну)
+        if (src.includes('placeholder') || src.includes('blur') || src.includes('tiny')) return;
         imgEl.dataset._lastSrc = src;
         // обновляем clone в seenTiles
         const clone = tile.cloneNode(true);
@@ -178,8 +183,14 @@ function watchTileImage(tile, key) {
                 if (wrap) wrap.innerHTML = `<img src="${dataUrl}" alt="" loading="lazy">`;
             }
         });
-    });
-    obs.observe(imgEl, { attributes: true, attributeFilter: ['src', 'data-src'] });
+    }
+
+    // следим за атрибутами src/data-src/srcset
+    const obs = new MutationObserver(onImageUpdate);
+    obs.observe(imgEl, { attributes: true, attributeFilter: ['src', 'data-src', 'srcset'] });
+
+    // также слушаем load — срабатывает когда браузер загрузил полный размер
+    imgEl.addEventListener('load', onImageUpdate);
 }
 
 function collectTiles() {
@@ -874,7 +885,11 @@ function createSortedProductsPopup(mode = 'asc') {
 
     clearBtn.addEventListener('click', () => {
         searchInput.value = '';
-        renderTiles(getFilteredAndSorted(''));
+        if (activeTab === 'saved') {
+            renderSavedTiles();
+        } else {
+            renderTiles(getFilteredAndSorted(''));
+        }
     });
 
     searchRow.appendChild(searchInput);
