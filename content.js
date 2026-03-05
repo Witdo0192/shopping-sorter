@@ -359,10 +359,10 @@ async function imgToBase64(src) {
     }
 }
 
-async function saveImageToBackground(key, src) {
+async function saveImageToBackground(key, src, force = false) {
     const dataUrl = await imgToBase64(src);
     if (!dataUrl) return;
-    chrome.runtime.sendMessage({ action: 'setImage', key, dataUrl });
+    chrome.runtime.sendMessage({ action: 'setImage', key, dataUrl, force });
 }
 
 async function loadImagesFromBackground(keys) {
@@ -1169,17 +1169,29 @@ function createSortedProductsPopup(mode = 'asc') {
             if (!valid.length) throw new Error('Нет валидных карточек');
             const added = await addToSaved(valid);
             // для карточек которые есть на текущей странице — сохраняем картинки
-            valid.forEach(item => {
+            // сохраняем картинки из текущей страницы и обновляем DOM после
+            const imgPromises = valid.map(async item => {
                 const liveTile = seenTiles.get(item.key);
-                if (liveTile) {
-                    const imgEl = liveTile.querySelector('img[src], img[data-src]');
-                    const src = imgEl?.src || imgEl?.dataset?.src || '';
-                    if (src) saveImageToBackground(item.key, src);
+                if (!liveTile) return;
+                const imgEl = liveTile.querySelector('img[src], img[data-src]');
+                const src = imgEl?.src || imgEl?.dataset?.src || '';
+                if (!src) return;
+                await saveImageToBackground(item.key, src, true);
+                // обновляем уже отрендеренный DOM если карточка видна
+                const tileEl = savedContainer.querySelector(`.ss-tile[data-ss-key="${CSS.escape(item.key)}"]`);
+                if (tileEl) {
+                    const dataUrl = await new Promise(r =>
+                        chrome.runtime.sendMessage({ action: 'getImages', keys: [item.key] }, resp => r(resp?.result?.[item.key]))
+                    );
+                    if (dataUrl) {
+                        const wrap = tileEl.querySelector('.ss-tile__img-wrap');
+                        if (wrap) wrap.innerHTML = `<img src="${dataUrl}" alt="" loading="lazy">`;
+                    }
                 }
             });
+            Promise.all(imgPromises);
             showNotification(`✅ Импортировано: ${added} новых, ${valid.length - added} уже были`);
             switchTab('saved');
-            renderSavedTiles();
         } catch (e) {
             showNotification(`❌ Ошибка импорта: ${e.message}`, 'error');
         }

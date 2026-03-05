@@ -84,14 +84,20 @@ async function clearImages() {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.action === 'setImage') {
-        // проверяем есть ли уже картинка — не перезаписываем
-        getImage(msg.key)
-            .then(existing => {
-                if (existing) { sendResponse({ ok: true, skipped: true }); return; }
-                return setImage(msg.key, msg.dataUrl)
-                    .then(() => sendResponse({ ok: true }));
-            })
-            .catch(e => sendResponse({ ok: false, error: e.message }));
+        // проверяем есть ли уже картинка — не перезаписываем (если не force)
+        if (msg.force) {
+            setImage(msg.key, msg.dataUrl)
+                .then(() => sendResponse({ ok: true }))
+                .catch(e => sendResponse({ ok: false, error: e.message }));
+        } else {
+            getImage(msg.key)
+                .then(existing => {
+                    if (existing) { sendResponse({ ok: true, skipped: true }); return; }
+                    return setImage(msg.key, msg.dataUrl)
+                        .then(() => sendResponse({ ok: true }));
+                })
+                .catch(e => sendResponse({ ok: false, error: e.message }));
+        }
         return true;
     }
     if (msg.action === 'getStorageSize') {
