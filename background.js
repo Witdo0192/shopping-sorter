@@ -135,20 +135,53 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return true;
     }
     if (msg.action === 'pruneImages') {
-        // удаляем все картинки кроме переданных ключей
-        const keepKeys = new Set(msg.keys);
-        openImagesDB().then(db => new Promise((resolve, reject) => {
-            const tx = db.transaction(STORE_NAME, 'readwrite');
-            const store = tx.objectStore(STORE_NAME);
-            const req = store.getAllKeys();
-            req.onsuccess = () => {
-                req.result.forEach(k => { if (!keepKeys.has(k)) store.delete(k); });
-            };
-            tx.oncomplete = () => resolve(req.result?.length || 0);
-            tx.onerror = e => reject(e.target.error);
-        }))
-        .then(total => sendResponse({ ok: true, removed: total - keepKeys.size }))
-        .catch(e => sendResponse({ ok: false, error: e.message }));
+        // читаем актуальные ключи из chrome.storage.local и удаляем всё лишнее
+        chrome.storage.local.get(['savedTiles'], async data => {
+            const keepKeys = new Set((data.savedTiles || []).map(t => t.key).filter(Boolean));
+            try {
+                const db = await openImagesDB();
+                const allKeys = await new Promise((resolve, reject) => {
+                    const tx = db.transaction(STORE_NAME, 'readonly');
+                    const req = tx.objectStore(STORE_NAME).getAllKeys();
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = e => reject(e.target.error);
+                });
+                const toDelete = allKeys.filter(k => !keepKeys.has(k));
+                if (toDelete.length > 0) {
+                    const tx2 = db.transaction(STORE_NAME, 'readwrite');
+                    const store = tx2.objectStore(STORE_NAME);
+                    toDelete.forEach(k => store.delete(k));
+                    await new Promise((res, rej) => { tx2.oncomplete = res; tx2.onerror = rej; });
+                }
+                sendResponse({ ok: true, removed: toDelete.length, kept: keepKeys.size });
+            } catch(e) {
+                sendResponse({ ok: false, error: e.message });
+            }
+        });
         return true;
     }
 });
+
+
+// автоочистка при старте и установке
+async function autoPruneImages() {
+    const data = await chrome.storage.local.get(['savedTiles']);
+    const keepKeys = new Set((data.savedTiles || []).map(t => t.key).filter(Boolean));
+    const db = await openImagesDB();
+    const allKeys = await new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const req = tx.objectStore(STORE_NAME).getAllKeys();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = e => reject(e.target.error);
+    });
+    const toDelete = allKeys.filter(k => !keepKeys.has(k));
+    if (toDelete.length === 0) return;
+    const tx2 = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx2.objectStore(STORE_NAME);
+    toDelete.forEach(k => store.delete(k));
+    await new Promise((res, rej) => { tx2.oncomplete = res; tx2.onerror = rej; });
+    console.log(`[ShoppingSorter] pruned ${toDelete.length} orphaned images`);
+}
+
+chrome.runtime.onInstalled.addListener(autoPruneImages);
+chrome.runtime.onStartup.addListener(autoPruneImages);

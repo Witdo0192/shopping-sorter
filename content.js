@@ -166,12 +166,6 @@ function refreshSavedKeysCache() {
 }
 refreshSavedKeysCache();
 
-// при старте удаляем осиротевшие картинки из IndexedDB
-getSavedTiles().then(saved => {
-    const keys = saved.map(s => s.key).filter(Boolean);
-    chrome.runtime.sendMessage({ action: 'pruneImages', keys });
-});
-
 function watchTileImage(tile, key) {
     if (watchedTiles.has(key)) return;
     watchedTiles.add(key);
