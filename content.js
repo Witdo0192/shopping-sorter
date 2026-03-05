@@ -171,20 +171,31 @@ function refreshSavedKeysCache() {
             const tileEl = wrap.querySelector('[data-ss-key]');
             const key = tileEl?.dataset.ssKey;
             if (!key) return;
-            let badge = wrap.querySelector('.ss-saved-indicator');
-            if (savedKeysCache.has(key) && !badge) {
-                badge = document.createElement('div');
+            let badgeWrap = wrap.querySelector('.ss-saved-indicator-wrap');
+            if (savedKeysCache.has(key) && !badgeWrap) {
+                badgeWrap = document.createElement('div');
+                badgeWrap.className = 'ss-saved-indicator-wrap';
+                badgeWrap.style.cssText = 'position:absolute; top:6px; right:6px; z-index:15;';
+
+                const badge = document.createElement('div');
                 badge.className = 'ss-saved-indicator';
-                badge.title = 'Товар сохранён';
-                badge.style.cssText = `position:absolute; top:6px; right:6px; z-index:15;
-                    background:#4CAF50; color:white; border-radius:50%;
+                badge.style.cssText = `background:#4CAF50; color:white; border-radius:50%;
                     width:22px; height:22px; display:flex; align-items:center;
-                    justify-content:center; font-size:13px; pointer-events:none;
+                    justify-content:center; font-size:13px; cursor:help;
                     box-shadow:0 1px 4px rgba(0,0,0,0.3);`;
-                badge.textContent = '🔖';
-                wrap.appendChild(badge);
-            } else if (!savedKeysCache.has(key) && badge) {
-                badge.remove();
+                badge.textContent = '\u{1F516}';
+
+                const tooltip = document.createElement('div');
+                tooltip.className = 'ss-desc-tooltip above';
+                tooltip.innerHTML = '<b>\u2705 Товар сохранён</b><br><span style="font-size:11px;opacity:0.8">Ctrl+клик для выделения</span>';
+
+                badgeWrap.appendChild(badge);
+                badgeWrap.appendChild(tooltip);
+                badgeWrap.addEventListener('mouseenter', () => { tooltip.style.display = 'block'; });
+                badgeWrap.addEventListener('mouseleave', () => { tooltip.style.display = 'none'; });
+                wrap.appendChild(badgeWrap);
+            } else if (!savedKeysCache.has(key) && badgeWrap) {
+                badgeWrap.remove();
             }
         });
     });
@@ -585,6 +596,26 @@ function createSortedProductsPopup(mode = 'asc') {
         }
         #products-sorted-popup .ss-tile__site {
             font-size: 10px; color: #aaa; margin-top: 2px;
+        }
+        #products-sorted-popup .ss-desc-tooltip {
+            display: none;
+            position: absolute; bottom: calc(100% + 6px); left: 50%;
+            transform: translateX(-50%);
+            background: rgba(30,30,30,0.95); color: #fff;
+            padding: 8px 12px; border-radius: 8px;
+            font-size: 12px; line-height: 1.5;
+            max-width: 260px; width: max-content;
+            white-space: normal; word-break: break-word;
+            z-index: 100020; pointer-events: none;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+        }
+        #products-sorted-popup .ss-desc-tooltip.above::after {
+            content: '';
+            position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
+            border: 6px solid transparent; border-top-color: rgba(30,30,30,0.95);
+        }
+        #products-sorted-popup [data-ss-desc]:hover .ss-desc-tooltip {
+            display: block;
         }
     `;
     //     style.textContent += `
@@ -2039,7 +2070,40 @@ function createSortedProductsPopup(mode = 'asc') {
 
             wrap.appendChild(clone);
 
-            // кнопка папок
+            // индикатор "есть в поиске"
+            const isInSearch = seenTiles.has(tileKey);
+            const searchIndicator = document.createElement('div');
+            searchIndicator.className = 'ss-search-indicator';
+            searchIndicator.textContent = '🔍';
+
+            const descTooltip = document.createElement('div');
+            descTooltip.className = 'ss-desc-tooltip above';
+            const title = getTileTitle(tile) || '';
+            const price = getPrice(tile);
+            const priceStr = price && price !== 99999999 ? `💰 ${price} ₽` : '';
+            const inSearchText = isInSearch ? '✅ Есть в текущем поиске' : '❌ Нет в текущем поиске';
+            descTooltip.innerHTML = `<b>${inSearchText}</b>${priceStr ? `<br>${priceStr}` : ''}`;
+
+            searchIndicator.title = '';
+            searchIndicator.style.cssText = `
+                position:absolute; top:6px; right:6px; z-index:15;
+                background:${isInSearch ? '#2196F3' : 'rgba(150,150,150,0.7)'}; color:white;
+                border-radius:50%; width:22px; height:22px;
+                display:flex; align-items:center; justify-content:center;
+                font-size:12px; box-shadow:0 1px 4px rgba(0,0,0,0.3);
+                cursor:help; position:absolute;
+            `;
+            searchIndicator.style.position = 'absolute';
+            searchIndicator.style.top = '6px';
+            searchIndicator.style.right = '6px';
+
+            const indicatorWrap = document.createElement('div');
+            indicatorWrap.style.cssText = 'position:absolute; top:6px; right:6px; z-index:15;';
+            indicatorWrap.appendChild(searchIndicator);
+            indicatorWrap.appendChild(descTooltip);
+            indicatorWrap.addEventListener('mouseenter', () => { descTooltip.style.display = 'block'; });
+            indicatorWrap.addEventListener('mouseleave', () => { descTooltip.style.display = 'none'; });
+            wrap.appendChild(indicatorWrap);
             const folderBtn = document.createElement('button');
             const itemFolders = savedItem.folders || [];
             folderBtn.textContent = itemFolders.length ? '📁' : '📂';
