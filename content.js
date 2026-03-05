@@ -414,6 +414,13 @@ async function saveImageToBackground(key, src, force = false) {
     const dataUrl = await imgToBase64(src);
     if (!dataUrl) return null;
     chrome.runtime.sendMessage({ action: 'setImage', key, dataUrl, force });
+    // обновляем syncedAt в метаданных
+    getSavedTiles().then(tiles => {
+        const idx = tiles.findIndex(t => t.key === key);
+        if (idx === -1) return;
+        tiles[idx] = { ...tiles[idx], syncedAt: Date.now() };
+        saveTiles(tiles);
+    });
     return dataUrl;
 }
 
@@ -880,7 +887,38 @@ function createSortedProductsPopup(mode = 'asc') {
     sortBtns.forEach(([, btn]) => sortRow.appendChild(btn));
     sortRow.prepend(sortLabel);
 
-    // Строка поиска
+    // Слайдер масштаба карточек
+    let cardScale = 180;
+    chrome.storage.local.get(['cardScale'], d => {
+        if (d.cardScale) {
+            cardScale = d.cardScale;
+            productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
+            savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
+        }
+    });
+
+    const scaleWrap = document.createElement('div');
+    scaleWrap.style.cssText = 'display:flex; align-items:center; gap:6px; margin-left:auto;';
+    const scaleLabel = document.createElement('span');
+    scaleLabel.textContent = '⊞';
+    scaleLabel.style.cssText = 'font-size:14px; color:#999; cursor:default;';
+    scaleLabel.title = 'Масштаб карточек';
+    const scaleSlider = document.createElement('input');
+    scaleSlider.type = 'range';
+    scaleSlider.min = '120';
+    scaleSlider.max = '320';
+    scaleSlider.step = '10';
+    scaleSlider.value = cardScale;
+    scaleSlider.style.cssText = 'width:80px; cursor:pointer; accent-color:#2196F3;';
+    scaleSlider.addEventListener('input', () => {
+        cardScale = parseInt(scaleSlider.value);
+        productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
+        savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
+        chrome.storage.local.set({ cardScale });
+    });
+    scaleWrap.appendChild(scaleLabel);
+    scaleWrap.appendChild(scaleSlider);
+    sortRow.appendChild(scaleWrap);
     const searchRow = document.createElement('div');
     searchRow.style.cssText = 'display:flex; gap:8px; align-items:center;';
 
@@ -1109,6 +1147,10 @@ function createSortedProductsPopup(mode = 'asc') {
     const productsContainer = document.createElement('div');
     productsContainer.className = 'products-grid';
 
+    const savedContainer = document.createElement('div');
+    savedContainer.className = 'products-grid';
+    savedContainer.style.display = 'none';
+
     // ─── Панель выделения ──────────────────────────────────────────────────────────
     const selectionPanel = document.createElement('div');
     selectionPanel.style.cssText = `
@@ -1210,10 +1252,7 @@ function createSortedProductsPopup(mode = 'asc') {
     popup.appendChild(selectionPanel);
 
     // ─── Контейнер сохранённых товаров ────────────────────────────────────────────
-    const savedContainer = document.createElement('div');
-    savedContainer.className = 'products-grid';
-    savedContainer.style.display = 'none';
-    popup.appendChild(savedContainer);
+    // savedContainer добавляется после folderRow (ниже)
 
     // Панель действий для сохранённых
     const savedPanel = document.createElement('div');
@@ -1402,7 +1441,128 @@ function createSortedProductsPopup(mode = 'asc') {
     savedPanel.appendChild(storageIndicator);
     popup.appendChild(savedPanel);
 
+    // ─── Строка папок ──────────────────────────────────────────────────────────────
+    const folderRow = document.createElement('div');
+    folderRow.style.cssText = `
+        display: none; padding: 6px 20px; gap: 6px; align-items: center;
+        flex-wrap: wrap; background: #f5f5f5; border-bottom: 1px solid #e0e0e0;
+        flex-shrink: 0;
+    `;
+
+    let activeFolderFilter = null; // null = все
+
+    function getAllFolders(tiles) {
+        const set = new Set();
+        tiles.forEach(t => (t.folders || []).forEach(f => set.add(f)));
+        return [...set].sort();
+    }
+
+    function renderFolderRow(tiles) {
+        folderRow.innerHTML = '';
+        const folders = getAllFolders(tiles);
+        if (!folders.length) { folderRow.style.display = 'none'; return; }
+        folderRow.style.display = 'flex';
+
+        const allBtn = document.createElement('button');
+        allBtn.textContent = '📂 Все';
+        allBtn.style.cssText = `padding:4px 10px; border-radius:14px; border:1px solid #bbb; cursor:pointer; font-size:12px;
+            background:${activeFolderFilter === null ? '#2196F3' : '#fff'}; color:${activeFolderFilter === null ? '#fff' : '#444'};`;
+        allBtn.addEventListener('click', () => { activeFolderFilter = null; renderSavedTiles(); });
+        folderRow.appendChild(allBtn);
+
+        folders.forEach(f => {
+            const btn = document.createElement('button');
+            btn.textContent = `📁 ${f}`;
+            btn.style.cssText = `padding:4px 10px; border-radius:14px; border:1px solid #bbb; cursor:pointer; font-size:12px;
+                background:${activeFolderFilter === f ? '#2196F3' : '#fff'}; color:${activeFolderFilter === f ? '#fff' : '#444'};`;
+            btn.addEventListener('click', () => { activeFolderFilter = f; renderSavedTiles(); });
+            folderRow.appendChild(btn);
+        });
+    }
+
+    popup.appendChild(folderRow);
+    popup.appendChild(savedContainer);
+
     const savedSelectedKeys = new Set();
+
+    function showFolderMenu(anchorBtn, tileKey, savedItem, allSaved) {
+        document.getElementById('ss-folder-menu')?.remove();
+        const menu = document.createElement('div');
+        menu.id = 'ss-folder-menu';
+        menu.style.cssText = `
+            position:absolute; z-index:100001; background:#fff;
+            border:1px solid #ddd; border-radius:8px; padding:8px;
+            box-shadow:0 4px 16px rgba(0,0,0,0.15); min-width:180px;
+            font-size:13px;
+        `;
+
+        const currentFolders = new Set(savedItem.folders || []);
+        const allFolders = getAllFolders(allSaved);
+
+        // существующие папки с чекбоксами
+        allFolders.forEach(f => {
+            const row = document.createElement('label');
+            row.style.cssText = 'display:flex; align-items:center; gap:6px; padding:4px 6px; cursor:pointer; border-radius:4px;';
+            row.addEventListener('mouseenter', () => row.style.background = '#f5f5f5');
+            row.addEventListener('mouseleave', () => row.style.background = '');
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = currentFolders.has(f);
+            cb.addEventListener('change', async () => {
+                if (cb.checked) currentFolders.add(f);
+                else {
+                    if (!confirm(`Удалить «${tileKey}» из папки «${f}»?\n\nОК — только из папки\nОтмена — не удалять`)) {
+                        cb.checked = true; return;
+                    }
+                    currentFolders.delete(f);
+                }
+                await updateTileFolders(tileKey, [...currentFolders]);
+                renderSavedTiles();
+            });
+            row.appendChild(cb);
+            row.appendChild(document.createTextNode(f));
+            menu.appendChild(row);
+        });
+
+        // новая папка
+        const newRow = document.createElement('div');
+        newRow.style.cssText = 'display:flex; gap:4px; margin-top:6px; padding-top:6px; border-top:1px solid #eee;';
+        const newInput = document.createElement('input');
+        newInput.type = 'text';
+        newInput.placeholder = 'Новая папка...';
+        newInput.style.cssText = 'flex:1; padding:4px 6px; border:1px solid #ddd; border-radius:4px; font-size:12px;';
+        const addBtn = document.createElement('button');
+        addBtn.textContent = '+';
+        addBtn.style.cssText = 'padding:4px 8px; background:#4CAF50; color:white; border:none; border-radius:4px; cursor:pointer;';
+        addBtn.addEventListener('click', async () => {
+            const name = newInput.value.trim();
+            if (!name) return;
+            currentFolders.add(name);
+            await updateTileFolders(tileKey, [...currentFolders]);
+            menu.remove();
+            renderSavedTiles();
+        });
+        newInput.addEventListener('keydown', e => { if (e.key === 'Enter') addBtn.click(); });
+        newRow.appendChild(newInput);
+        newRow.appendChild(addBtn);
+        menu.appendChild(newRow);
+
+        // позиционируем около кнопки
+        const rect = anchorBtn.getBoundingClientRect();
+        const popupRect = popup.getBoundingClientRect();
+        menu.style.top = (rect.bottom - popupRect.top + popup.scrollTop + 4) + 'px';
+        menu.style.left = (rect.left - popupRect.left) + 'px';
+
+        popup.style.position = 'relative';
+        popup.appendChild(menu);
+        setTimeout(() => document.addEventListener('click', () => menu.remove(), { once: true }), 0);
+    }
+
+    async function updateTileFolders(key, folders) {
+        const tiles = await getSavedTiles();
+        const updated = tiles.map(t => t.key === key ? { ...t, folders } : t);
+        await saveTiles(updated);
+    }
 
     async function renderSavedTiles() {
         savedContainer.innerHTML = '';
@@ -1412,15 +1572,25 @@ function createSortedProductsPopup(mode = 'asc') {
         savedPanel.style.display = 'flex';
         updateSavedSelectionCounter();
         updateStorageIndicator();
+        renderFolderRow(saved);
+
+        // фильтруем по активной папке
+        const visibleSaved = activeFolderFilter === null
+            ? saved
+            : saved.filter(t => (t.folders || []).includes(activeFolderFilter));
 
         if (saved.length === 0) {
             savedContainer.innerHTML = '<div style="padding:40px; text-align:center; color:#999; font-size:14px;">Нет сохранённых товаров</div>';
             return;
         }
+        if (visibleSaved.length === 0) {
+            savedContainer.innerHTML = '<div style="padding:40px; text-align:center; color:#999; font-size:14px;">В этой папке нет товаров</div>';
+            return;
+        }
 
         // Парсим HTML обратно в DOM-элементы
         const savedTileMap = new Map();
-        saved.forEach(item => {
+        visibleSaved.forEach(item => {
             const tmp = document.createElement('div');
             tmp.innerHTML = item.html;
             const el = tmp.firstElementChild;
@@ -1451,6 +1621,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
         tiles.forEach((tile, tileIndex) => {
             const tileKey = getTileKey(tile);
+            const savedItem = visibleSaved.find(s => s.key === tileKey) || saved.find(s => s.key === tileKey) || {};
             const wrap = document.createElement('div');
             wrap.style.cssText = 'position:relative;';
             wrap.dataset.savedKey = tileKey;
@@ -1495,10 +1666,14 @@ function createSortedProductsPopup(mode = 'asc') {
                     else if (result.value >= 1000 && base === 'мл') weightLabel = (result.value / 1000).toFixed(1) + ' л';
                     else weightLabel = result.value + ' ' + base;
                 }
+                const syncedStr = savedItem.syncedAt
+                    ? (() => { const d = new Date(savedItem.syncedAt); return `🔄 ${d.toLocaleDateString('ru-RU')} ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`; })()
+                    : '';
                 debugBadge.innerHTML =
                     `цена1: ${value} ${priceLabel}` +
                     `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">вес: ${weightLabel ?? '???'}</span>` +
-                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">цена2: ${price}&nbsp;</span>`;
+                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">цена2: ${price}&nbsp;</span>` +
+                    (syncedStr ? `\n<span class="sync-line" style="font-size:9px;opacity:0.8">${syncedStr}</span>` : '');
                 debugBadge.style.whiteSpace = 'pre';
                 wrap.appendChild(debugBadge);
             }
@@ -1597,7 +1772,27 @@ function createSortedProductsPopup(mode = 'asc') {
             }
 
             wrap.appendChild(clone);
+
+            // кнопка папок
+            const folderBtn = document.createElement('button');
+            const itemFolders = savedItem.folders || [];
+            folderBtn.textContent = itemFolders.length ? '📁' : '📂';
+            folderBtn.title = itemFolders.length ? `Папки: ${itemFolders.join(', ')}` : 'Добавить в папку';
+            folderBtn.style.cssText = `
+                position:absolute; top:8px; left:8px; z-index:20;
+                padding:2px 6px; font-size:13px; border-radius:6px; cursor:pointer;
+                background:rgba(255,255,255,0.9); border:1px solid #ddd;
+                display:none; transition:all 0.15s;
+            `;
+            folderBtn.addEventListener('click', async e => {
+                e.stopPropagation();
+                showFolderMenu(folderBtn, tileKey, savedItem, saved);
+            });
+            wrap.addEventListener('mouseenter', () => { folderBtn.style.display = 'block'; });
+            wrap.addEventListener('mouseleave', () => { folderBtn.style.display = 'none'; });
+
             wrap.appendChild(checkbox);
+            wrap.appendChild(folderBtn);
             savedContainer.appendChild(wrap);
         });
 
