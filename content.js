@@ -80,6 +80,40 @@ async function removeFromSaved(keys) {
     chrome.runtime.sendMessage({ action: 'deleteImages', keys: [...keys] });
 }
 
+// Миграция: вырезаем base64 из старых html, переносим картинки в IndexedDB
+async function migrateBase64FromHtml() {
+    return new Promise(resolve => {
+        chrome.storage.local.get(['savedTiles', 'ssBase64Migrated'], async data => {
+            if (data.ssBase64Migrated || !data.savedTiles?.length) { resolve(); return; }
+            let changed = false;
+            const migrated = data.savedTiles.map(item => {
+                if (!item.html || !item.html.includes('data:image')) return item;
+                const tmp = document.createElement('div');
+                tmp.innerHTML = item.html;
+                const img = tmp.querySelector('img[src^="data:"]');
+                if (img && item.key) {
+                    // отправляем картинку в IndexedDB
+                    chrome.runtime.sendMessage({ action: 'setImage', key: item.key, dataUrl: img.src });
+                    // заменяем на заглушку
+                    img.src = '';
+                    img.removeAttribute('src');
+                    changed = true;
+                }
+                return { ...item, html: tmp.innerHTML };
+            });
+            if (changed) {
+                await new Promise(r => chrome.storage.local.set({ savedTiles: migrated, ssBase64Migrated: true }, r));
+                console.log('[ShoppingSorter] Миграция base64 завершена');
+            } else {
+                chrome.storage.local.set({ ssBase64Migrated: true });
+            }
+            resolve();
+        });
+    });
+}
+
+migrateBase64FromHtml();
+
 
 function getTileTitle(tile) {
     if (tile.dataset.ssTitle) return tile.dataset.ssTitle;
@@ -1011,9 +1045,9 @@ function createSortedProductsPopup(mode = 'asc') {
     storageIndicator.style.cssText = 'font-size:12px; color:#999; margin-left: auto; cursor:help;';
 
     async function updateStorageIndicator() {
-        // chrome.storage.local — метаданные, лимит 10 МБ
+        // chrome.storage.local — только savedTiles
         const localUsed = await new Promise(r =>
-            chrome.storage.local.getBytesInUse ? chrome.storage.local.getBytesInUse(null, r) : r(0)
+            chrome.storage.local.getBytesInUse ? chrome.storage.local.getBytesInUse('savedTiles', r) : r(0)
         );
         const localMb = (localUsed / 1024 / 1024).toFixed(2);
         const localLimit = 10;
