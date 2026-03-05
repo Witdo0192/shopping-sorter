@@ -1327,6 +1327,7 @@ function createSortedProductsPopup(mode = 'asc') {
                 if (!savedSelectedKeys.has(tileKey)) checkbox.style.display = 'none';
             });
             wrap.addEventListener('click', (e) => {
+                if (e.target.closest('a')) return; // не перехватываем клики по ссылкам
                 if (!e.ctrlKey && !e.shiftKey && e.target !== checkbox) return;
                 e.preventDefault();
 
