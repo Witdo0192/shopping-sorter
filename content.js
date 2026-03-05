@@ -618,6 +618,8 @@ function createSortedProductsPopup(mode = 'asc') {
             savedContainer.style.display = 'none';
             selectionPanel.style.display = 'flex';
             savedPanel.style.display = 'none';
+            refreshSearchImgBtn.style.display = debugMode ? 'inline-block' : 'none';
+            refreshSavedImgBtn.style.display = 'none';
             tabSearch.style.background = '#2196F3';
             tabSearch.style.color = 'white';
             tabSearch.style.border = 'none';
@@ -630,6 +632,8 @@ function createSortedProductsPopup(mode = 'asc') {
             productsContainer.style.display = 'none';
             savedContainer.style.display = '';
             selectionPanel.style.display = 'none';
+            refreshSearchImgBtn.style.display = 'none';
+            refreshSavedImgBtn.style.display = debugMode ? 'inline-block' : 'none';
             savedPanel.style.display = 'flex';
             tabSearch.style.background = 'transparent';
             tabSearch.style.color = '#666';
@@ -658,6 +662,10 @@ function createSortedProductsPopup(mode = 'asc') {
     chrome.storage.local.get(['debugMode'], d => {
         debugMode = !!d.debugMode;
         updateDebugVisibility();
+        if (debugMode) {
+            refreshSearchImgBtn.style.display = activeTab === 'search' ? 'inline-block' : 'none';
+            refreshSavedImgBtn.style.display = activeTab === 'saved' ? 'inline-block' : 'none';
+        }
     });
 
     function updateDebugVisibility() {
@@ -681,10 +689,72 @@ function createSortedProductsPopup(mode = 'asc') {
         debugMode = !debugMode;
         chrome.storage.local.set({ debugMode });
         updateDebugVisibility();
+        refreshSearchImgBtn.style.display = debugMode && activeTab === 'search' ? 'inline-block' : 'none';
+        refreshSavedImgBtn.style.display = debugMode && activeTab === 'saved' ? 'inline-block' : 'none';
+    });
+
+    const refreshSearchImgBtn = document.createElement('button');
+    refreshSearchImgBtn.textContent = '🖼';
+    refreshSearchImgBtn.title = 'Обновить картинки в поиске (сохранить актуальные в IndexedDB)';
+    refreshSearchImgBtn.style.cssText = `
+        padding: 6px 10px; border: 1px solid #ddd; border-radius: 6px;
+        cursor: pointer; font-size: 13px; background: transparent; color: #999;
+        transition: all 0.15s; display: none;
+    `;
+    refreshSearchImgBtn.addEventListener('click', async () => {
+        refreshSearchImgBtn.textContent = '⏳';
+        refreshSearchImgBtn.disabled = true;
+        let count = 0;
+        await Promise.all([...seenTiles.entries()].map(async ([key, tile]) => {
+            const imgEl = tile.querySelector('img[src], img[data-src]');
+            const src = imgEl?.src || imgEl?.dataset?.src || '';
+            if (!src || src.startsWith('data:')) return;
+            await saveImageToBackground(key, src, true);
+            count++;
+        }));
+        refreshSearchImgBtn.textContent = '🖼';
+        refreshSearchImgBtn.disabled = false;
+        showNotification(`✅ Обновлено ${count} картинок из поиска`);
+    });
+
+    const refreshSavedImgBtn = document.createElement('button');
+    refreshSavedImgBtn.textContent = '🖼';
+    refreshSavedImgBtn.title = 'Обновить картинки в сохранённых из текущего поиска';
+    refreshSavedImgBtn.style.cssText = `
+        padding: 6px 10px; border: 1px solid #ddd; border-radius: 6px;
+        cursor: pointer; font-size: 13px; background: transparent; color: #999;
+        transition: all 0.15s; display: none;
+    `;
+    refreshSavedImgBtn.addEventListener('click', async () => {
+        refreshSavedImgBtn.textContent = '⏳';
+        refreshSavedImgBtn.disabled = true;
+        let count = 0;
+        const saved = await getSavedTiles();
+        await Promise.all(saved.map(async item => {
+            const liveTile = seenTiles.get(item.key);
+            if (!liveTile) return;
+            const imgEl = liveTile.querySelector('img[src], img[data-src]');
+            const src = imgEl?.src || imgEl?.dataset?.src || '';
+            if (!src || src.startsWith('data:')) return;
+            const dataUrl = await saveImageToBackground(item.key, src, true);
+            if (dataUrl) {
+                const tileEl = savedContainer.querySelector(`.ss-tile[data-ss-key="${CSS.escape(item.key)}"]`);
+                if (tileEl) {
+                    const wrap = tileEl.querySelector('.ss-tile__img-wrap');
+                    if (wrap) wrap.innerHTML = `<img src="${dataUrl}" alt="" loading="lazy">`;
+                }
+                count++;
+            }
+        }));
+        refreshSavedImgBtn.textContent = '🖼';
+        refreshSavedImgBtn.disabled = false;
+        showNotification(`✅ Обновлено ${count} картинок в сохранённых`);
     });
 
     topRow.appendChild(tabsRow);
     topRow.appendChild(counter);
+    topRow.appendChild(refreshSearchImgBtn);
+    topRow.appendChild(refreshSavedImgBtn);
     topRow.appendChild(debugBtn);
     topRow.appendChild(closeBtn);
 
@@ -803,19 +873,7 @@ function createSortedProductsPopup(mode = 'asc') {
     hint.addEventListener('mouseleave', () => searchTooltip.style.display = 'none');
 
     clearBtn.addEventListener('click', () => {
-        // сбрасываем поиск
         searchInput.value = '';
-        // сбрасываем цены
-        priceMin.value = '';
-        priceMax.value = '';
-        // сбрасываем typeFilter — всё включаем
-        for (const key of Object.keys(typeFilter)) typeFilter[key] = true;
-        document.querySelectorAll('[data-type-btn]').forEach(btn => {
-            const key = btn.dataset.typeBtn;
-            if (key) typeFilter[key] = true;
-            btn.style.background = '#4CAF50';
-            btn.style.color = 'white';
-        });
         renderTiles(currentTiles);
     });
 
