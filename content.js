@@ -715,14 +715,64 @@ function createSortedProductsPopup(mode = 'asc') {
     refreshSearchImgBtn.addEventListener('click', async () => {
         refreshSearchImgBtn.textContent = '⏳';
         refreshSearchImgBtn.disabled = true;
+        showNotification('🔄 Принудительная загрузка картинок...');
+
+        // 1. Триггерим загрузку всех ленивых картинок на странице
+        //    через IntersectionObserver trick — делаем все img видимыми
+        if (SELECTORS) {
+            const allImgs = document.querySelectorAll(`${SELECTORS.tile} img[data-src], ${SELECTORS.tile} img[loading="lazy"]`);
+            allImgs.forEach(img => {
+                if (img.dataset.src && !img.src) img.src = img.dataset.src;
+                if (img.loading === 'lazy') img.loading = 'eager';
+                // для Intersection Observer — временно помещаем в viewport
+                const rect = img.getBoundingClientRect();
+                if (rect.top > window.innerHeight || rect.bottom < 0) {
+                    img.style.contentVisibility = 'visible';
+                }
+            });
+        }
+
+        // 2. Ждём пока картинки загрузятся (до 3 сек)
+        await new Promise(r => setTimeout(r, 1500));
+
+        // 3. Берём картинки с ЖИВЫХ элементов страницы, не из seenTiles
         let count = 0;
-        await Promise.all([...seenTiles.entries()].map(async ([key, tile]) => {
-            const imgEl = tile.querySelector('img[src], img[data-src]');
-            const src = imgEl?.src || imgEl?.dataset?.src || '';
-            if (!src || src.startsWith('data:')) return;
-            await saveImageToBackground(key, src, true);
-            count++;
-        }));
+        if (SELECTORS) {
+            const liveTiles = document.querySelectorAll(SELECTORS.tile);
+            await Promise.all([...liveTiles].map(async tile => {
+                const key = getTileKey(tile);
+                if (!key) return;
+                // ищем картинку с наибольшим разрешением
+                const imgs = tile.querySelectorAll('img');
+                let bestImg = null;
+                let bestSize = 0;
+                imgs.forEach(img => {
+                    const size = (img.naturalWidth || 0) * (img.naturalHeight || 0);
+                    if (size > bestSize && img.src && !img.src.startsWith('data:')) {
+                        bestSize = size;
+                        bestImg = img;
+                    }
+                });
+                const src = bestImg?.currentSrc || bestImg?.src || '';
+                if (!src) return;
+                const dataUrl = await saveImageToBackground(key, src, true);
+                if (dataUrl) {
+                    // обновляем seenTiles
+                    const clone = tile.cloneNode(true);
+                    clone.style.width = '';
+                    clone.style.marginRight = '';
+                    seenTiles.set(key, clone);
+                    // обновляем DOM в сохранённых если открыто
+                    const savedTileEl = document.querySelector(`#products-sorted-popup .ss-tile[data-ss-key="${CSS.escape(key)}"]`);
+                    if (savedTileEl) {
+                        const wrap = savedTileEl.querySelector('.ss-tile__img-wrap');
+                        if (wrap) wrap.innerHTML = `<img src="${dataUrl}" alt="" loading="lazy">`;
+                    }
+                    count++;
+                }
+            }));
+        }
+
         refreshSearchImgBtn.textContent = '🖼';
         refreshSearchImgBtn.disabled = false;
         showNotification(`✅ Обновлено ${count} картинок из поиска`);
