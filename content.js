@@ -1152,7 +1152,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     const savedContainer = document.createElement('div');
     savedContainer.className = 'products-grid';
-    savedContainer.style.cssText = 'display:none; grid-auto-rows: 1fr;';
+    savedContainer.style.cssText = 'display:none;';
 
     // ─── Панель выделения ──────────────────────────────────────────────────────────
     const selectionPanel = document.createElement('div');
