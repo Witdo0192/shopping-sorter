@@ -1019,11 +1019,11 @@ function createSortedProductsPopup(mode = 'asc') {
         const localLimit = 10;
         const localPct = Math.round(localUsed / (localLimit * 1024 * 1024) * 100);
 
-        // IndexedDB — картинки, через navigator.storage.estimate
+        // IndexedDB — картинки, размер из background (его origin)
         let imgMb = '?';
         try {
-            const est = await navigator.storage.estimate();
-            imgMb = ((est.usage || 0) / 1024 / 1024).toFixed(1);
+            const resp = await new Promise(r => chrome.runtime.sendMessage({ action: 'getStorageSize' }, r));
+            if (resp?.ok) imgMb = (resp.bytes / 1024 / 1024).toFixed(1);
         } catch {}
 
         const color = localPct > 80 ? '#e53935' : localPct > 50 ? '#f57f17' : '#999';

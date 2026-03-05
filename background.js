@@ -89,6 +89,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             .catch(e => sendResponse({ ok: false, error: e.message }));
         return true;
     }
+    if (msg.action === 'getStorageSize') {
+        navigator.storage.estimate()
+            .then(est => sendResponse({ ok: true, bytes: est.usage || 0 }))
+            .catch(e => sendResponse({ ok: false, error: e.message }));
+        return true;
+    }
     if (msg.action === 'getImages') {
         getImages(msg.keys)
             .then(result => sendResponse({ ok: true, result }))
