@@ -637,6 +637,10 @@ function createSortedProductsPopup(mode = 'asc') {
             tabSaved.style.background = 'transparent';
             tabSaved.style.color = '#666';
             tabSaved.style.border = '1px solid #ddd';
+            // обновляем счётчик под текущий список поиска
+            const arrow = currentMode.includes('desc') ? '↓' : '↑';
+            const label = currentMode.includes('per-gram') ? '⚖️ цена/г' : '💰 цена';
+            counter.textContent = `${currentTiles.length}/${seenTiles.size} шт. · ${label} ${arrow}`;
             updateTypeCounts();
             updatePricePlaceholders([...seenTiles.values()]);
         } else {
