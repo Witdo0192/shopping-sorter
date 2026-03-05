@@ -1168,11 +1168,20 @@ function createSortedProductsPopup(mode = 'asc') {
             const valid = items.filter(t => t.key && t.html);
             if (!valid.length) throw new Error('Нет валидных карточек');
             const added = await addToSaved(valid);
+            // для карточек которые есть на текущей странице — сохраняем картинки
+            valid.forEach(item => {
+                const liveTile = seenTiles.get(item.key);
+                if (liveTile) {
+                    const imgEl = liveTile.querySelector('img[src], img[data-src]');
+                    const src = imgEl?.src || imgEl?.dataset?.src || '';
+                    if (src) saveImageToBackground(item.key, src);
+                }
+            });
             showNotification(`✅ Импортировано: ${added} новых, ${valid.length - added} уже были`);
             switchTab('saved');
             renderSavedTiles();
         } catch (e) {
-            showNotification(`❌ Ошибка импорта: ${e.message}`);
+            showNotification(`❌ Ошибка импорта: ${e.message}`, 'error');
         }
     });
 
@@ -1360,7 +1369,7 @@ function createSortedProductsPopup(mode = 'asc') {
             if (fullTitle) wrap.setAttribute('data-tooltip', fullTitle);
 
             // кликабельная ссылка на картинку с абсолютным URL
-            const ssUrl = tile.dataset.ssUrl;
+            const ssUrl = clone.dataset.ssUrl;
             const imgEl = clone.querySelector('img');
             if (ssUrl && imgEl) {
                 const a = document.createElement('a');
