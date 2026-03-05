@@ -83,6 +83,19 @@ async function clearImages() {
 // ─── Обработчик сообщений от content script ───────────────────────────────────
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg.action === 'fetchImageAsBase64') {
+        fetch(msg.url, { credentials: 'omit' })
+            .then(r => r.ok ? r.blob() : Promise.reject('HTTP ' + r.status))
+            .then(blob => new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = reject;
+                reader.readAsDataURL(blob);
+            }))
+            .then(dataUrl => sendResponse({ ok: true, dataUrl }))
+            .catch(e => sendResponse({ ok: false, error: String(e) }));
+        return true;
+    }
     if (msg.action === 'setImage') {
         // проверяем есть ли уже картинка — не перезаписываем (если не force)
         if (msg.force) {

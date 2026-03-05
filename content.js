@@ -450,19 +450,25 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 // ─── Главная функция ───────────────────────────────────────────────────────────
 async function imgToBase64(src) {
     if (!src || src.startsWith('data:')) return src;
+    // Пробуем напрямую
     try {
         const resp = await fetch(src, { credentials: 'omit' });
-        if (!resp.ok) return null;
-        const blob = await resp.blob();
-        return await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.onerror = () => reject();
-            reader.readAsDataURL(blob);
+        if (resp.ok) {
+            const blob = await resp.blob();
+            return await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = reject;
+                reader.readAsDataURL(blob);
+            });
+        }
+    } catch {}
+    // Fallback через background (обходит CORS)
+    return new Promise(resolve => {
+        chrome.runtime.sendMessage({ action: 'fetchImageAsBase64', url: src }, resp => {
+            resolve(resp?.dataUrl || null);
         });
-    } catch {
-        return null;
-    }
+    });
 }
 
 async function saveImageToBackground(key, src, force = false) {
