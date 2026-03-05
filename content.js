@@ -1854,7 +1854,7 @@ function createSortedProductsPopup(mode = 'asc') {
             const tileKey = getTileKey(tile);
             const savedItem = visibleSaved.find(s => s.key === tileKey) || saved.find(s => s.key === tileKey) || {};
             const wrap = document.createElement('div');
-            wrap.style.cssText = 'position:relative;';
+            wrap.style.cssText = 'position:relative; display:flex; flex-direction:column;';
             wrap.dataset.savedKey = tileKey;
 
 
@@ -2244,7 +2244,7 @@ function createSortedProductsPopup(mode = 'asc') {
         }
         tiles.forEach(tile => {
             const wrap = document.createElement('div');
-            wrap.style.cssText = 'position:relative;';
+            wrap.style.cssText = 'position:relative; display:flex; flex-direction:column;';
 
             const ppg = getPricePerUnit(tile);
             if (ppg !== null) {
