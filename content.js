@@ -77,6 +77,7 @@ async function addToSaved(newItems) {
 async function removeFromSaved(keys) {
     const existing = await getSavedTiles();
     await saveTiles(existing.filter(t => !keys.has(t.key)));
+    chrome.runtime.sendMessage({ action: 'deleteImages', keys: [...keys] });
 }
 
 
@@ -1338,8 +1339,7 @@ function createSortedProductsPopup(mode = 'asc') {
     // Удалить выбранные
     removeSelectedSavedBtn.addEventListener('click', async () => {
         if (!confirm(`Удалить ${savedSelectedKeys.size} выбранных товаров?`)) return;
-        chrome.runtime.sendMessage({ action: 'deleteImages', keys: [...savedSelectedKeys] });
-        await removeFromSaved(savedSelectedKeys);
+        await removeFromSaved(savedSelectedKeys); // удаляет и метаданные и картинки
         savedSelectedKeys.clear();
         renderSavedTiles();
     });
