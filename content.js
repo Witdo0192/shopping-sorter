@@ -1007,19 +1007,30 @@ function createSortedProductsPopup(mode = 'asc') {
 
     const storageIndicator = document.createElement('span');
     storageIndicator.className = 'storageIndicator';
-    storageIndicator.title = 'Занято место в хранилище расширения (chrome.storage.local, лимит 10 МБ)';
     storageIndicator.style.cssText = 'font-size:12px; color:#999; margin-left: auto; cursor:help;';
 
     async function updateStorageIndicator() {
-        if (!chrome.storage.local.getBytesInUse) return;
-        const used = await new Promise(r => chrome.storage.local.getBytesInUse(null, r));
-        const limit = 10 * 1024 * 1024;
-        const usedMb = (used / 1024 / 1024).toFixed(2);
-        const limitMb = (limit / 1024 / 1024).toFixed(0);
-        const pct = Math.round(used / limit * 100);
-        const color = pct > 80 ? '#e53935' : pct > 50 ? '#f57f17' : '#999';
+        // chrome.storage.local — метаданные, лимит 10 МБ
+        const localUsed = await new Promise(r =>
+            chrome.storage.local.getBytesInUse ? chrome.storage.local.getBytesInUse(null, r) : r(0)
+        );
+        const localMb = (localUsed / 1024 / 1024).toFixed(2);
+        const localLimit = 10;
+        const localPct = Math.round(localUsed / (localLimit * 1024 * 1024) * 100);
+
+        // IndexedDB — картинки, через navigator.storage.estimate
+        let imgMb = '?';
+        try {
+            const est = await navigator.storage.estimate();
+            imgMb = ((est.usage || 0) / 1024 / 1024).toFixed(1);
+        } catch {}
+
+        const color = localPct > 80 ? '#e53935' : localPct > 50 ? '#f57f17' : '#999';
         storageIndicator.style.color = color;
-        storageIndicator.textContent = `💾 ${usedMb} / ${limitMb} МБ (${pct}%)`;
+        storageIndicator.textContent = `💾 атрибуты: ${localMb}/${localLimit} МБ · картинки: ${imgMb} МБ`;
+        storageIndicator.title =
+            `chrome.storage.local (метаданные): ${localMb} МБ из ${localLimit} МБ (${localPct}%)\n` +
+            `IndexedDB (картинки): ~${imgMb} МБ (лимит — десятки ГБ)`;
     }
 
     const clearSavedBtn = document.createElement('button');
