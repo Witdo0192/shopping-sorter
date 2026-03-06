@@ -1,6 +1,9 @@
 let defaultSites = null;
 let defaultUnits = null;
 let currentSites = null;
+let currentUnits = null;
+
+// ─── Init ──────────────────────────────────────────────────────────────────────
 
 async function init() {
     const [s, u] = await Promise.all([
@@ -11,12 +14,16 @@ async function init() {
     defaultUnits = u;
     chrome.storage.local.get(['sites', 'units'], data => {
         currentSites = JSON.parse(JSON.stringify(data.sites ?? defaultSites));
+        currentUnits = JSON.parse(JSON.stringify(data.units ?? defaultUnits));
         renderSiteList();
-        syncJsonEditor();
-        setStatus(data.sites ? 'есть изменения' : 'стандартные настройки', !!data.sites);
-        setUnitsEditor(data.units ?? defaultUnits);
+        syncSitesJsonEditor();
+        renderUnitsList();
+        syncUnitsJsonEditor();
+        setStatus(data.sites || data.units ? 'есть изменения' : 'стандартные настройки', !!(data.sites || data.units));
     });
 }
+
+// ─── Tabs ──────────────────────────────────────────────────────────────────────
 
 document.querySelectorAll('.tab').forEach(tab => {
     tab.addEventListener('click', () => {
@@ -31,11 +38,15 @@ document.querySelectorAll('.tab').forEach(tab => {
     });
 });
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// SITES VISUAL EDITOR
+// ═══════════════════════════════════════════════════════════════════════════════
+
 const FIELD_META = {
     tile:  { label: 'Карточка товара', hint: 'Блок одного товара в каталоге', placeholder: 'div.product-card' },
-    price: { label: 'Цена', hint: 'Элемент с ценой внутри карточки', placeholder: 'span.price' },
-    title: { label: 'Название', hint: 'Элемент с названием товара', placeholder: 'span.product-name' },
-    link:  { label: 'Ссылка', hint: 'Ссылка (тег <a>)', placeholder: 'a[href]' },
+    price: { label: 'Цена',            hint: 'Элемент с ценой внутри карточки', placeholder: 'span.price' },
+    title: { label: 'Название',        hint: 'Элемент с названием товара',     placeholder: 'span.product-name' },
+    link:  { label: 'Ссылка',          hint: 'Ссылка (тег <a>)',               placeholder: 'a[href]' },
 };
 
 function renderSiteList() {
@@ -51,19 +62,17 @@ function makeSiteCard(siteKey, config) {
 
     const header = document.createElement('div');
     header.className = 'site-header';
-    header.innerHTML = `<span class="site-name">${siteKey}</span><span class="site-domains">${(config.domains||[]).join(', ')}</span><span class="site-toggle">▼</span>`;
+    header.innerHTML = `<span class="site-name">${esc(siteKey)}</span><span class="site-domains">${esc((config.domains||[]).join(', '))}</span><span class="site-toggle">▼</span>`;
     header.addEventListener('click', () => card.classList.toggle('open'));
 
     const body = document.createElement('div');
     body.className = 'site-body';
 
-    // domains
     const domWrap = document.createElement('div');
     domWrap.className = 'field-group';
     domWrap.innerHTML = `<div class="field-label">Домены <span class="field-hint">— через запятую</span></div><input class="field-input" data-field="domains" value="${esc((config.domains||[]).join(', '))}" placeholder="myshop.ru, myshop.by">`;
     body.appendChild(domWrap);
 
-    // selectors
     const fieldRow = document.createElement('div');
     fieldRow.className = 'field-row';
     ['tile','price','title','link'].forEach(field => {
@@ -77,7 +86,6 @@ function makeSiteCard(siteKey, config) {
     });
     body.appendChild(fieldRow);
 
-    // delete button
     const actions = document.createElement('div');
     actions.className = 'site-actions';
     const delBtn = document.createElement('button');
@@ -87,13 +95,12 @@ function makeSiteCard(siteKey, config) {
     delBtn.addEventListener('click', () => {
         if (!confirm(`Удалить «${siteKey}»?`)) return;
         delete currentSites[siteKey];
-        renderSiteList(); syncJsonEditor(); markChanged();
+        renderSiteList(); syncSitesJsonEditor(); markChanged();
     });
     actions.appendChild(delBtn);
     body.appendChild(actions);
 
-    body.addEventListener('input', () => { readCardValues(card, siteKey); syncJsonEditor(); markChanged(); });
-
+    body.addEventListener('input', () => { readCardValues(card, siteKey); syncSitesJsonEditor(); markChanged(); });
     card.appendChild(header);
     card.appendChild(body);
     return card;
@@ -123,14 +130,9 @@ function makeFallbackRow(value, placeholder) {
     row.className = 'fallback-item';
     const inp = document.createElement('input');
     inp.className = 'field-input';
-    inp.value = value;
-    inp.placeholder = placeholder;
-    inp.dataset.fallback = '1';
+    inp.value = value; inp.placeholder = placeholder; inp.dataset.fallback = '1';
     const del = document.createElement('button');
-    del.className = 'btn-icon';
-    del.title = 'Удалить вариант';
-    del.textContent = '✕';
-    del.type = 'button';
+    del.className = 'btn-icon'; del.title = 'Удалить вариант'; del.textContent = '✕'; del.type = 'button';
     del.addEventListener('click', e => {
         e.stopPropagation();
         const siblings = row.parentElement?.querySelectorAll('.fallback-item');
@@ -138,8 +140,7 @@ function makeFallbackRow(value, placeholder) {
         row.remove();
         row.parentElement?.closest('.site-body')?.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    row.appendChild(inp);
-    row.appendChild(del);
+    row.appendChild(inp); row.appendChild(del);
     return row;
 }
 
@@ -162,30 +163,30 @@ document.getElementById('addSiteBtn').addEventListener('click', () => {
     const key = name.trim().toLowerCase().replace(/\s+/g,'_');
     if (currentSites[key]) { showToast('Сайт уже существует', 'error'); return; }
     currentSites[key] = { domains: [], tile: '', price: '', title: '', link: 'a[href]' };
-    renderSiteList(); syncJsonEditor(); markChanged();
+    renderSiteList(); syncSitesJsonEditor(); markChanged();
     const newCard = document.querySelector(`.site-card[data-key="${key}"]`);
     if (newCard) { newCard.classList.add('open'); newCard.scrollIntoView({ behavior: 'smooth' }); }
 });
 
 document.getElementById('saveSites').addEventListener('click', () => {
-    chrome.storage.local.set({ sites: currentSites }, () => { setStatus('сохранено ✓', true); showToast('💾 Сохранено', 'success'); });
+    chrome.storage.local.set({ sites: currentSites }, () => { setStatus('сохранено ✓', true); showToast('💾 Сайты сохранены', 'success'); });
 });
 
 document.getElementById('resetSites').addEventListener('click', () => {
-    if (!confirm('Сбросить к стандартным?')) return;
+    if (!confirm('Сбросить настройки сайтов к стандартным?')) return;
     chrome.storage.local.remove('sites', () => {
         currentSites = JSON.parse(JSON.stringify(defaultSites));
-        renderSiteList(); syncJsonEditor(); setStatus('стандартные настройки', false); showToast('↺ Сброшено', 'success');
+        renderSiteList(); syncSitesJsonEditor(); setStatus('стандартные настройки', false); showToast('↺ Сброшено', 'success');
     });
 });
 
-// JSON modal
-function syncJsonEditor() {
+// Sites JSON modal
+function syncSitesJsonEditor() {
     const editor = document.getElementById('sitesEditor');
     editor.value = JSON.stringify(currentSites, null, 4);
     updateLines('sitesEditor', 'sitesLines');
 }
-document.getElementById('showJsonBtn').addEventListener('click', () => { syncJsonEditor(); document.getElementById('jsonModal').classList.add('open'); });
+document.getElementById('showJsonBtn').addEventListener('click', () => { syncSitesJsonEditor(); document.getElementById('jsonModal').classList.add('open'); });
 document.getElementById('closeJson').addEventListener('click', () => document.getElementById('jsonModal').classList.remove('open'));
 document.getElementById('jsonModal').addEventListener('click', e => { if (e.target === document.getElementById('jsonModal')) document.getElementById('jsonModal').classList.remove('open'); });
 document.getElementById('validateJson').addEventListener('click', () => validateEditor('sitesEditor', 'sitesError'));
@@ -198,30 +199,205 @@ document.getElementById('applyJson').addEventListener('click', () => {
 });
 document.getElementById('sitesEditor').addEventListener('input', () => updateLines('sitesEditor', 'sitesLines'));
 
-// Units
-function setUnitsEditor(value) {
-    document.getElementById('unitsEditor').value = JSON.stringify(value, null, 4);
-    updateLines('unitsEditor', 'unitsLines');
+// ═══════════════════════════════════════════════════════════════════════════════
+// UNITS VISUAL EDITOR
+// ═══════════════════════════════════════════════════════════════════════════════
+
+function renderUnitsList() {
+    const list = document.getElementById('unitsList');
+    list.innerHTML = '';
+    Object.entries(currentUnits).forEach(([key, config]) => list.appendChild(makeUnitCard(key, config)));
 }
+
+function makeUnitCard(catKey, config) {
+    const card = document.createElement('div');
+    card.className = 'site-card';
+    card.dataset.key = catKey;
+
+    // parse emoji from label
+    const labelText = config.label || catKey;
+    const emojiMatch = labelText.match(/^(\p{Emoji}[\uFE0F]?)\s*/u);
+    const emoji = emojiMatch ? emojiMatch[1] : '📦';
+    const nameText = labelText.replace(/^(\p{Emoji}[\uFE0F]?\s*)/u, '') || catKey;
+
+    const header = document.createElement('div');
+    header.className = 'site-header';
+    header.innerHTML = `
+        <span class="category-emoji">${emoji}</span>
+        <span class="site-name">${esc(nameText)}</span>
+        <span class="site-domains" style="font-family:var(--mono)">база: <b>${esc(config.base || '')}</b> · ${Object.keys(config.units || {}).length} единиц</span>
+        <span class="site-toggle">▼</span>`;
+    header.addEventListener('click', () => card.classList.toggle('open'));
+
+    const body = document.createElement('div');
+    body.className = 'site-body';
+
+    // Label + emoji + base row
+    const metaRow = document.createElement('div');
+    metaRow.className = 'field-row';
+    metaRow.style.marginTop = '14px';
+    metaRow.innerHTML = `
+        <div class="field-group">
+            <div class="field-label">Название категории</div>
+            <div style="display:flex;gap:6px">
+                <input class="field-input" style="width:52px" data-meta="emoji" value="${esc(emoji)}" placeholder="⚖️">
+                <input class="field-input" data-meta="name" value="${esc(nameText)}" placeholder="По весу">
+            </div>
+        </div>
+        <div class="field-group">
+            <div class="field-label">Базовая единица <span class="field-hint">— к ней приводятся все остальные</span></div>
+            <input class="field-input" style="width:120px;font-family:var(--mono);font-weight:600" data-meta="base" value="${esc(config.base || '')}" placeholder="г">
+        </div>`;
+    body.appendChild(metaRow);
+
+    // Units table
+    const tableWrap = document.createElement('div');
+    tableWrap.className = 'field-group';
+    tableWrap.innerHTML = `<div class="field-label">Единицы измерения <span class="field-hint">— слово из названия → множитель к базовой единице</span></div>`;
+
+    const table = document.createElement('table');
+    table.className = 'units-table';
+    table.dataset.cat = catKey;
+    table.innerHTML = `<thead><tr>
+        <th style="width:55%">Слово в названии товара</th>
+        <th style="width:30%">Множитель</th>
+        <th style="width:15%"></th>
+    </tr></thead>`;
+    const tbody = document.createElement('tbody');
+    Object.entries(config.units || {}).forEach(([word, mult]) => tbody.appendChild(makeUnitRow(word, mult)));
+    table.appendChild(tbody);
+    tableWrap.appendChild(table);
+
+    // Add unit row button
+    const addRowBtn = document.createElement('button');
+    addRowBtn.className = 'btn-icon add';
+    addRowBtn.style.cssText = 'margin-top:6px;width:auto;padding:4px 12px;font-size:12px;gap:4px;display:inline-flex;align-items:center;border-radius:6px';
+    addRowBtn.innerHTML = '+ добавить единицу';
+    addRowBtn.type = 'button';
+    addRowBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        tbody.appendChild(makeUnitRow('', 1));
+        readUnitCard(card, catKey);
+        syncUnitsJsonEditor(); markChanged();
+    });
+    tableWrap.appendChild(addRowBtn);
+    body.appendChild(tableWrap);
+
+    // Delete category
+    const actions = document.createElement('div');
+    actions.className = 'site-actions';
+    const delBtn = document.createElement('button');
+    delBtn.className = 'btn-danger'; delBtn.style.fontSize = '12px';
+    delBtn.textContent = '🗑 Удалить категорию';
+    delBtn.addEventListener('click', () => {
+        if (!confirm(`Удалить категорию «${catKey}»?`)) return;
+        delete currentUnits[catKey];
+        renderUnitsList(); syncUnitsJsonEditor(); markChanged();
+    });
+    actions.appendChild(delBtn);
+    body.appendChild(actions);
+
+    body.addEventListener('input', () => { readUnitCard(card, catKey); syncUnitsJsonEditor(); markChanged(); });
+
+    card.appendChild(header); card.appendChild(body);
+    return card;
+}
+
+function makeUnitRow(word, multiplier) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+        <td><input class="unit-input" data-role="word" value="${esc(String(word))}" placeholder="кг"></td>
+        <td><input class="unit-input multiplier" data-role="mult" value="${esc(String(multiplier))}" placeholder="1000"></td>
+        <td style="text-align:center">
+            <button class="btn-icon" type="button" title="Удалить" style="margin:0 auto">✕</button>
+        </td>`;
+    tr.querySelector('.btn-icon').addEventListener('click', e => {
+        e.stopPropagation();
+        const tbody = tr.parentElement;
+        if (tbody.querySelectorAll('tr').length <= 1) { tr.querySelector('[data-role="word"]').value = ''; return; }
+        tr.remove();
+        tbody.closest('.site-body')?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    return tr;
+}
+
+function readUnitCard(card, catKey) {
+    const body = card.querySelector('.site-body');
+    const emoji = body.querySelector('[data-meta="emoji"]')?.value?.trim() || '';
+    const name  = body.querySelector('[data-meta="name"]')?.value?.trim() || catKey;
+    const base  = body.querySelector('[data-meta="base"]')?.value?.trim() || '';
+    const label = (emoji ? emoji + ' ' : '') + name;
+
+    const units = {};
+    body.querySelectorAll('table tbody tr').forEach(tr => {
+        const word = tr.querySelector('[data-role="word"]')?.value?.trim();
+        const mult = parseFloat(tr.querySelector('[data-role="mult"]')?.value) || 1;
+        if (word) units[word] = mult;
+    });
+
+    currentUnits[catKey] = { label, base, units };
+
+    // update header preview
+    const header = card.querySelector('.site-header');
+    if (header) {
+        header.querySelector('.category-emoji').textContent = emoji || '📦';
+        header.querySelector('.site-name').textContent = name;
+        header.querySelector('.site-domains').innerHTML = `база: <b>${esc(base)}</b> · ${Object.keys(units).length} единиц`;
+    }
+}
+
+document.getElementById('addCategoryBtn').addEventListener('click', () => {
+    const name = prompt('Название новой категории (напр. «Площадь»):');
+    if (!name?.trim()) return;
+    const key = name.trim().toLowerCase().replace(/\s+/g,'_').replace(/[^a-zа-яё0-9_]/gi,'');
+    if (!key) { showToast('Недопустимое имя', 'error'); return; }
+    if (currentUnits[key]) { showToast('Категория уже существует', 'error'); return; }
+    currentUnits[key] = { label: name.trim(), base: '', units: {} };
+    renderUnitsList(); syncUnitsJsonEditor(); markChanged();
+    const newCard = document.querySelector(`#unitsList .site-card[data-key="${key}"]`);
+    if (newCard) { newCard.classList.add('open'); newCard.scrollIntoView({ behavior: 'smooth' }); }
+});
+
 document.getElementById('unitsSave').addEventListener('click', () => {
-    if (!validateEditor('unitsEditor', 'unitsError')) return;
-    chrome.storage.local.set({ units: JSON.parse(document.getElementById('unitsEditor').value) }, () => showToast('💾 Сохранено', 'success'));
+    chrome.storage.local.set({ units: currentUnits }, () => { setStatus('сохранено ✓', true); showToast('💾 Единицы сохранены', 'success'); });
 });
+
 document.getElementById('unitsReset').addEventListener('click', () => {
-    if (!confirm('Сбросить единицы?')) return;
-    chrome.storage.local.remove('units', () => { setUnitsEditor(defaultUnits); showToast('↺ Сброшено', 'success'); });
+    if (!confirm('Сбросить единицы к стандартным?')) return;
+    chrome.storage.local.remove('units', () => {
+        currentUnits = JSON.parse(JSON.stringify(defaultUnits));
+        renderUnitsList(); syncUnitsJsonEditor(); setStatus('стандартные настройки', false); showToast('↺ Сброшено', 'success');
+    });
 });
-document.getElementById('unitsValidate').addEventListener('click', () => validateEditor('unitsEditor', 'unitsError'));
-document.getElementById('unitsEditor').addEventListener('input', () => updateLines('unitsEditor', 'unitsLines'));
-['sites','units'].forEach(k => {
-    const e = document.getElementById(k+'Editor'), l = document.getElementById(k+'Lines');
-    if (e && l) e.addEventListener('scroll', () => l.scrollTop = e.scrollTop);
+
+// Units JSON modal
+function syncUnitsJsonEditor() {
+    const editor = document.getElementById('unitsEditor');
+    editor.value = JSON.stringify(currentUnits, null, 4);
+    updateLines('unitsEditor', 'unitsJsonLines');
+}
+
+document.getElementById('showUnitsJsonBtn').addEventListener('click', () => { syncUnitsJsonEditor(); document.getElementById('unitsJsonModal').classList.add('open'); });
+document.getElementById('closeUnitsJson').addEventListener('click', () => document.getElementById('unitsJsonModal').classList.remove('open'));
+document.getElementById('unitsJsonModal').addEventListener('click', e => { if (e.target === document.getElementById('unitsJsonModal')) document.getElementById('unitsJsonModal').classList.remove('open'); });
+document.getElementById('validateUnitsJson').addEventListener('click', () => validateEditor('unitsEditor', 'unitsError'));
+document.getElementById('applyUnitsJson').addEventListener('click', () => {
+    if (!validateEditor('unitsEditor', 'unitsError')) return;
+    currentUnits = JSON.parse(document.getElementById('unitsEditor').value);
+    renderUnitsList(); markChanged();
+    document.getElementById('unitsJsonModal').classList.remove('open');
+    showToast('✓ JSON применён', 'success');
 });
+document.getElementById('unitsEditor').addEventListener('input', () => updateLines('unitsEditor', 'unitsJsonLines'));
+
+// ─── Danger zone ───────────────────────────────────────────────────────────────
 
 document.getElementById('clearIndexedDB').addEventListener('click', () => {
     if (!confirm('Удалить все сохранённые товары?')) return;
     chrome.storage.local.remove('savedTiles', () => chrome.runtime.sendMessage({ action: 'clearImages' }, () => showToast('✅ Очищено', 'success')));
 });
+
+// ─── Helpers ───────────────────────────────────────────────────────────────────
 
 function validateEditor(editorId, errorId) {
     const editor = document.getElementById(editorId);
@@ -229,22 +405,27 @@ function validateEditor(editorId, errorId) {
     try { JSON.parse(editor.value); errorEl.textContent = ''; errorEl.classList.remove('visible'); return true; }
     catch (e) { errorEl.textContent = '✗ ' + e.message; errorEl.classList.add('visible'); showToast('Ошибка JSON', 'error'); return false; }
 }
+
 function updateLines(editorId, linesId) {
     const e = document.getElementById(editorId), l = document.getElementById(linesId);
     if (!e || !l) return;
     l.textContent = Array.from({ length: e.value.split('\n').length }, (_, i) => i + 1).join('\n');
 }
+
 function markChanged() { setStatus('несохранённые изменения', true); }
+
 function setStatus(text, active) {
     document.getElementById('statusText').textContent = text;
     document.getElementById('statusDot').className = 'status-dot' + (active ? ' ok' : '');
 }
+
 let toastTimer;
 function showToast(msg, type = '') {
     const t = document.getElementById('toast');
     t.textContent = msg; t.className = 'toast show ' + type;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = 'toast', 2500);
 }
-function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;'); }
+
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
 init();

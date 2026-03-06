@@ -27,7 +27,10 @@
             "ozon.by"
         ],
         "link": "a[href]",
-        "price": "span.c35_3_12-a1",
+        "price": [
+            "span.c35_3_12-a1",
+            "div > span.c35_3_13-a1.tsHeadline500Medium.c35_3_13-b1.c35_3_13-a6"
+        ],
         "tile": "div.tile-root",
         "title": "span.tsBody500Medium"
     },
