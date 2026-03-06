@@ -6,44 +6,173 @@ let UNITS = null;
 
 async function loadSelectors() {
     try {
-        // Загружаем дефолтные файлы
         const [defaultSites, defaultUnits] = await Promise.all([
             fetch(chrome.runtime.getURL('sites.json')).then(r => r.json()),
             fetch(chrome.runtime.getURL('units.json')).then(r => r.json()),
         ]);
-
-        // Читаем переопределения из storage
         const stored = await new Promise(resolve =>
             chrome.storage.local.get(['sites', 'units'], resolve)
         );
-
         const sites = stored.sites ?? defaultSites;
         UNITS = stored.units ?? defaultUnits;
-
         const hostname = window.location.hostname;
 
+        function tryConfig(config) {
+            const tiles = Array.isArray(config.tile) ? config.tile : [config.tile];
+            for (const tileSel of tiles) {
+                try { if (document.querySelector(tileSel)) return { ...config, tile: tileSel }; } catch {}
+            }
+            return null;
+        }
+
+        // 1. По домену
         for (const [name, config] of Object.entries(sites)) {
-            if (config.domains?.some(domain => hostname.includes(domain))) {
-                console.log(`✅ определён сайт по домену — ${name}`);
-                SELECTORS = config;
+            if (config.domains?.some(d => hostname.includes(d))) {
+                const resolved = tryConfig(config);
+                if (resolved) {
+                    console.log(`✅ определён сайт по домену — ${name}`);
+                    SELECTORS = resolved;
+                    scheduleBreakCheck();
+                    return;
+                }
+                // домен совпал, но тайл не найден — вёрстка изменилась
+                console.warn(`⚠️ домен ${name} совпал, но тайл не найден. Пробую эвристику…`);
+                SELECTORS = { ...config, _broken: true, _siteName: name };
+                tryHeuristicSelectors(config);
+                scheduleBreakCheck();
                 return;
             }
         }
 
+        // 2. По DOM
         for (const [name, config] of Object.entries(sites)) {
-            if (document.querySelector(config.tile)) {
+            const resolved = tryConfig(config);
+            if (resolved) {
                 console.log(`✅ определён сайт по DOM — ${name}`);
-                SELECTORS = config;
+                SELECTORS = resolved;
+                scheduleBreakCheck();
                 return;
             }
         }
 
-        console.warn('⚠️ сайт не распознан:', hostname);
+        // 3. Эвристика для незнакомых сайтов
+        console.warn('⚠️ сайт не распознан, пробую эвристику:', hostname);
+        const heuristic = detectTilesHeuristic();
+        if (heuristic) {
+            SELECTORS = { ...heuristic, _heuristic: true };
+            console.log('🔍 эвристика нашла карточки:', heuristic.tile);
+        }
+        scheduleBreakCheck();
 
     } catch (e) {
         console.error('⚠️ ошибка загрузки конфига:', e);
     }
 }
+
+// ─── Эвристическое обнаружение карточек без селекторов ────────────────────────
+
+function detectTilesHeuristic() {
+    const pricePatterns = [
+        '[class*="price"]', '[data-test*="price"]', '[itemprop="price"]',
+        '[class*="cost"]', '[class*="amount"]'
+    ];
+    const titlePatterns = [
+        '[class*="title"]', '[class*="name"]', '[itemprop="name"]',
+        'h2', 'h3', '[class*="product-name"]'
+    ];
+
+    // Собираем элементы похожие на цену
+    let priceEls = [];
+    for (const p of pricePatterns) {
+        try {
+            const els = [...document.querySelectorAll(p)].filter(el => {
+                const t = el.textContent.trim();
+                return /\d[\d\s]*[₽$€¥]|[₽$€¥]\s*\d/.test(t) && t.length < 30;
+            });
+            priceEls = priceEls.concat(els);
+        } catch {}
+    }
+    if (priceEls.length < 3) return null;
+
+    // Ищем общего предка — кандидат на «карточку»
+    const ancestors = priceEls
+        .map(el => el.parentElement?.parentElement?.parentElement)
+        .filter(Boolean);
+    if (!ancestors.length) return null;
+
+    const tagMap = new Map();
+    ancestors.forEach(a => {
+        const cls = [...a.classList][0] || '';
+        const key = a.tagName + (cls ? '.' + cls : '');
+        tagMap.set(key, (tagMap.get(key) || 0) + 1);
+    });
+    const [bestKey, count] = [...tagMap.entries()].sort((a, b) => b[1] - a[1])[0] || [];
+    if (!bestKey || count < 3) return null;
+
+    const parts = bestKey.split('.');
+    const tileSel = parts[0].toLowerCase() + (parts[1] ? '.' + parts[1] : '');
+    const candidates = [...document.querySelectorAll(tileSel)];
+    if (candidates.length < 3) return null;
+    if (candidates.filter(c => c.querySelector('a[href]')).length < candidates.length * 0.5) return null;
+
+    let bestPriceSel = null;
+    for (const p of pricePatterns) {
+        try {
+            const hits = candidates.filter(c => {
+                const el = c.querySelector(p);
+                return el && /\d/.test(el.textContent);
+            });
+            if (hits.length > candidates.length * 0.5) { bestPriceSel = p; break; }
+        } catch {}
+    }
+
+    let bestTitleSel = null;
+    for (const t of titlePatterns) {
+        try {
+            const hits = candidates.filter(c => (c.querySelector(t)?.textContent?.trim().length || 0) > 5);
+            if (hits.length > candidates.length * 0.5) { bestTitleSel = t; break; }
+        } catch {}
+    }
+
+    return {
+        tile: tileSel,
+        price: bestPriceSel || pricePatterns[0],
+        title: bestTitleSel || titlePatterns[0],
+        link: 'a[href]',
+    };
+}
+
+function tryHeuristicSelectors(brokenConfig) {
+    const heuristic = detectTilesHeuristic();
+    if (heuristic) {
+        SELECTORS = {
+            ...brokenConfig,
+            tile: heuristic.tile,
+            price: heuristic.price || brokenConfig.price,
+            title: heuristic.title || brokenConfig.title,
+            link: heuristic.link || brokenConfig.link,
+            _heuristic: true,
+            _broken: true,
+        };
+        console.log('🔍 восстановлено эвристикой:', SELECTORS.tile);
+    }
+}
+
+// Через 3с после загрузки проверяем нашли ли карточки
+function scheduleBreakCheck() {
+    setTimeout(() => {
+        if (!SELECTORS) { window._tileCheckResult = { found: 0, broken: true }; return; }
+        const found = document.querySelectorAll(SELECTORS.tile).length;
+        window._tileCheckResult = {
+            found,
+            broken: SELECTORS._broken,
+            heuristic: SELECTORS._heuristic,
+            siteName: SELECTORS._siteName,
+        };
+        if (found === 0 && !SELECTORS._heuristic) tryHeuristicSelectors(SELECTORS);
+    }, 3000);
+}
+
 
 // ─── Хранилище всех увиденных плиток ───────────────────────────────────────────
 const seenTiles = new Map();
@@ -2958,6 +3087,38 @@ function createSortedProductsPopup(mode = 'asc') {
     }
 
     renderTiles(getFilteredAndSorted(''));
+
+    // уведомление о поломке/эвристике
+    setTimeout(() => {
+        const r = window._tileCheckResult;
+        if (!r) return;
+        if (r.found === 0 || r.broken || r.heuristic) {
+            const banner = document.createElement('div');
+            const isHeuristic = r.heuristic && r.found > 0;
+            const isBroken = r.found === 0;
+            banner.style.cssText = `
+                grid-column:1/-1; padding:10px 14px; border-radius:8px; font-size:12px;
+                display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+                background:${isBroken ? '#fff3e0' : '#e8f5e9'};
+                border:1px solid ${isBroken ? '#ffb74d' : '#81c784'};
+                color:${isBroken ? '#e65100' : '#2e7d32'};
+            `;
+            const settingsUrl = chrome.runtime.getURL('settings.html');
+            banner.innerHTML = isBroken
+                ? `⚠️ <b>Карточки не найдены</b> — сайт мог обновить вёрстку.
+                   <a href="${settingsUrl}" target="_blank" style="color:#e65100;font-weight:bold;margin-left:auto">
+                   ⚙️ Обновить селекторы</a>`
+                : `🔍 <b>Селекторы не совпали</b> — использую эвристику (найдено ~${r.found} карточек). Точность может быть ниже.
+                   <a href="${settingsUrl}" target="_blank" style="color:#2e7d32;font-weight:bold;margin-left:auto">
+                   ⚙️ Обновить селекторы</a>`;
+            // вставить в начало productsContainer
+            if (productsContainer.firstChild) {
+                productsContainer.insertBefore(banner, productsContainer.firstChild);
+            } else {
+                productsContainer.appendChild(banner);
+            }
+        }
+    }, 3500);
 
     searchInput.addEventListener('input', () => {
         if (activeTab === 'search') {
