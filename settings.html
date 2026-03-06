@@ -15,7 +15,8 @@
     }
     *{box-sizing:border-box;margin:0;padding:0}
     body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
-    .topbar{background:var(--surface);border-bottom:1px solid var(--border);padding:0 20px;display:flex;align-items:center;gap:12px;height:44px;position:sticky;top:0;z-index:100}
+    .topbar{background:var(--surface);border-bottom:1px solid var(--border);padding:0;position:sticky;top:0;z-index:100}
+    .topbar-inner{max-width:900px;margin:0 auto;padding:0 20px;display:flex;align-items:center;gap:12px;height:44px}
     .topbar-logo{font-size:14px;font-weight:700;color:var(--accent);white-space:nowrap}
     .topbar-status{font-size:11px;color:var(--text2);display:flex;align-items:center;gap:5px;white-space:nowrap}
     .status-dot{width:7px;height:7px;border-radius:50%;background:var(--text3);transition:.3s}
@@ -110,10 +111,12 @@
 <body>
 
 <div class="topbar">
+ <div class="topbar-inner">
   <div class="topbar-logo">🛒 Sorter</div>
   <div style="display:flex;gap:2px;margin-left:8px">
     <div class="tab topbar-tab active" data-tab="sites">🌐 Сайты</div>
     <div class="tab topbar-tab" data-tab="units">⚖️ Единицы</div>
+    <div class="tab topbar-tab" data-tab="data">🗄 Данные</div>
   </div>
   <div style="margin-left:auto;display:flex;align-items:center;gap:8px">
     <button class="btn-export" id="exportBtn" title="Экспортировать все настройки в файл">⬇ Экспорт</button>
@@ -126,6 +129,7 @@
       <span id="statusText">загрузка…</span>
     </div>
   </div>
+ </div>
 </div>
 
 <div class="panel active" id="panel-sites">
@@ -159,15 +163,27 @@
     </div>
     <div class="site-list" id="unitsList"></div>
     <button class="add-site-btn" id="addCategoryBtn" style="margin-top:12px">＋ Добавить категорию</button>
+  </div>
+</div>
 
-    <div class="danger-zone">
+<!-- Отдельный раздел: данные -->
+<div id="section-data" style="display:none">
+  <div class="container">
+    <div class="danger-zone" style="margin-top:0">
       <div class="danger-zone-header">⚠️ Опасная зона</div>
       <div class="danger-row">
         <div class="danger-desc">
           <strong>Очистить все сохранённые товары</strong>
-          <span>Удалить все карточки из хранилища расширения. Необратимо.</span>
+          <span>Удалить все карточки из хранилища расширения. Действие необратимо.</span>
         </div>
         <button class="btn-danger" id="clearIndexedDB">🗑 Очистить</button>
+      </div>
+      <div class="danger-row" style="border-top:1px solid #e2e4e8">
+        <div class="danger-desc">
+          <strong>Сбросить все настройки</strong>
+          <span>Вернуть сайты и единицы к стандартным значениям.</span>
+        </div>
+        <button class="btn-danger" id="resetAllBtn">↺ Сбросить всё</button>
       </div>
     </div>
   </div>

@@ -34,7 +34,15 @@ document.querySelectorAll('.tab').forEach(tab => {
         document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
         tab.style.borderBottomColor = 'var(--accent)';
         tab.style.color = 'var(--accent)';
-        document.getElementById('panel-' + tab.dataset.tab).classList.add('active');
+        const key = tab.dataset.tab;
+        if (key === 'data') {
+            document.getElementById('section-data').style.display = 'block';
+            document.querySelectorAll('.panel').forEach(p => { p.classList.remove('active'); p.style.display = 'none'; });
+        } else {
+            document.getElementById('section-data').style.display = 'none';
+            document.querySelectorAll('.panel').forEach(p => { p.classList.remove('active'); p.style.display = ''; });
+            document.getElementById('panel-' + key).classList.add('active');
+        }
     });
 });
 
@@ -449,7 +457,19 @@ document.getElementById('importFile').addEventListener('change', e => {
 
 document.getElementById('clearIndexedDB').addEventListener('click', () => {
     if (!confirm('Удалить все сохранённые товары?')) return;
-    chrome.storage.local.remove('savedTiles', () => chrome.runtime.sendMessage({ action: 'clearImages' }, () => showToast('✅ Очищено', 'success')));
+    chrome.storage.local.remove('savedTiles', () => chrome.runtime.sendMessage({ action: 'clearImages' }, () => showToast('✅ Товары очищены', 'success')));
+});
+
+document.getElementById('resetAllBtn').addEventListener('click', () => {
+    if (!confirm('Сбросить все настройки (сайты и единицы) к стандартным?')) return;
+    chrome.storage.local.remove(['sites', 'units'], () => {
+        currentSites = JSON.parse(JSON.stringify(defaultSites));
+        currentUnits = JSON.parse(JSON.stringify(defaultUnits));
+        renderSiteList(); syncSitesJsonEditor();
+        renderUnitsList(); syncUnitsJsonEditor();
+        setStatus('стандартные настройки', false);
+        showToast('↺ Все настройки сброшены', 'success');
+    });
 });
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
