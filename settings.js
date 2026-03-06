@@ -390,6 +390,61 @@ document.getElementById('applyUnitsJson').addEventListener('click', () => {
 });
 document.getElementById('unitsEditor').addEventListener('input', () => updateLines('unitsEditor', 'unitsJsonLines'));
 
+// ─── Export / Import ───────────────────────────────────────────────────────────
+
+document.getElementById('exportBtn').addEventListener('click', () => {
+    const payload = {
+        version: 1,
+        exported: new Date().toISOString(),
+        sites: currentSites,
+        units: currentUnits,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `shopping-sorter-settings-${new Date().toISOString().slice(0,10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('⬇ Настройки экспортированы', 'success');
+});
+
+document.getElementById('importFile').addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+        try {
+            const data = JSON.parse(ev.target.result);
+            // support both wrapped {sites,units} format and raw sites.json
+            const newSites = data.sites ?? (data[Object.keys(data)[0]]?.domains ? data : null);
+            const newUnits = data.units ?? (data[Object.keys(data)[0]]?.base ? data : null);
+
+            if (!newSites && !newUnits) {
+                showToast('❌ Файл не распознан', 'error'); return;
+            }
+
+            const parts = [];
+            if (newSites) { currentSites = newSites; renderSiteList(); syncSitesJsonEditor(); parts.push('сайты'); }
+            if (newUnits) { currentUnits = newUnits; renderUnitsList(); syncUnitsJsonEditor(); parts.push('единицы'); }
+
+            // save immediately
+            const toSave = {};
+            if (newSites) toSave.sites = currentSites;
+            if (newUnits) toSave.units = currentUnits;
+            chrome.storage.local.set(toSave, () => {
+                markChanged();
+                showToast(`⬆ Импортировано: ${parts.join(', ')}`, 'success');
+            });
+        } catch (err) {
+            showToast('❌ Ошибка разбора JSON: ' + err.message, 'error');
+        }
+        // reset so same file can be re-imported
+        e.target.value = '';
+    };
+    reader.readAsText(file);
+});
+
 // ─── Danger zone ───────────────────────────────────────────────────────────────
 
 document.getElementById('clearIndexedDB').addEventListener('click', () => {
