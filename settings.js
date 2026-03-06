@@ -206,6 +206,9 @@ document.getElementById('applyJson').addEventListener('click', () => {
     showToast('✓ JSON применён', 'success');
 });
 document.getElementById('sitesEditor').addEventListener('input', () => updateLines('sitesEditor', 'sitesLines'));
+document.getElementById('sitesEditor').addEventListener('scroll', () => {
+    document.getElementById('sitesLines').scrollTop = document.getElementById('sitesEditor').scrollTop;
+});
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // UNITS VISUAL EDITOR
@@ -397,6 +400,9 @@ document.getElementById('applyUnitsJson').addEventListener('click', () => {
     showToast('✓ JSON применён', 'success');
 });
 document.getElementById('unitsEditor').addEventListener('input', () => updateLines('unitsEditor', 'unitsJsonLines'));
+document.getElementById('unitsEditor').addEventListener('scroll', () => {
+    document.getElementById('unitsJsonLines').scrollTop = document.getElementById('unitsEditor').scrollTop;
+});
 
 // ─── Export / Import ───────────────────────────────────────────────────────────
 

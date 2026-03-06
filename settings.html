@@ -73,6 +73,8 @@
     .editor-wrap{position:relative;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface)}
     .line-numbers{position:absolute;left:0;top:0;width:40px;height:100%;background:#f3f4f6;border-right:1px solid var(--border);color:var(--text3);font-family:var(--mono);font-size:12px;line-height:1.7;padding:16px 6px;text-align:right;resize:none;overflow:hidden;pointer-events:none}
     textarea.code{width:100%;min-height:420px;background:transparent;border:none;outline:none;color:var(--text);font-family:var(--mono);font-size:12px;line-height:1.7;padding:16px 16px 16px 52px;resize:vertical}
+    textarea.code.modal-code{min-height:0;height:100%;resize:none;display:block;overflow:auto}
+    .modal-body{flex:1;overflow:hidden;position:relative;min-height:0}
     .error-msg{padding:8px 16px;font-size:11px;color:var(--danger);background:var(--danger-light);border-top:1px solid #ffcdd2;display:none}
     .error-msg.visible{display:block}
     .danger-zone{margin-top:24px;background:var(--surface);border:1px solid #ffcdd2;border-radius:10px;overflow:hidden}
@@ -198,9 +200,9 @@
       <button class="btn-primary" id="applyUnitsJson" style="font-size:12px;padding:5px 12px">✓ Применить</button>
       <button id="closeUnitsJson" class="btn-modal-close">✕</button>
     </div>
-    <div style="flex:1;overflow:auto;position:relative;min-height:0">
-      <textarea class="line-numbers" id="unitsJsonLines" readonly tabindex="-1" style="min-height:100%;height:100%">1</textarea>
-      <textarea id="unitsEditor" class="code" spellcheck="false" style="min-height:100%;height:100%"></textarea>
+    <div class="modal-body">
+      <textarea class="line-numbers" id="unitsJsonLines" readonly tabindex="-1">1</textarea>
+      <textarea id="unitsEditor" class="code modal-code" spellcheck="false"></textarea>
     </div>
     <div class="error-msg" id="unitsError"></div>
   </div>
@@ -213,9 +215,9 @@
       <button class="btn-primary" id="applyJson" style="font-size:12px;padding:5px 12px">✓ Применить</button>
       <button id="closeJson" class="btn-modal-close">✕</button>
     </div>
-    <div style="flex:1;overflow:auto;position:relative;min-height:0">
-      <textarea class="line-numbers" id="sitesLines" readonly tabindex="-1" style="min-height:100%;height:100%">1</textarea>
-      <textarea id="sitesEditor" class="code" spellcheck="false" style="min-height:100%;height:100%"></textarea>
+    <div class="modal-body">
+      <textarea class="line-numbers" id="sitesLines" readonly tabindex="-1">1</textarea>
+      <textarea id="sitesEditor" class="code modal-code" spellcheck="false"></textarea>
     </div>
     <div class="error-msg" id="sitesError"></div>
   </div>
