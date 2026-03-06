@@ -199,7 +199,7 @@ document.getElementById('closeJson').addEventListener('click', () => document.ge
 document.getElementById('jsonModal').addEventListener('click', e => { if (e.target === document.getElementById('jsonModal')) document.getElementById('jsonModal').classList.remove('open'); });
 document.getElementById('validateJson').addEventListener('click', () => validateEditor('sitesEditor', 'sitesError'));
 document.getElementById('applyJson').addEventListener('click', () => {
-    if (!validateEditor('sitesEditor', 'sitesError')) return;
+    if (!validateEditor('sitesEditor', 'sitesError', true)) return;
     currentSites = JSON.parse(document.getElementById('sitesEditor').value);
     renderSiteList(); markChanged();
     document.getElementById('jsonModal').classList.remove('open');
@@ -393,7 +393,7 @@ document.getElementById('closeUnitsJson').addEventListener('click', () => docume
 document.getElementById('unitsJsonModal').addEventListener('click', e => { if (e.target === document.getElementById('unitsJsonModal')) document.getElementById('unitsJsonModal').classList.remove('open'); });
 document.getElementById('validateUnitsJson').addEventListener('click', () => validateEditor('unitsEditor', 'unitsError'));
 document.getElementById('applyUnitsJson').addEventListener('click', () => {
-    if (!validateEditor('unitsEditor', 'unitsError')) return;
+    if (!validateEditor('unitsEditor', 'unitsError', true)) return;
     currentUnits = JSON.parse(document.getElementById('unitsEditor').value);
     renderUnitsList(); markChanged();
     document.getElementById('unitsJsonModal').classList.remove('open');
@@ -480,11 +480,17 @@ document.getElementById('resetAllBtn').addEventListener('click', () => {
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
-function validateEditor(editorId, errorId) {
+function validateEditor(editorId, errorId, silent = false) {
     const editor = document.getElementById(editorId);
     const errorEl = document.getElementById(errorId);
-    try { JSON.parse(editor.value); errorEl.textContent = ''; errorEl.classList.remove('visible'); return true; }
-    catch (e) { errorEl.textContent = '✗ ' + e.message; errorEl.classList.add('visible'); showToast('Ошибка JSON', 'error'); return false; }
+    try {
+        JSON.parse(editor.value);
+        errorEl.textContent = '';
+        errorEl.classList.remove('visible');
+        if (!silent) showToast('✓ JSON корректный', 'success');
+        return true;
+    }
+    catch (e) { errorEl.textContent = '✗ ' + e.message; errorEl.classList.add('visible'); showToast('✗ ' + e.message, 'error'); return false; }
 }
 
 function updateLines(editorId, linesId) {
