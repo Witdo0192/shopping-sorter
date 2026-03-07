@@ -2755,7 +2755,7 @@ function createSortedProductsPopup(mode = 'asc') {
                 const isRef = lbl.startsWith('🖼');
                 const isSolo = lbl.startsWith('Разные') || lbl.startsWith('Не распознан');
                 // Зазор слева чтобы разделитель не наслаивался на предыдущую группу
-                wrap.style.marginLeft = '6px';
+                wrap.style.marginLeft = '11px';
                 const badge = document.createElement('div');
                 badge.style.cssText = `
                     position:absolute; left:0; top:0; z-index:10;
@@ -2763,7 +2763,7 @@ function createSortedProductsPopup(mode = 'asc') {
                     display:flex; align-items:center; justify-content:center;
                     background:${isSolo ? '#e8e8e8' : gc};
                     border:2px solid ${isRef ? '#2980b9' : (isSolo ? '#bbb' : 'rgba(0,0,0,.12)')}; 
-                    border-radius:8px 0 0 8px; border-right:none;
+                    border-radius:8px;
                     font-size:9px; font-weight:bold; padding:4px 3px;
                     color:${isSolo ? '#999' : (isRef ? '#1a5276' : '#555')};
                     cursor:default; user-select:none;
@@ -3270,6 +3270,11 @@ function createSortedProductsPopup(mode = 'asc') {
                     sortedSolo.forEach((tile, idx) => renderOneTile(tile, null, false, idx === 0 && isFlow ? soloLabel : null));
                 }
                 refreshSavedKeysCache();
+                // Обновляем счётчик — считаем реально отрисованные карточки
+                const visibleCount = productsContainer.querySelectorAll('[data-tile-key]').length;
+                const arrow2 = currentMode.includes('desc') ? '↓' : '↑';
+                const label2 = currentMode.includes('per-gram') ? '⚖️ цена/г' : '💰 цена';
+                counter.textContent = `${visibleCount}/${seenTiles.size} шт. · ${label2} ${arrow2}`;
             }
 
             // используем кэш если есть — группы стабильны
@@ -3446,7 +3451,7 @@ function createSortedProductsPopup(mode = 'asc') {
                 const isRef = groupLabel.startsWith('🖼');
                 const isSolo = groupLabel.startsWith('Разные') || groupLabel.startsWith('Не распознан');
                 const gc = groupColor || '#e8e8e8';
-                wrap.style.marginLeft = '6px';
+                wrap.style.marginLeft = '11px';
                 const badge = document.createElement('div');
                 badge.style.cssText = `
                     position:absolute; left:0; top:0; z-index:10;
@@ -3454,7 +3459,7 @@ function createSortedProductsPopup(mode = 'asc') {
                     display:flex; align-items:center; justify-content:center;
                     background:${isSolo ? '#e8e8e8' : gc};
                     border:2px solid ${isRef ? '#2980b9' : (isSolo ? '#bbb' : 'rgba(0,0,0,.12)')}; 
-                    border-radius:8px 0 0 8px; border-right:none;
+                    border-radius:8px;
                     font-size:9px; font-weight:bold; padding:4px 3px;
                     color:${isSolo ? '#999' : (isRef ? '#1a5276' : '#555')};
                     cursor:default; user-select:none;

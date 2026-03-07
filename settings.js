@@ -557,7 +557,7 @@ function renderDiffModal(data) {
     if (!noDiffNote) {
         noDiffNote = document.createElement('div');
         noDiffNote.id = 'diffNoDiffNote';
-        noDiffNote.style.cssText = 'grid-column:1/-1; padding:18px 20px; font-size:13px; color:#888; text-align:center; background:#fafafa; border-top:1px solid #eee;';
+        noDiffNote.style.cssText = 'grid-column:1/-1; padding:24px 28px; font-size:15px; line-height:1.7; color:#555; text-align:center; background:#fffbf0; border-top:2px solid #ffe082;';
         document.querySelector('.diff-cols').after(noDiffNote);
     }
     if (!hasDiff) {
