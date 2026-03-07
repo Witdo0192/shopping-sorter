@@ -1080,6 +1080,8 @@ function createSortedProductsPopup(mode = 'asc') {
     function switchTab(tab) {
         activeTab = tab;
         if (tab === 'search') {
+            // сбрасываем кэш групп — saved-вкладка могла изменить seenTiles
+            _searchGroupCache = null;
             productsContainer.style.display = '';
             savedContainer.style.display = 'none';
             selectionPanel.style.display = 'flex';
@@ -1314,6 +1316,9 @@ function createSortedProductsPopup(mode = 'asc') {
                 b.style.background = currentMode === bm ? '#2196F3' : 'transparent';
                 b.style.color = currentMode === bm ? 'white' : '#2196F3';
             });
+            // сортировка меняет порядок внутри кластеров — сбрасываем кэш
+            _searchGroupCache = null;
+            _savedGroupCache = null;
             applyFilters();
         });
         return btn;
@@ -2629,18 +2634,12 @@ function createSortedProductsPopup(mode = 'asc') {
         } // end renderSavedTilesList
 
         if (groupingActive) {
-            // Фильтруем тайлы внутри групп через getFilteredAndSorted (учитывает цену, тип, текст)
-            // Для этого временно подменяем seenTiles на savedTileMap
+            // Фильтруем тайлы внутри групп через getFilteredAndSorted с sourceTiles —
+            // без подмены seenTiles, безопасно для параллельных вкладок
             function filterCluster(clusterTiles) {
-                seenTiles.clear();
-                clusterTiles.forEach(t => seenTiles.set(getTileKey(t), t));
-                const result = getFilteredAndSorted(searchInput.value);
-                seenTiles.clear();
-                savedTileMap.forEach((t, k) => seenTiles.set(k, t));
-                return result;
+                return getFilteredAndSorted(searchInput.value, clusterTiles);
             }
             function savedTileMatchesSearch(tile) {
-                // используется только для solo-тайлов — быстрая проверка через filterCluster([tile])
                 return filterCluster([tile]).length > 0;
             }
 
@@ -3147,8 +3146,8 @@ ${soloTiles.length}/${totalSolo}`, '#f5f5f5', true, false));
             }
 
             productsContainer.innerHTML = '<div style="padding:20px; text-align:center; color:#999; font-size:13px;">🔍 Анализирую изображения...</div>';
-            // группируем по ВСЕМ тайлам seenTiles, без фильтров
-            const allTiles = [...seenTiles.values()];
+            // снапшот seenTiles на момент начала анализа — не захватываем saved-тайлы
+            const allTiles = [...seenTiles.values()].filter(t => !t.dataset?.savedKey);
             const getImgSrc = tile => tile.querySelector('img[src]')?.src || '';
             groupTilesByVisualSimilarity(allTiles, getImgSrc).then(clusters => {
                 _searchGroupCache = clusters;
