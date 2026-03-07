@@ -31,13 +31,13 @@ async function loadSelectors() {
                 const resolved = tryConfig(config);
                 if (resolved) {
                     console.log(`✅ определён сайт по домену — ${name}`);
-                    SELECTORS = resolved;
+                    SELECTORS = { ...resolved, _originalConfig: config, _siteName: name };
                     scheduleBreakCheck();
                     return;
                 }
                 // домен совпал, но тайл не найден — вёрстка изменилась
                 console.warn(`⚠️ домен ${name} совпал, но тайл не найден. Пробую эвристику…`);
-                SELECTORS = { ...config, _broken: true, _siteName: name };
+                SELECTORS = { ...config, _broken: true, _siteName: name, _originalConfig: config };
                 tryHeuristicSelectors(config);
                 scheduleBreakCheck();
                 return;
@@ -184,6 +184,9 @@ function scheduleBreakCheck() {
             selectorStatus[key] = works ? 'ok' : 'broken';
         }
 
+        // Полный оригинальный конфиг с массивами (для diff-модала)
+        const orig = SELECTORS._originalConfig || SELECTORS;
+        const toArr = v => !v ? [] : Array.isArray(v) ? v : [v];
         window._tileCheckResult = {
             found,
             broken: SELECTORS._broken,
@@ -191,11 +194,13 @@ function scheduleBreakCheck() {
             siteName: SELECTORS._siteName,
             selectorStatus,
             selectors: {
-                tile: Array.isArray(SELECTORS.tile) ? SELECTORS.tile : [SELECTORS.tile],
-                price: Array.isArray(SELECTORS.price) ? SELECTORS.price : [SELECTORS.price],
-                title: Array.isArray(SELECTORS.title) ? SELECTORS.title : [SELECTORS.title],
-                link: Array.isArray(SELECTORS.link) ? SELECTORS.link : [SELECTORS.link],
+                tile:  toArr(orig.tile),
+                price: toArr(orig.price),
+                title: toArr(orig.title),
+                link:  toArr(orig.link),
+                domains: toArr(orig.domains),
             },
+            fullConfig: orig,   // весь конфиг как есть (для передачи в diff)
         };
         if (found === 0 && !SELECTORS._heuristic) tryHeuristicSelectors(SELECTORS);
     }, 3000);
@@ -2530,7 +2535,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
         const palette = ['#E3F2FD','#F3E5F5','#E8F5E9','#FFF3E0','#FCE4EC','#E0F7FA','#F9FBE7','#EDE7F6'];
 
-        async function renderSavedTilesList(orderedTiles, groupColorMap) {
+        async function renderSavedTilesList(orderedTiles, groupColorMap, groupLabel) {
             const tileH = groupingActive ? `${Math.round(cardScale * 0.9) + 110}px` : '100%';
             orderedTiles.forEach((tile, tileIndex) => {
                 const groupColor = groupColorMap?.get(getTileKey(tile)) || null;
@@ -2724,6 +2729,30 @@ function createSortedProductsPopup(mode = 'asc') {
             wrap.appendChild(checkbox);
             wrap.appendChild(folderBtn);
             if (groupColor) wrap.style.outline = `2px solid ${groupColor}`;
+            // Разделитель группы на первой карточке (справа, абсолютный)
+            if (groupingActive && tileIndex === 0 && groupLabel) {
+                const lbl = groupLabel;
+                const gc = groupColor || '#f5f5f5';
+                const isRef = lbl.startsWith('🖼');
+                const isSolo = lbl.startsWith('Разные') || lbl.startsWith('Не распознан');
+                const badge = document.createElement('div');
+                badge.style.cssText = `
+                    position:absolute; right:-1px; top:0; z-index:10;
+                    height:100%; width:fit-content; min-width:22px;
+                    display:flex; align-items:center; justify-content:center;
+                    background:${isSolo ? '#f0f0f0' : gc};
+                    border:2px solid ${isRef ? '#2980b9' : (isSolo ? '#bbb' : gc)};
+                    border-radius:0 8px 8px 0;
+                    font-size:9px; font-weight:bold; padding:4px 3px;
+                    color:${isSolo ? '#999' : (isRef ? '#1a5276' : '#555')};
+                    cursor:default; user-select:none;
+                    writing-mode:vertical-rl; transform:rotate(180deg);
+                    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+                    pointer-events:none;
+                `;
+                badge.textContent = lbl;
+                wrap.appendChild(badge);
+            }
             savedContainer.appendChild(wrap);
             }); // end orderedTiles.forEach
         } // end renderSavedTilesList
@@ -2806,16 +2835,13 @@ function createSortedProductsPopup(mode = 'asc') {
                         });
                     });
                     const refColor = '#DDEEFF';
-                    if (isFlow) {
-                        savedContainer.appendChild(makeFlowDividerCard(
-                            `🖼 По картинке · ${refMatches.length}`, refColor, false, true));
-                    } else {
+                    if (!isFlow) {
                         savedContainer.appendChild(makeSep(
                             `🖼 Похожие на указанное изображение · ${refMatches.length}`, refColor, false, true));
                     }
                     if (refMatches.length > 0) {
                         refMatches.forEach(t => colorMap.set(getTileKey(t), refColor));
-                        renderSavedTilesList(refMatches, colorMap);
+                        renderSavedTilesList(refMatches, colorMap, `🖼 По картинке · ${refMatches.length}`);
                     }
                 }
 
@@ -2829,29 +2855,21 @@ function createSortedProductsPopup(mode = 'asc') {
                     groupIdx++;
                     const visible = filterCluster(clusterTiles);
                     visible.forEach(t => colorMap.set(getTileKey(t), color));
-                    if (isFlow) {
-                        savedContainer.appendChild(makeFlowDividerCard(
-                            `Группа ${groupIdx}
-${visible.length}/${clusterTiles.length}`, color, false, false));
-                    } else {
+                    if (!isFlow) {
                         savedContainer.appendChild(makeSep(
                             `Группа ${groupIdx} · ${visible.length}/${clusterTiles.length} похожих`, color, false, false));
                     }
-                    renderSavedTilesList(visible, colorMap);
+                    renderSavedTilesList(visible, colorMap, `Гр.${groupIdx} ${visible.length}/${clusterTiles.length}`);
                 });
 
                 // ── одиночные ──
                 const totalSolo = clusters.filter(c => c.solo).length;
                 if (totalSolo > 0) {
-                    if (isFlow) {
-                        savedContainer.appendChild(makeFlowDividerCard(
-                            `Разные
-${soloTiles.length}/${totalSolo}`, '#f5f5f5', true, false));
-                    } else {
+                    if (!isFlow) {
                         savedContainer.appendChild(makeSep(
                             `Не распознанные · ${soloTiles.length}/${totalSolo}`, '', true, false));
                     }
-                    renderSavedTilesList(soloTiles, null);
+                    renderSavedTilesList(soloTiles, null, `Разные ${soloTiles.length}/${totalSolo}`);
                 }
             }
 
@@ -3191,7 +3209,8 @@ ${soloTiles.length}/${totalSolo}`, '#f5f5f5', true, false));
                     }
                     if (refMatches.length > 0) {
                         const sorted = getFilteredAndSorted('', refMatches);
-                        sorted.forEach(tile => renderOneTile(tile, refColor, true));
+                        const refLabel = `🖼 По картинке · ${refMatches.length}`;
+                        sorted.forEach((tile, idx) => renderOneTile(tile, refColor, true, idx === 0 && isFlow ? refLabel : null));
                     }
                     if (!isFlow) {
                         const divider = document.createElement('div');
@@ -3210,30 +3229,24 @@ ${soloTiles.length}/${totalSolo}`, '#f5f5f5', true, false));
                     groupIdx++;
                     const sorted = getFilteredAndSorted('', clusterTiles);
                     const visible = sorted.filter(tileMatchesSearch);
-                    if (isFlow) {
-                        productsContainer.appendChild(makeFlowDividerSearch(
-                            `Группа ${groupIdx}
-${visible.length}/${clusterTiles.length}`, color, false, false));
-                    } else {
+                    if (!isFlow) {
                         productsContainer.appendChild(makeSepSearch(
                             `Группа ${groupIdx} · ${visible.length}/${clusterTiles.length} похожих товаров`, color, false, false));
                     }
-                    visible.forEach(tile => renderOneTile(tile, color, true));
+                    const clusterLabel = `Гр.${groupIdx} ${visible.length}/${clusterTiles.length}`;
+                    visible.forEach((tile, idx) => renderOneTile(tile, color, true, idx === 0 && isFlow ? clusterLabel : null));
                 });
 
                 // ── одиночные ──
                 if (soloTiles.length > 0 || clusters.some(c => c.solo)) {
                     const totalSolo = clusters.filter(c => c.solo).length;
-                    if (isFlow) {
-                        productsContainer.appendChild(makeFlowDividerSearch(
-                            `Разные
-${soloTiles.length}/${totalSolo}`, '#f5f5f5', true, false));
-                    } else {
+                    if (!isFlow) {
                         productsContainer.appendChild(makeSepSearch(
                             `Не распознанные · ${soloTiles.length}/${totalSolo}`, '#f5f5f5', true, false));
                     }
+                    const soloLabel = `Разные ${soloTiles.length}/${totalSolo}`;
                     const sortedSolo = getFilteredAndSorted('', soloTiles);
-                    sortedSolo.forEach(tile => renderOneTile(tile, null, false));
+                    sortedSolo.forEach((tile, idx) => renderOneTile(tile, null, false, idx === 0 && isFlow ? soloLabel : null));
                 }
                 refreshSavedKeysCache();
             }
@@ -3257,7 +3270,7 @@ ${soloTiles.length}/${totalSolo}`, '#f5f5f5', true, false));
 
         tiles.forEach(tile => renderOneTile(tile, null, false));
 
-        function renderOneTile(tile, groupColor, inGroup) {
+        function renderOneTile(tile, groupColor, inGroup, groupLabel) {
             const wrap = document.createElement('div');
             wrap.style.cssText = 'position:relative; display:flex; flex-direction:column; height:100%;';
 
@@ -3407,6 +3420,29 @@ ${soloTiles.length}/${totalSolo}`, '#f5f5f5', true, false));
 
             wrap.appendChild(clone);
             if (groupColor && inGroup) wrap.style.outline = `2px solid ${groupColor}`;
+            // Разделитель группы на первой карточке (search tab, flow)
+            if (groupLabel && groupingActive && groupLayout === 'flow') {
+                const isRef = groupLabel.startsWith('🖼');
+                const isSolo = groupLabel.startsWith('Разные') || groupLabel.startsWith('Не распознан');
+                const gc = groupColor || '#f0f0f0';
+                const badge = document.createElement('div');
+                badge.style.cssText = `
+                    position:absolute; right:-1px; top:0; z-index:10;
+                    height:100%; width:fit-content; min-width:22px;
+                    display:flex; align-items:center; justify-content:center;
+                    background:${isSolo ? '#f0f0f0' : gc};
+                    border:2px solid ${isRef ? '#2980b9' : (isSolo ? '#bbb' : gc)};
+                    border-radius:0 8px 8px 0;
+                    font-size:9px; font-weight:bold; padding:4px 3px;
+                    color:${isSolo ? '#999' : (isRef ? '#1a5276' : '#555')};
+                    cursor:default; user-select:none;
+                    writing-mode:vertical-rl; transform:rotate(180deg);
+                    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+                    pointer-events:none;
+                `;
+                badge.textContent = groupLabel;
+                wrap.appendChild(badge);
+            }
             productsContainer.appendChild(wrap);
         } // end renderOneTile
 
@@ -3426,7 +3462,8 @@ ${soloTiles.length}/${totalSolo}`, '#f5f5f5', true, false));
     setTimeout(() => {
         const r = window._tileCheckResult;
         if (!r) return;
-        if (r.found === 0 || r.broken || r.heuristic) {
+        const hasBrokenSel = r.selectorStatus && Object.values(r.selectorStatus).some(s => s === 'broken' || s === 'missing');
+        if (r.found === 0 || r.broken || (r.heuristic && hasBrokenSel)) {
             const banner = document.createElement('div');
             const isHeuristic = r.heuristic && r.found > 0;
             const isBroken = r.found === 0;
@@ -3507,22 +3544,20 @@ ${soloTiles.length}/${totalSolo}`, '#f5f5f5', true, false));
                 // Сохраняем данные для diff-модала в storage, потом открываем настройки
                 const suggested = {};
                 if (heurTile) suggested.tile = heurTile;
+                // Строим suggested: берём fullConfig как основу, исправляем только сломанные
+                const fullCfg = r.fullConfig || {};
+                const suggestedConfig = { ...fullCfg };
+                if (heurTile && status.tile === 'broken') suggestedConfig.tile = heurTile;
+                // Удаляем служебные поля
+                ['_broken','_heuristic','_siteName','_originalConfig'].forEach(k => delete suggestedConfig[k]);
+                const currentConfig = { ...fullCfg };
+                ['_broken','_heuristic','_siteName','_originalConfig'].forEach(k => delete currentConfig[k]);
                 chrome.storage.local.set({
                     _selectorDiffPending: {
                         siteName: r.siteName || domain,
                         domain,
-                        current: {
-                            tile: sel.tile?.[0] || '',
-                            price: sel.price?.[0] || '',
-                            title: sel.title?.[0] || '',
-                            link: sel.link?.[0] || '',
-                        },
-                        suggested: {
-                            tile: heurTile || sel.tile?.[0] || '',
-                            price: sel.price?.[0] || '',
-                            title: sel.title?.[0] || '',
-                            link: sel.link?.[0] || '',
-                        },
+                        currentConfig,
+                        suggestedConfig,
                         selectorStatus: status,
                     }
                 }, () => {

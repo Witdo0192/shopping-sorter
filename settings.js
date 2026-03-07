@@ -530,7 +530,7 @@ document.addEventListener('keydown', e => {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 function renderDiffModal(data) {
-    const { siteName, current, suggested, selectorStatus } = data;
+    const { siteName, currentConfig, suggestedConfig, selectorStatus } = data;
 
     document.getElementById('diffSiteName').textContent = siteName;
 
@@ -542,11 +542,15 @@ function renderDiffModal(data) {
         return `<span class="diff-status-item"><b>${k}:</b> <span class="diff-badge ${st}">${label}</span></span>`;
     }).join('');
 
-    // Генерируем JSON-строки для обеих сторон
-    const currentObj = { [siteName]: { domains: [data.domain], ...current } };
-    const suggestedObj = { [siteName]: { domains: [data.domain], ...suggested } };
-    const currentLines = JSON.stringify(currentObj, null, 2).split('\n');
+    // Генерируем JSON-строки для обеих сторон (полный конфиг сайта)
+    const currentObj  = { [siteName]: currentConfig };
+    const suggestedObj = { [siteName]: suggestedConfig };
+    const currentLines  = JSON.stringify(currentObj,  null, 2).split('\n');
     const suggestedLines = JSON.stringify(suggestedObj, null, 2).split('\n');
+
+    // Проверяем есть ли реальная разница
+    const hasDiff = JSON.stringify(currentConfig) !== JSON.stringify(suggestedConfig);
+    document.getElementById('diffApplyBtn').style.display = hasDiff ? '' : 'none';
 
     function renderDiffLines(container, lines, otherLines, side) {
         container.innerHTML = '';
@@ -564,8 +568,8 @@ function renderDiffModal(data) {
         });
     }
 
-    renderDiffLines(document.getElementById('diffCurrentEditor'), currentLines, suggestedLines, 'current');
-    renderDiffLines(document.getElementById('diffSuggestedEditor'), suggestedLines, currentLines, 'suggested');
+    renderDiffLines(document.getElementById('diffCurrentEditor'),  currentLines,  suggestedLines, 'current');
+    renderDiffLines(document.getElementById('diffSuggestedEditor'), suggestedLines, currentLines,  'suggested');
 
     // Синхронизация скролла
     const curEl = document.getElementById('diffCurrentEditor');
@@ -575,12 +579,15 @@ function renderDiffModal(data) {
 
     document.getElementById('selectorDiffModal').classList.add('open');
 
-    // Применить предложенные
+    // Применить предложенные — заменяем весь конфиг сайта
     document.getElementById('diffApplyBtn').onclick = () => {
-        const site = currentSites[siteName] || {};
-        currentSites[siteName] = { ...site, domains: [data.domain], ...suggested };
+        currentSites[siteName] = { ...suggestedConfig };
         renderSiteList();
         markChanged();
+        // Сохраняем сразу
+        chrome.storage.local.set({ sites: currentSites }, () => {
+            setStatus('сохранено ✓', true);
+        });
         document.getElementById('selectorDiffModal').classList.remove('open');
         showToast('✓ Селекторы обновлены', 'success');
         chrome.storage.local.remove('_selectorDiffPending');
