@@ -187,12 +187,29 @@ function scheduleBreakCheck() {
         // Полный оригинальный конфиг с массивами (для diff-модала)
         const orig = SELECTORS._originalConfig || SELECTORS;
         const toArr = v => !v ? [] : Array.isArray(v) ? v : [v];
+
+        // Для сломанных селекторов — пробуем найти замену эвристикой
+        const anyBroken = Object.values(selectorStatus).some(s => s === 'broken' || s === 'missing');
+        let heuristicSuggestions = null;
+        if (anyBroken) {
+            const h = detectTilesHeuristic();
+            if (h) {
+                heuristicSuggestions = {};
+                if (selectorStatus.tile  !== 'ok' && h.tile)  heuristicSuggestions.tile  = h.tile;
+                if (selectorStatus.price !== 'ok' && h.price) heuristicSuggestions.price = h.price;
+                if (selectorStatus.title !== 'ok' && h.title) heuristicSuggestions.title = h.title;
+                if (selectorStatus.link  !== 'ok' && h.link)  heuristicSuggestions.link  = h.link;
+            }
+        }
+
         window._tileCheckResult = {
             found,
             broken: SELECTORS._broken,
             heuristic: SELECTORS._heuristic,
             siteName: SELECTORS._siteName,
             selectorStatus,
+            anyBroken,
+            heuristicSuggestions,
             selectors: {
                 tile:  toArr(orig.tile),
                 price: toArr(orig.price),
@@ -200,7 +217,7 @@ function scheduleBreakCheck() {
                 link:  toArr(orig.link),
                 domains: toArr(orig.domains),
             },
-            fullConfig: orig,   // весь конфиг как есть (для передачи в diff)
+            fullConfig: orig,
         };
         if (found === 0 && !SELECTORS._heuristic) tryHeuristicSelectors(SELECTORS);
     }, 3000);
@@ -2729,20 +2746,21 @@ function createSortedProductsPopup(mode = 'asc') {
             wrap.appendChild(checkbox);
             wrap.appendChild(folderBtn);
             if (groupColor) wrap.style.outline = `2px solid ${groupColor}`;
-            // Разделитель группы на первой карточке (справа, абсолютный)
+            // Разделитель группы на первой карточке (слева, абсолютный)
             if (groupingActive && tileIndex === 0 && groupLabel) {
                 const lbl = groupLabel;
                 const gc = groupColor || '#f5f5f5';
                 const isRef = lbl.startsWith('🖼');
                 const isSolo = lbl.startsWith('Разные') || lbl.startsWith('Не распознан');
+                wrap.style.paddingLeft = '22px';
                 const badge = document.createElement('div');
                 badge.style.cssText = `
-                    position:absolute; right:-1px; top:0; z-index:10;
-                    height:100%; width:fit-content; min-width:22px;
+                    position:absolute; left:0; top:0; z-index:10;
+                    height:100%; width:22px;
                     display:flex; align-items:center; justify-content:center;
-                    background:${isSolo ? '#f0f0f0' : gc};
-                    border:2px solid ${isRef ? '#2980b9' : (isSolo ? '#bbb' : gc)};
-                    border-radius:0 8px 8px 0;
+                    background:${isSolo ? '#e8e8e8' : gc};
+                    border-right:2px solid ${isRef ? '#2980b9' : (isSolo ? '#bbb' : 'rgba(0,0,0,.12)')}; 
+                    border-radius:8px 0 0 8px;
                     font-size:9px; font-weight:bold; padding:4px 3px;
                     color:${isSolo ? '#999' : (isRef ? '#1a5276' : '#555')};
                     cursor:default; user-select:none;
@@ -3424,15 +3442,16 @@ function createSortedProductsPopup(mode = 'asc') {
             if (groupLabel && groupingActive && groupLayout === 'flow') {
                 const isRef = groupLabel.startsWith('🖼');
                 const isSolo = groupLabel.startsWith('Разные') || groupLabel.startsWith('Не распознан');
-                const gc = groupColor || '#f0f0f0';
+                const gc = groupColor || '#e8e8e8';
+                wrap.style.paddingLeft = '22px';
                 const badge = document.createElement('div');
                 badge.style.cssText = `
-                    position:absolute; right:-1px; top:0; z-index:10;
-                    height:100%; width:fit-content; min-width:22px;
+                    position:absolute; left:0; top:0; z-index:10;
+                    height:100%; width:22px;
                     display:flex; align-items:center; justify-content:center;
-                    background:${isSolo ? '#f0f0f0' : gc};
-                    border:2px solid ${isRef ? '#2980b9' : (isSolo ? '#bbb' : gc)};
-                    border-radius:0 8px 8px 0;
+                    background:${isSolo ? '#e8e8e8' : gc};
+                    border-right:2px solid ${isRef ? '#2980b9' : (isSolo ? '#bbb' : 'rgba(0,0,0,.12)')}; 
+                    border-radius:8px 0 0 8px;
                     font-size:9px; font-weight:bold; padding:4px 3px;
                     color:${isSolo ? '#999' : (isRef ? '#1a5276' : '#555')};
                     cursor:default; user-select:none;
@@ -3462,8 +3481,7 @@ function createSortedProductsPopup(mode = 'asc') {
     setTimeout(() => {
         const r = window._tileCheckResult;
         if (!r) return;
-        const hasBrokenSel = r.selectorStatus && Object.values(r.selectorStatus).some(s => s === 'broken' || s === 'missing');
-        if (r.found === 0 || r.broken || (r.heuristic && hasBrokenSel)) {
+        if (r.found === 0 || r.anyBroken) {
             const banner = document.createElement('div');
             const isHeuristic = r.heuristic && r.found > 0;
             const isBroken = r.found === 0;
@@ -3541,17 +3559,20 @@ function createSortedProductsPopup(mode = 'asc') {
                 });
             });
             hint.querySelector('#ss-open-settings').addEventListener('click', () => {
-                // Сохраняем данные для diff-модала в storage, потом открываем настройки
-                const suggested = {};
-                if (heurTile) suggested.tile = heurTile;
-                // Строим suggested: берём fullConfig как основу, исправляем только сломанные
                 const fullCfg = r.fullConfig || {};
-                const suggestedConfig = { ...fullCfg };
-                if (heurTile && status.tile === 'broken') suggestedConfig.tile = heurTile;
-                // Удаляем служебные поля
-                ['_broken','_heuristic','_siteName','_originalConfig'].forEach(k => delete suggestedConfig[k]);
-                const currentConfig = { ...fullCfg };
-                ['_broken','_heuristic','_siteName','_originalConfig'].forEach(k => delete currentConfig[k]);
+                const strip = obj => {
+                    const c = { ...obj };
+                    ['_broken','_heuristic','_siteName','_originalConfig'].forEach(k => delete c[k]);
+                    return c;
+                };
+                const currentConfig = strip(fullCfg);
+                // Строим suggested: берём текущий конфиг и заменяем только сломанные поля
+                const suggestedConfig = { ...currentConfig };
+                const hints = r.heuristicSuggestions || {};
+                // Для каждого сломанного поля — предлагаем эвристический вариант
+                for (const [k, v] of Object.entries(hints)) {
+                    if (v) suggestedConfig[k] = v;
+                }
                 chrome.storage.local.set({
                     _selectorDiffPending: {
                         siteName: r.siteName || domain,
