@@ -2752,19 +2752,19 @@ function createSortedProductsPopup(mode = 'asc') {
                 const gc = groupColor || '#f5f5f5';
                 const isRef = lbl.startsWith('🖼');
                 const isSolo = lbl.startsWith('Разные') || lbl.startsWith('Не распознан');
-                wrap.style.paddingLeft = '22px';
                 const badge = document.createElement('div');
                 badge.style.cssText = `
                     position:absolute; left:0; top:0; z-index:10;
                     height:100%; width:22px;
+                    transform:translateX(-100%);
                     display:flex; align-items:center; justify-content:center;
                     background:${isSolo ? '#e8e8e8' : gc};
-                    border-right:2px solid ${isRef ? '#2980b9' : (isSolo ? '#bbb' : 'rgba(0,0,0,.12)')}; 
-                    border-radius:8px 0 0 8px;
+                    border:2px solid ${isRef ? '#2980b9' : (isSolo ? '#bbb' : 'rgba(0,0,0,.12)')}; 
+                    border-radius:8px 0 0 8px; border-right:none;
                     font-size:9px; font-weight:bold; padding:4px 3px;
                     color:${isSolo ? '#999' : (isRef ? '#1a5276' : '#555')};
                     cursor:default; user-select:none;
-                    writing-mode:vertical-rl; transform:rotate(180deg);
+                    writing-mode:vertical-rl; transform:translateX(-100%) rotate(180deg);
                     white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
                     pointer-events:none;
                 `;
@@ -3443,19 +3443,18 @@ function createSortedProductsPopup(mode = 'asc') {
                 const isRef = groupLabel.startsWith('🖼');
                 const isSolo = groupLabel.startsWith('Разные') || groupLabel.startsWith('Не распознан');
                 const gc = groupColor || '#e8e8e8';
-                wrap.style.paddingLeft = '22px';
                 const badge = document.createElement('div');
                 badge.style.cssText = `
                     position:absolute; left:0; top:0; z-index:10;
                     height:100%; width:22px;
                     display:flex; align-items:center; justify-content:center;
                     background:${isSolo ? '#e8e8e8' : gc};
-                    border-right:2px solid ${isRef ? '#2980b9' : (isSolo ? '#bbb' : 'rgba(0,0,0,.12)')}; 
-                    border-radius:8px 0 0 8px;
+                    border:2px solid ${isRef ? '#2980b9' : (isSolo ? '#bbb' : 'rgba(0,0,0,.12)')}; 
+                    border-radius:8px 0 0 8px; border-right:none;
                     font-size:9px; font-weight:bold; padding:4px 3px;
                     color:${isSolo ? '#999' : (isRef ? '#1a5276' : '#555')};
                     cursor:default; user-select:none;
-                    writing-mode:vertical-rl; transform:rotate(180deg);
+                    writing-mode:vertical-rl; transform:translateX(-100%) rotate(180deg);
                     white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
                     pointer-events:none;
                 `;

@@ -552,6 +552,22 @@ function renderDiffModal(data) {
     const hasDiff = JSON.stringify(currentConfig) !== JSON.stringify(suggestedConfig);
     document.getElementById('diffApplyBtn').style.display = hasDiff ? '' : 'none';
 
+    // Если diff нет — показываем пояснение вместо пустых колонок
+    let noDiffNote = document.getElementById('diffNoDiffNote');
+    if (!noDiffNote) {
+        noDiffNote = document.createElement('div');
+        noDiffNote.id = 'diffNoDiffNote';
+        noDiffNote.style.cssText = 'grid-column:1/-1; padding:18px 20px; font-size:13px; color:#888; text-align:center; background:#fafafa; border-top:1px solid #eee;';
+        document.querySelector('.diff-cols').after(noDiffNote);
+    }
+    if (!hasDiff) {
+        noDiffNote.style.display = '';
+        noDiffNote.innerHTML = '⚠️ Не удалось автоматически определить варианты исправления.<br>' +
+            '<span style="font-size:11px">Откройте DevTools (F12) → Elements, найдите повторяющийся элемент карточки и введите его селектор вручную.</span>';
+    } else {
+        noDiffNote.style.display = 'none';
+    }
+
     function renderDiffLines(container, lines, otherLines, side) {
         container.innerHTML = '';
         lines.forEach((line, i) => {
@@ -599,10 +615,10 @@ document.getElementById('closeDiffModal').addEventListener('click', () => {
     chrome.storage.local.remove('_selectorDiffPending');
 });
 
-// При загрузке страницы проверяем есть ли pending diff
+// При загрузке страницы проверяем есть ли pending diff — читаем и сразу удаляем
 chrome.storage.local.get('_selectorDiffPending', result => {
     if (result._selectorDiffPending) {
-        // Небольшая задержка чтобы страница успела загрузиться
+        chrome.storage.local.remove('_selectorDiffPending');
         setTimeout(() => {
             renderDiffModal(result._selectorDiffPending);
         }, 400);
