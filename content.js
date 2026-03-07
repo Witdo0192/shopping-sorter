@@ -168,6 +168,12 @@ function scheduleBreakCheck() {
             broken: SELECTORS._broken,
             heuristic: SELECTORS._heuristic,
             siteName: SELECTORS._siteName,
+            selectors: {
+                tile: Array.isArray(SELECTORS.tile) ? SELECTORS.tile : [SELECTORS.tile],
+                price: Array.isArray(SELECTORS.price) ? SELECTORS.price : [SELECTORS.price],
+                title: Array.isArray(SELECTORS.title) ? SELECTORS.title : [SELECTORS.title],
+                link: Array.isArray(SELECTORS.link) ? SELECTORS.link : [SELECTORS.link],
+            },
         };
         if (found === 0 && !SELECTORS._heuristic) tryHeuristicSelectors(SELECTORS);
     }, 3000);
@@ -2623,17 +2629,19 @@ function createSortedProductsPopup(mode = 'asc') {
         } // end renderSavedTilesList
 
         if (groupingActive) {
-            const searchText = searchInput.value.trim().toLowerCase();
-
-            // фильтр с поддержкой parseSearchQuery (!, пробел, кавычки)
-            const savedSearchTokens = searchInput.value.trim() ? parseSearchQuery(searchInput.value) : null;
+            // Фильтруем тайлы внутри групп через getFilteredAndSorted (учитывает цену, тип, текст)
+            // Для этого временно подменяем seenTiles на savedTileMap
+            function filterCluster(clusterTiles) {
+                seenTiles.clear();
+                clusterTiles.forEach(t => seenTiles.set(getTileKey(t), t));
+                const result = getFilteredAndSorted(searchInput.value);
+                seenTiles.clear();
+                savedTileMap.forEach((t, k) => seenTiles.set(k, t));
+                return result;
+            }
             function savedTileMatchesSearch(tile) {
-                if (!savedSearchTokens) return true;
-                const text = (getTileTitle(tile) || '').toLowerCase();
-                return savedSearchTokens.every(token => {
-                    const m = matchesToken(text, token);
-                    return token.exclude ? !m : m;
-                });
+                // используется только для solo-тайлов — быстрая проверка через filterCluster([tile])
+                return filterCluster([tile]).length > 0;
             }
 
             function makeSep(text, color, isSolo, isRef) {
@@ -2663,15 +2671,15 @@ function createSortedProductsPopup(mode = 'asc') {
                 const card = document.createElement('div');
                 const tileH = Math.round(cardScale * 0.9) + 110;
                 card.style.cssText = `
-                    height:${tileH}px; display:flex; flex-direction:column;
-                    align-items:center; justify-content:center; gap:6px;
+                    height:${tileH}px; width:fit-content; min-width:36px; max-width:80px;
+                    display:flex; flex-direction:column;
+                    align-items:center; justify-content:center; gap:4px;
                     background:${isSolo ? '#f5f5f5' : color};
                     border:2px solid ${isRef ? '#2980b9' : (isSolo ? '#ddd' : color)};
-                    border-radius:10px; font-size:11px; font-weight:bold;
+                    border-radius:10px; font-size:10px; font-weight:bold;
                     color:${isSolo ? '#999' : (isRef ? '#1a5276' : '#555')};
-                    text-align:center; padding:8px; line-height:1.4;
-                    writing-mode:vertical-rl; text-orientation:mixed;
-                    cursor:default; user-select:none;`;
+                    text-align:center; padding:6px 8px; line-height:1.5;
+                    cursor:default; user-select:none; white-space:pre-line; word-break:break-word;`;
                 card.textContent = text;
                 return card;
             }
@@ -2692,11 +2700,12 @@ function createSortedProductsPopup(mode = 'asc') {
                     const THRESHOLD = 0.60;
                     const refMatches = [];
                     clusters.forEach(({ tiles: clusterTiles }) => {
-                        clusterTiles.forEach(tile => {
+                        const filtered = filterCluster(clusterTiles);
+                        filtered.forEach(tile => {
                             const key = getTileKey(tile) || '';
                             const feat = _featureCache.get(key);
                             if (feat && combinedSimilarity(referenceFeatures, feat) >= THRESHOLD) {
-                                if (savedTileMatchesSearch(tile)) refMatches.push(tile);
+                                refMatches.push(tile);
                             }
                         });
                     });
@@ -2722,13 +2731,7 @@ function createSortedProductsPopup(mode = 'asc') {
                     }
                     const color = palette[groupIdx % palette.length];
                     groupIdx++;
-                    const sorted = [...clusterTiles].sort((a, b) => {
-                        const va = getSortValue(a, currentMode), vb = getSortValue(b, currentMode);
-                        if (va === null && vb === null) return 0;
-                        if (va === null) return 1; if (vb === null) return -1;
-                        return currentMode.includes('desc') ? vb - va : va - vb;
-                    });
-                    const visible = sorted.filter(savedTileMatchesSearch);
+                    const visible = filterCluster(clusterTiles);
                     visible.forEach(t => colorMap.set(getTileKey(t), color));
                     if (isFlow) {
                         savedContainer.appendChild(makeFlowDividerCard(
@@ -3044,15 +3047,15 @@ ${soloTiles.length}/${totalSolo}`, '#f5f5f5', true, false));
             function makeFlowDividerSearch(text, color, isSolo, isRef) {
                 const card = document.createElement('div');
                 card.style.cssText = `
+                    width:fit-content; min-width:36px; max-width:80px;
                     display:flex; flex-direction:column;
-                    align-items:center; justify-content:center;
+                    align-items:center; justify-content:center; gap:4px;
                     background:${isSolo ? '#f5f5f5' : color};
                     border:2px solid ${isRef ? '#2980b9' : (isSolo ? '#ddd' : color)};
-                    border-radius:10px; font-size:11px; font-weight:bold;
+                    border-radius:10px; font-size:10px; font-weight:bold;
                     color:${isSolo ? '#999' : (isRef ? '#1a5276' : '#555')};
-                    text-align:center; padding:8px; line-height:1.4;
-                    writing-mode:vertical-rl; text-orientation:mixed;
-                    cursor:default; user-select:none;`;
+                    text-align:center; padding:6px 8px; line-height:1.5;
+                    cursor:default; user-select:none; white-space:pre-line; word-break:break-word;`;
                 card.textContent = text;
                 return card;
             }
@@ -3337,20 +3340,72 @@ ${soloTiles.length}/${totalSolo}`, '#f5f5f5', true, false));
                 color:${isBroken ? '#e65100' : '#2e7d32'};
             `;
             const btnColor = isBroken ? '#e65100' : '#2e7d32';
-            const btnStyle = `background:none;border:none;cursor:pointer;color:${btnColor};font-weight:bold;margin-left:auto;font-size:13px;padding:0;font-family:inherit;`;
+            const btnStyle = `background:none;border:none;cursor:pointer;color:${btnColor};font-weight:bold;font-size:12px;padding:0;font-family:inherit;text-decoration:underline;`;
             banner.innerHTML = isBroken
-                ? `⚠️ <b>Карточки не найдены</b> — сайт мог обновить вёрстку.
-                   <button style="${btnStyle}">⚙️ Обновить селекторы</button>`
-                : `🔍 <b>Селекторы не совпали</b> — использую эвристику (найдено ~${r.found} карточек). Точность может быть ниже.
-                   <button style="${btnStyle}">⚙️ Обновить селекторы</button>`;
-            banner.querySelector('button').addEventListener('click', () => {
+                ? `⚠️ <b>Карточки не найдены</b> — сайт мог обновить вёрстку.`
+                : `🔍 <b>Селекторы не совпали</b> — использую эвристику (~${r.found} карточек).`;
+
+            // Кнопка «Как обновить?» — показывает inline-подсказку
+            const helpBtn = document.createElement('button');
+            helpBtn.style.cssText = btnStyle + 'margin-left:8px;';
+            helpBtn.textContent = '❓ Как обновить?';
+            banner.appendChild(helpBtn);
+
+            const openBtn = document.createElement('button');
+            openBtn.style.cssText = btnStyle + 'margin-left:auto;';
+            openBtn.textContent = '⚙️ Открыть настройки';
+            banner.appendChild(openBtn);
+            openBtn.addEventListener('click', () => chrome.runtime.sendMessage({ action: 'openSettings' }));
+
+            // Панель с инструкцией — открывается по клику «Как обновить?»
+            const hint = document.createElement('div');
+            hint.style.cssText = 'display:none; grid-column:1/-1; margin-top:6px; padding:10px 14px; background:#fff; border:1px solid #e0e0e0; border-radius:8px; font-size:11px; line-height:1.7; color:#333;';
+            const sel = r.selectors || {};
+            const domain = location.hostname;
+            const heurTile = r.heuristic ? (sel.tile?.[0] || '') : '';
+            const selectorRows = Object.entries(sel)
+                .filter(([, v]) => v && v.length && v[0])
+                .map(([k, v]) => '<span style="color:#555">• ' + k + ':</span> <code style="background:#f5f5f5;padding:1px 5px;border-radius:3px;user-select:all">' + v[0] + '</code>')
+                .join('<br>');
+            hint.innerHTML =
+                '<b>Что делать:</b><br>' +
+                '1. Откройте DevTools (F12) → вкладку <b>Elements</b><br>' +
+                '2. Кликните на карточку товара и найдите повторяющийся элемент<br>' +
+                '3. В настройках → Сайты → <b>' + (r.siteName || domain) + '</b> обновите селектор <b>tile</b><br>' +
+                (heurTile ? '<br>🔍 <b>Эвристика нашла:</b> <code style="background:#f5f5f5;padding:1px 5px;border-radius:3px">' + heurTile + '</code> — можно скопировать в поле tile<br>' : '') +
+                '<br><b>Текущие селекторы:</b><br>' + selectorRows +
+                '<br><br>' +
+                '<button id="ss-copy-sel" style="font-size:11px;padding:3px 10px;border:1px solid #ccc;border-radius:5px;cursor:pointer;background:#f9f9f9">📋 Скопировать как JSON</button>' +
+                ' &nbsp; ' +
+                '<button id="ss-open-settings" style="font-size:11px;padding:3px 10px;border:1px solid #2196F3;border-radius:5px;cursor:pointer;background:#e3f2fd;color:#1565C0">⚙️ Открыть настройки</button>';
+            helpBtn.addEventListener('click', () => {
+                hint.style.display = hint.style.display === 'none' ? 'block' : 'none';
+            });
+            hint.querySelector('#ss-copy-sel').addEventListener('click', function() {
+                const json = JSON.stringify({
+                    [r.siteName || domain]: {
+                        domains: [domain],
+                        tile: sel.tile?.[0] || '',
+                        price: sel.price?.[0] || '',
+                        title: sel.title?.[0] || '',
+                        link: sel.link?.[0] || '',
+                    }
+                }, null, 2);
+                navigator.clipboard.writeText(json).then(() => {
+                    this.textContent = '✓ Скопировано!';
+                    setTimeout(() => { this.textContent = '📋 Скопировать как JSON'; }, 2000);
+                });
+            });
+            hint.querySelector('#ss-open-settings').addEventListener('click', () => {
                 chrome.runtime.sendMessage({ action: 'openSettings' });
             });
-            // вставить в начало productsContainer
+                        // вставить banner + hint в начало productsContainer
             if (productsContainer.firstChild) {
-                productsContainer.insertBefore(banner, productsContainer.firstChild);
+                productsContainer.insertBefore(hint, productsContainer.firstChild);
+                productsContainer.insertBefore(banner, hint);
             } else {
                 productsContainer.appendChild(banner);
+                productsContainer.appendChild(hint);
             }
         }
     }, 3500);
