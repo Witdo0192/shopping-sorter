@@ -1572,6 +1572,8 @@ function createSortedProductsPopup(mode = 'asc') {
     searchTooltip.textContent = `Спецсимволы:
   *  — любое кол-во символов     farm* → farmina, farmland
   ?  — ровно один символ         кошк? → кошка, кошки
+  [аб]  — один из символов       к[ио]т → кот, кит
+  {N...M}  — число в диапазоне   {0.5...2} → «корм 1 кг», «500г»
   !слово  — исключить слово       !собак*
   "фраза"  — точное словосочетание
   !"фраза"  — исключить фразу
@@ -1586,9 +1588,9 @@ function createSortedProductsPopup(mode = 'asc') {
 
 Примеры:
   farm* !собак*
+  к[ио]т {0.4...1.5}кг
   "корм для кошек" !("сухой"|"гранулы")
-  !("сухой корм"|"влажный корм"|курица) ягнёнок "vet life"
-  (hill*|royal*) кошк* !sobaka`;
+  {100...500} г (hill*|royal*) !sobaka`;
 
     hint.appendChild(searchTooltip);
     hint.addEventListener('mouseenter', () => searchTooltip.style.display = 'block');
@@ -2752,11 +2754,12 @@ function createSortedProductsPopup(mode = 'asc') {
                 const gc = groupColor || '#f5f5f5';
                 const isRef = lbl.startsWith('🖼');
                 const isSolo = lbl.startsWith('Разные') || lbl.startsWith('Не распознан');
+                // Зазор слева чтобы разделитель не наслаивался на предыдущую группу
+                wrap.style.marginLeft = '6px';
                 const badge = document.createElement('div');
                 badge.style.cssText = `
                     position:absolute; left:0; top:0; z-index:10;
                     height:100%; width:22px;
-                    transform:translateX(-100%);
                     display:flex; align-items:center; justify-content:center;
                     background:${isSolo ? '#e8e8e8' : gc};
                     border:2px solid ${isRef ? '#2980b9' : (isSolo ? '#bbb' : 'rgba(0,0,0,.12)')}; 
@@ -3443,6 +3446,7 @@ function createSortedProductsPopup(mode = 'asc') {
                 const isRef = groupLabel.startsWith('🖼');
                 const isSolo = groupLabel.startsWith('Разные') || groupLabel.startsWith('Не распознан');
                 const gc = groupColor || '#e8e8e8';
+                wrap.style.marginLeft = '6px';
                 const badge = document.createElement('div');
                 badge.style.cssText = `
                     position:absolute; left:0; top:0; z-index:10;

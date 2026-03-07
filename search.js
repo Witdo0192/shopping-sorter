@@ -3,10 +3,44 @@ console.log('✅ Ozon Sorter search.js загружен');
 // ─── Парсер поисковых запросов ────────────────────────────────────────────────
 
 function wordToRegex(word) {
-    const escaped = word.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-    const pattern = escaped.replace(/\*/g, '.*').replace(/\?/g, '.');
-    // Без якорей — ищем вхождение в любом месте строки, это правильно
+    // Экранируем спецсимволы regex, но оставляем [] нетронутыми — они обработаются ниже
+    // Порядок: сначала проверяем наличие [] и заменяем на regex-класс символов
+    // [ио] → [ио], [аб] → [аб] и т.д.
+    // Экранируем всё кроме *, ?, [] и их содержимого
+    let pattern = '';
+    let i = 0;
+    while (i < word.length) {
+        const ch = word[i];
+        if (ch === '[') {
+            // Найти закрывающую скобку
+            const end = word.indexOf(']', i + 1);
+            if (end !== -1) {
+                // Содержимое [...] — варианты символов, передаём как regex character class
+                const inner = word.slice(i + 1, end);
+                // Экранируем спецсимволы внутри класса (кроме дефиса в конце/начале)
+                pattern += '[' + inner.replace(/[.+^${}()|\\]/g, '\\$&') + ']';
+                i = end + 1;
+                continue;
+            }
+        }
+        if (ch === '*') { pattern += '.*'; i++; continue; }
+        if (ch === '?') { pattern += '.';  i++; continue; }
+        // Экранируем спецсимволы regex
+        pattern += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+        i++;
+    }
     return { regex: new RegExp(pattern, 'i'), exclude: false };
+}
+
+// Проверяет, содержит ли текст число в диапазоне [min, max]
+function textContainsNumberInRange(text, min, max) {
+    // Находим все числа (целые и дробные через . или ,) в тексте
+    const nums = text.match(/\d+(?:[.,]\d+)?/g);
+    if (!nums) return false;
+    return nums.some(n => {
+        const v = parseFloat(n.replace(',', '.'));
+        return v >= min && v <= max;
+    });
 }
 
 function splitByPipe(str) {
@@ -37,6 +71,23 @@ function parseSearchQuery(searchQuery) {
 
         const exclude = s[i] === '!';
         if (exclude) i++;
+
+        // Диапазон чисел: {5...7} или {5..7} или {5.5...10.2}
+        if (s[i] === '{') {
+            const end = s.indexOf('}', i);
+            if (end !== -1) {
+                const inner = s.slice(i + 1, end).trim();
+                // Поддерживаем разделители: ..., .., –, -, до
+                const rangeMatch = inner.match(/^(\d+(?:[.,]\d+)?)\s*(?:\.{2,3}|[–-]|до)\s*(\d+(?:[.,]\d+)?)$/);
+                if (rangeMatch) {
+                    const min = parseFloat(rangeMatch[1].replace(',', '.'));
+                    const max = parseFloat(rangeMatch[2].replace(',', '.'));
+                    tokens.push({ type: 'range', min, max, exclude });
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
 
         if (s[i] === '(') {
             const end = s.indexOf(')', i);
@@ -72,6 +123,7 @@ function parseSearchQuery(searchQuery) {
 function matchesToken(text, token) {
     if (token.type === 'phrase') return text.includes(token.value);
     if (token.type === 'word') return token.regex.test(text);
+    if (token.type === 'range') return textContainsNumberInRange(text, token.min, token.max);
     if (token.type === 'or-group') return token.variants.some(v => matchesToken(text, v));
     return true;
 }
