@@ -1358,17 +1358,32 @@ function createSortedProductsPopup(mode = 'asc') {
     scaleWrap.appendChild(scaleLabel);
     scaleWrap.appendChild(scaleSlider);
 
-    // кнопка группировки похожих
+    // ── кнопки группировки похожих ─────────────────────────────────────────────
+    const btnCSS = `padding:4px 10px; font-size:12px; border-radius:6px; cursor:pointer;
+        border:1px solid #ccc; background:#fff; color:#555;
+        transition:all 0.15s; white-space:nowrap;`;
+
     const groupBtn = document.createElement('button');
     groupBtn.textContent = '👁 Похожие';
     groupBtn.title = 'Группировать карточки по визуальному сходству';
-    groupBtn.style.cssText = `
-        padding:4px 10px; font-size:12px; border-radius:6px; cursor:pointer;
-        border:1px solid #ccc; background:#fff; color:#555;
-        transition:all 0.15s; white-space:nowrap;
-    `;
+    groupBtn.style.cssText = btnCSS;
+
+    const imgSearchBtn = document.createElement('button');
+    imgSearchBtn.textContent = '🖼 По картинке';
+    imgSearchBtn.title = 'Найти похожие на указанное изображение';
+    imgSearchBtn.style.cssText = btnCSS + 'display:none;';
+
+    // переключатель вида: «строки» vs «сетка»
+    const layoutBtn = document.createElement('button');
+    layoutBtn.title = 'Переключить вид групп';
+    layoutBtn.style.cssText = btnCSS + 'display:none; padding:4px 8px;';
+    layoutBtn.textContent = '☰';  // строки
+
     let groupingActive = false;
-    // кэш групп: {clusters: [{tiles, solo}], tileKeys: Set}
+    let groupLayout = 'rows';        // 'rows' | 'flow'
+    let referenceFeatures = null;    // features эталонного изображения для поиска по картинке
+    let referenceImgSrc = null;
+
     let _searchGroupCache = null;
     let _savedGroupCache = null;
 
@@ -1378,20 +1393,73 @@ function createSortedProductsPopup(mode = 'asc') {
     }
     window._invalidateGroupCache = invalidateGroupCache;
 
-    groupBtn.addEventListener('click', () => {
-        groupingActive = !groupingActive;
+    function updateGroupBtnStyle() {
         groupBtn.style.background = groupingActive ? '#2196F3' : '#fff';
         groupBtn.style.color = groupingActive ? '#fff' : '#555';
         groupBtn.style.borderColor = groupingActive ? '#2196F3' : '#ccc';
-        // при включении сбрасываем кэш чтобы пересчитать свежие группы
+        imgSearchBtn.style.display = groupingActive ? '' : 'none';
+        layoutBtn.style.display = groupingActive ? '' : 'none';
+    }
+
+    function updateLayoutBtnStyle() {
+        layoutBtn.textContent = groupLayout === 'rows' ? '⠿' : '☰';
+        layoutBtn.title = groupLayout === 'rows' ? 'Вид: сетка (перейти в строки)' : 'Вид: строки (перейти в сетку)';
+    }
+    updateLayoutBtnStyle();
+
+    groupBtn.addEventListener('click', () => {
+        groupingActive = !groupingActive;
+        if (!groupingActive) { referenceFeatures = null; referenceImgSrc = null; }
+        updateGroupBtnStyle();
         invalidateGroupCache();
-        if (activeTab === 'search') {
-            renderTiles(getFilteredAndSorted(searchInput.value));
-        } else {
-            renderSavedTiles();
-        }
+        if (activeTab === 'search') renderTiles(getFilteredAndSorted(searchInput.value));
+        else renderSavedTiles();
     });
+
+    layoutBtn.addEventListener('click', () => {
+        groupLayout = groupLayout === 'rows' ? 'flow' : 'rows';
+        updateLayoutBtnStyle();
+        if (activeTab === 'search') renderTiles(getFilteredAndSorted(searchInput.value));
+        else renderSavedTiles();
+    });
+
+    // ── поиск по картинке ──────────────────────────────────────────────────────
+    const imgInput = document.createElement('input');
+    imgInput.type = 'file';
+    imgInput.accept = 'image/*';
+    imgInput.style.display = 'none';
+
+    imgSearchBtn.addEventListener('click', () => imgInput.click());
+
+    imgInput.addEventListener('change', async () => {
+        const file = imgInput.files[0];
+        if (!file) return;
+        imgInput.value = '';
+        const url = URL.createObjectURL(file);
+        referenceImgSrc = url;
+
+        imgSearchBtn.textContent = '⏳ Анализ...';
+        imgSearchBtn.disabled = true;
+
+        const imgData = await getImageDataFromSrc(url);
+        referenceFeatures = { phash: computePHash(imgData), hist: computeColorHistogram(imgData) };
+        URL.revokeObjectURL(url);
+
+        imgSearchBtn.textContent = '🖼 По картинке ✓';
+        imgSearchBtn.style.background = '#e8f5e9';
+        imgSearchBtn.style.borderColor = '#81c784';
+        imgSearchBtn.style.color = '#2e7d32';
+        imgSearchBtn.disabled = false;
+
+        invalidateGroupCache();
+        if (activeTab === 'search') renderTiles(getFilteredAndSorted(searchInput.value));
+        else renderSavedTiles();
+    });
+
     scaleWrap.appendChild(groupBtn);
+    scaleWrap.appendChild(imgSearchBtn);
+    scaleWrap.appendChild(layoutBtn);
+    scaleWrap.appendChild(imgInput);
 
     sortRow.appendChild(scaleWrap);
     const searchRow = document.createElement('div');
@@ -2352,12 +2420,14 @@ function createSortedProductsPopup(mode = 'asc') {
 
         async function renderSavedTilesList(orderedTiles, groupColorMap) {
             const tileH = groupingActive ? `${Math.round(cardScale * 0.9) + 110}px` : '100%';
+            const isFlow = groupingActive && groupLayout === 'flow';
             orderedTiles.forEach((tile, tileIndex) => {
                 const groupColor = groupColorMap?.get(getTileKey(tile)) || null;
             const tileKey = getTileKey(tile);
             const savedItem = visibleSaved.find(s => s.key === tileKey) || saved.find(s => s.key === tileKey) || {};
             const wrap = document.createElement('div');
-            wrap.style.cssText = `position:relative; display:flex; flex-direction:column; height:${tileH};`;
+            const wrapW = isFlow ? `${cardScale}px` : '';
+            wrap.style.cssText = `position:relative; display:flex; flex-direction:column; height:${tileH};${wrapW ? `width:${wrapW};flex-shrink:0;` : ''}`;
             wrap.dataset.savedKey = tileKey;
             const tileUrl = tile.dataset?.ssUrl || savedItem.url || '';
             wrap.dataset.tileUrl = tileUrl;
@@ -2562,23 +2632,76 @@ function createSortedProductsPopup(mode = 'asc') {
                 });
             }
 
-            function makeSep(text, color, isSolo) {
+            function makeSep(text, color, isSolo, isRef) {
                 const sep = document.createElement('div');
-                sep.style.cssText = `grid-column:1/-1; align-self:start; height:auto;
-                    display:flex; align-items:center; gap:8px; padding:4px 8px;
-                    background:${isSolo ? '#f5f5f5' : color}; border-radius:6px;
-                    font-size:12px; color:${isSolo ? '#888' : '#555'}; font-weight:bold;
-                    ${isSolo ? 'border-top:2px solid #ddd; margin-top:4px;' : ''}`;
+                const isFlow = groupLayout === 'flow';
+                if (isFlow) {
+                    sep.style.cssText = `width:100%; display:flex; align-items:center; gap:8px; padding:3px 8px;
+                        background:${isSolo ? '#f5f5f5' : color}; border-radius:5px; font-size:11px;
+                        color:${isSolo ? '#888' : (isRef ? '#1a5276' : '#555')}; font-weight:bold;
+                        ${isRef ? 'border:1px solid #2980b9;' : ''}
+                        ${isSolo ? 'margin-top:4px;' : ''}
+                        flex-shrink:0; margin-bottom:2px; white-space:nowrap;`;
+                } else {
+                    sep.style.cssText = `grid-column:1/-1; align-self:start; height:auto;
+                        display:flex; align-items:center; gap:8px; padding:4px 8px;
+                        background:${isSolo ? '#f5f5f5' : color}; border-radius:6px;
+                        font-size:12px; color:${isSolo ? '#888' : (isRef ? '#1a5276' : '#555')}; font-weight:bold;
+                        ${isRef ? 'border:1px solid #2980b9;' : ''}
+                        ${isSolo ? 'border-top:2px solid #ddd; margin-top:4px;' : ''}`;
+                }
                 sep.textContent = text;
                 return sep;
             }
 
             function renderSavedClusters(clusters) {
-                // при группировке убираем grid-auto-rows чтобы разделители не растягивались
+                const isFlow = groupLayout === 'flow';
                 savedContainer.style.gridAutoRows = '';
+
+                if (isFlow) {
+                    savedContainer.style.display = 'flex';
+                    savedContainer.style.flexWrap = 'wrap';
+                    savedContainer.style.alignContent = 'flex-start';
+                } else {
+                    savedContainer.style.display = '';
+                    savedContainer.style.flexWrap = '';
+                    savedContainer.style.alignContent = '';
+                }
+
                 const colorMap = new Map();
                 const soloTiles = [];
                 let groupIdx = 0;
+
+                // ── группа «по картинке» ──
+                if (referenceFeatures) {
+                    const THRESHOLD = 0.60;
+                    const refMatches = [];
+                    clusters.forEach(({ tiles: clusterTiles }) => {
+                        clusterTiles.forEach(tile => {
+                            const key = getTileKey(tile) || '';
+                            const feat = _featureCache.get(key);
+                            if (feat && combinedSimilarity(referenceFeatures, feat) >= THRESHOLD) {
+                                if (savedTileMatchesSearch(tile)) refMatches.push(tile);
+                            }
+                        });
+                    });
+                    const refColor = '#DDEEFF';
+                    savedContainer.appendChild(makeSep(
+                        `🖼 Похожие на указанное изображение · ${refMatches.length}`,
+                        refColor, false
+                    ));
+                    if (refMatches.length > 0) {
+                        refMatches.forEach(t => colorMap.set(getTileKey(t), refColor));
+                        renderSavedTilesList(refMatches, colorMap);
+                    }
+                    if (!isFlow) {
+                        const divider = document.createElement('div');
+                        divider.style.cssText = 'grid-column:1/-1; height:1px; background:#ddd; margin:4px 0;';
+                        savedContainer.appendChild(divider);
+                    }
+                }
+
+                // ── обычные группы ──
                 clusters.forEach(({ tiles: clusterTiles, solo }) => {
                     if (solo) {
                         if (savedTileMatchesSearch(clusterTiles[0])) soloTiles.push(clusterTiles[0]);
@@ -2591,6 +2714,8 @@ function createSortedProductsPopup(mode = 'asc') {
                     savedContainer.appendChild(makeSep(`Группа ${groupIdx} · ${visible.length}/${clusterTiles.length} похожих`, color, false));
                     renderSavedTilesList(visible, colorMap);
                 });
+
+                // ── одиночные ──
                 const totalSolo = clusters.filter(c => c.solo).length;
                 if (totalSolo > 0) {
                     savedContainer.appendChild(makeSep(`Не распознанные · ${soloTiles.length}/${totalSolo}`, '', true));
@@ -2871,10 +2996,74 @@ function createSortedProductsPopup(mode = 'asc') {
                 });
             }
 
+            function makeSepSearch(text, color, isSolo, isRef) {
+                const sep = document.createElement('div');
+                const isFlow = groupLayout === 'flow';
+                sep.style.cssText = isFlow
+                    ? `width:100%; display:flex; align-items:center; gap:8px; padding:3px 8px;
+                       background:${isSolo ? '#f5f5f5' : color}; border-radius:5px; font-size:11px;
+                       color:${isSolo ? '#888' : (isRef ? '#1a5276' : '#555')}; font-weight:bold;
+                       ${isRef ? 'border:1px solid #2980b9;' : ''}
+                       ${isSolo ? 'margin-top:4px;' : ''}
+                       flex-shrink:0; margin-right:4px; white-space:nowrap;`
+                    : `grid-column:1/-1; display:flex; align-items:center; gap:8px; padding:4px 8px;
+                       background:${isSolo ? '#f5f5f5' : color}; border-radius:6px; font-size:12px;
+                       color:${isSolo ? '#888' : (isRef ? '#1a5276' : '#555')}; font-weight:bold;
+                       ${isRef ? 'border:1px solid #2980b9;' : ''}
+                       ${isSolo ? 'border-top:2px solid #ddd; margin-top:4px;' : ''}`;
+                sep.textContent = text;
+                return sep;
+            }
+
             function renderClusters(clusters) {
                 productsContainer.innerHTML = '';
+                const isFlow = groupLayout === 'flow';
+
+                // flow-вид: меняем грид на строки+flex-wrap внутри каждой группы
+                if (isFlow) {
+                    productsContainer.style.display = 'flex';
+                    productsContainer.style.flexWrap = 'wrap';
+                    productsContainer.style.alignContent = 'flex-start';
+                } else {
+                    productsContainer.style.display = '';
+                    productsContainer.style.flexWrap = '';
+                    productsContainer.style.alignContent = '';
+                }
+
                 const soloTiles = [];
                 let groupIdx = 0;
+
+                // ── группа «по картинке» (если задано эталонное изображение) ──
+                if (referenceFeatures) {
+                    const THRESHOLD = 0.60; // чуть мягче для поиска по внешней картинке
+                    const refMatches = [];
+                    clusters.forEach(({ tiles: clusterTiles, solo }) => {
+                        clusterTiles.forEach(tile => {
+                            const key = getTileKey(tile) || '';
+                            const feat = _featureCache.get(key);
+                            if (feat && combinedSimilarity(referenceFeatures, feat) >= THRESHOLD) {
+                                if (tileMatchesSearch(tile)) refMatches.push(tile);
+                            }
+                        });
+                    });
+                    const refColor = '#DDEEFF';
+                    const refSep = makeSepSearch(
+                        `🖼 Похожие на указанное изображение · ${refMatches.length}`,
+                        refColor, false, true
+                    );
+                    productsContainer.appendChild(refSep);
+                    if (refMatches.length > 0) {
+                        const sorted = getFilteredAndSorted('', refMatches);
+                        sorted.forEach(tile => renderOneTile(tile, refColor, true));
+                    }
+                    if (!isFlow) {
+                        const divider = document.createElement('div');
+                        divider.style.cssText = 'grid-column:1/-1; height:1px; background:#ddd; margin:4px 0;';
+                        productsContainer.appendChild(divider);
+                    }
+                }
+
+                // ── обычные группы ──
                 clusters.forEach(({ tiles: clusterTiles, solo }) => {
                     if (solo) {
                         if (tileMatchesSearch(clusterTiles[0])) soloTiles.push(clusterTiles[0]);
@@ -2882,21 +3071,23 @@ function createSortedProductsPopup(mode = 'asc') {
                     }
                     const color = palette[groupIdx % palette.length];
                     groupIdx++;
-                    // сортируем все тайлы группы, фильтруем только для отображения
                     const sorted = getFilteredAndSorted('', clusterTiles);
                     const visible = sorted.filter(tileMatchesSearch);
-                    // показываем разделитель всегда, меняем только счётчик видимых
-                    const sep = document.createElement('div');
-                    sep.style.cssText = `grid-column:1/-1; display:flex; align-items:center; gap:8px; padding:4px 8px; background:${color}; border-radius:6px; font-size:12px; color:#555; font-weight:bold;`;
-                    sep.textContent = `Группа ${groupIdx} · ${visible.length}/${clusterTiles.length} похожих товаров`;
+                    const sep = makeSepSearch(
+                        `Группа ${groupIdx} · ${visible.length}/${clusterTiles.length} похожих товаров`,
+                        color, false, false
+                    );
                     productsContainer.appendChild(sep);
                     visible.forEach(tile => renderOneTile(tile, color, true));
                 });
+
+                // ── одиночные ──
                 if (soloTiles.length > 0 || clusters.some(c => c.solo)) {
-                    const sep = document.createElement('div');
-                    sep.style.cssText = `grid-column:1/-1; display:flex; align-items:center; gap:8px; padding:4px 8px; background:#f5f5f5; border-radius:6px; font-size:12px; color:#888; font-weight:bold; border-top:2px solid #ddd; margin-top:4px;`;
                     const totalSolo = clusters.filter(c => c.solo).length;
-                    sep.textContent = `Не распознанные · ${soloTiles.length}/${totalSolo}`;
+                    const sep = makeSepSearch(
+                        `Не распознанные · ${soloTiles.length}/${totalSolo}`,
+                        '#f5f5f5', true, false
+                    );
                     productsContainer.appendChild(sep);
                     const sortedSolo = getFilteredAndSorted('', soloTiles);
                     sortedSolo.forEach(tile => renderOneTile(tile, null, false));
@@ -2925,7 +3116,10 @@ function createSortedProductsPopup(mode = 'asc') {
 
         function renderOneTile(tile, groupColor, inGroup) {
             const wrap = document.createElement('div');
-            wrap.style.cssText = 'position:relative; display:flex; flex-direction:column; height:100%;';
+            const isFlow = groupingActive && groupLayout === 'flow';
+            wrap.style.cssText = isFlow && inGroup
+                ? `position:relative; display:flex; flex-direction:column; height:${Math.round(cardScale * 0.9) + 110}px; width:${cardScale}px; flex-shrink:0;`
+                : 'position:relative; display:flex; flex-direction:column; height:100%;';
 
             const ppg = getPricePerUnit(tile);
             if (ppg !== null) {
