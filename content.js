@@ -2670,15 +2670,16 @@ function createSortedProductsPopup(mode = 'asc') {
                 const card = document.createElement('div');
                 const tileH = Math.round(cardScale * 0.9) + 110;
                 card.style.cssText = `
-                    height:${tileH}px; width:fit-content; min-width:36px; max-width:80px;
-                    display:flex; flex-direction:column;
-                    align-items:center; justify-content:center; gap:4px;
+                    height:${tileH}px; width:fit-content; min-width:28px;
+                    display:flex; align-items:center; justify-content:center;
                     background:${isSolo ? '#f5f5f5' : color};
                     border:2px solid ${isRef ? '#2980b9' : (isSolo ? '#ddd' : color)};
                     border-radius:10px; font-size:10px; font-weight:bold;
                     color:${isSolo ? '#999' : (isRef ? '#1a5276' : '#555')};
-                    text-align:center; padding:6px 8px; line-height:1.5;
-                    cursor:default; user-select:none; white-space:pre-line; word-break:break-word;`;
+                    padding:8px 6px; line-height:1.4;
+                    cursor:default; user-select:none;
+                    writing-mode:vertical-rl; transform:rotate(180deg);
+                    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;`;
                 card.textContent = text;
                 return card;
             }
@@ -3046,15 +3047,16 @@ ${soloTiles.length}/${totalSolo}`, '#f5f5f5', true, false));
             function makeFlowDividerSearch(text, color, isSolo, isRef) {
                 const card = document.createElement('div');
                 card.style.cssText = `
-                    width:fit-content; min-width:36px; max-width:80px;
-                    display:flex; flex-direction:column;
-                    align-items:center; justify-content:center; gap:4px;
+                    width:fit-content; min-width:28px;
+                    display:flex; align-items:center; justify-content:center;
                     background:${isSolo ? '#f5f5f5' : color};
                     border:2px solid ${isRef ? '#2980b9' : (isSolo ? '#ddd' : color)};
                     border-radius:10px; font-size:10px; font-weight:bold;
                     color:${isSolo ? '#999' : (isRef ? '#1a5276' : '#555')};
-                    text-align:center; padding:6px 8px; line-height:1.5;
-                    cursor:default; user-select:none; white-space:pre-line; word-break:break-word;`;
+                    padding:8px 6px; line-height:1.4;
+                    cursor:default; user-select:none;
+                    writing-mode:vertical-rl; transform:rotate(180deg);
+                    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;`;
                 card.textContent = text;
                 return card;
             }
