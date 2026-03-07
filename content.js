@@ -1698,68 +1698,81 @@ function createSortedProductsPopup(mode = 'asc') {
     typeBtns.noPrice = btnNoPrice;
     typeRow.appendChild(btnNoPrice);
 
-    // Строка фильтра по цене
+    // Строка фильтра по цене (два независимых диапазона)
     const priceRow = document.createElement('div');
-    priceRow.style.cssText = 'display:flex; gap:8px; align-items:center; flex-wrap:wrap;';
+    priceRow.style.cssText = 'display:flex; gap:12px; align-items:center; flex-wrap:wrap;';
 
+    // ── Диапазон по полной цене ──
     const priceLabel = document.createElement('span');
-    priceLabel.textContent = 'Цена:';
-    priceLabel.style.cssText = 'font-size:13px; color:#666; white-space:nowrap;';
+    priceLabel.textContent = '💰 Цена:';
+    priceLabel.title = 'Фильтр по полной цене товара';
+    priceLabel.style.cssText = 'font-size:13px; color:#2196F3; font-weight:bold; white-space:nowrap;';
 
     const priceMin = document.createElement('input');
     priceMin.type = 'number';
-    priceMin.style.cssText = 'width:90px; padding:5px 8px; border:1px solid #ddd; border-radius:6px; font-size:13px;';
+    priceMin.style.cssText = 'width:80px; padding:5px 8px; border:1px solid #90CAF9; border-radius:6px; font-size:13px;';
 
     const priceSep = document.createElement('span');
     priceSep.textContent = '—';
-    priceSep.style.cssText = 'color:#666;';
+    priceSep.style.cssText = 'color:#999;';
 
     const priceMax = document.createElement('input');
     priceMax.type = 'number';
-    priceMax.style.cssText = 'width:90px; padding:5px 8px; border:1px solid #ddd; border-radius:6px; font-size:13px;';
+    priceMax.style.cssText = 'width:80px; padding:5px 8px; border:1px solid #90CAF9; border-radius:6px; font-size:13px;';
 
-    const priceUnitToggle = document.createElement('button');
-    priceUnitToggle.textContent = '💰 по цене';
-    priceUnitToggle.style.cssText = `
-    padding: 5px 12px; border: 2px solid #2196F3; border-radius: 20px;
-    cursor: pointer; font-size: 12px; font-weight: bold;
-    background: #2196F3; color: white; transition: all 0.15s;
-`;
-    priceFilterByUnit = false;
-    priceUnitToggle.title = '💰 по цене — фильтровать по полной цене товара\n⚖️ по величине — фильтровать по цене за единицу (г/мл/шт…)\nНажмите для переключения режима';
-    priceUnitToggle.addEventListener('click', () => {
-        priceFilterByUnit = !priceFilterByUnit;
-        priceUnitToggle.textContent = priceFilterByUnit ? '⚖️ по величине' : '💰 по цене';
-        priceUnitToggle.style.background = priceFilterByUnit ? '#4CAF50' : '#2196F3';
-        priceUnitToggle.style.borderColor = priceFilterByUnit ? '#4CAF50' : '#2196F3';
-        applyFilters();
-    });
+    // ── Разделитель ──
+    const priceDivider = document.createElement('span');
+    priceDivider.textContent = '│';
+    priceDivider.style.cssText = 'color:#ddd; font-size:16px;';
+
+    // ── Диапазон по цене/величине ──
+    const priceUnitLabel = document.createElement('span');
+    priceUnitLabel.textContent = '⚖️ Цена/ед.:';
+    priceUnitLabel.title = 'Фильтр по цене за единицу (г/мл/шт…)';
+    priceUnitLabel.style.cssText = 'font-size:13px; color:#4CAF50; font-weight:bold; white-space:nowrap;';
+
+    const priceUnitMin = document.createElement('input');
+    priceUnitMin.type = 'number';
+    priceUnitMin.style.cssText = 'width:80px; padding:5px 8px; border:1px solid #A5D6A7; border-radius:6px; font-size:13px;';
+
+    const priceUnitSep = document.createElement('span');
+    priceUnitSep.textContent = '—';
+    priceUnitSep.style.cssText = 'color:#999;';
+
+    const priceUnitMax = document.createElement('input');
+    priceUnitMax.type = 'number';
+    priceUnitMax.style.cssText = 'width:80px; padding:5px 8px; border:1px solid #A5D6A7; border-radius:6px; font-size:13px;';
+
+    priceFilterByUnit = false; // оставляем переменную для совместимости, но она больше не используется
 
     priceRow.appendChild(priceLabel);
     priceRow.appendChild(priceMin);
     priceRow.appendChild(priceSep);
     priceRow.appendChild(priceMax);
-    priceRow.appendChild(priceUnitToggle);
+    priceRow.appendChild(priceDivider);
+    priceRow.appendChild(priceUnitLabel);
+    priceRow.appendChild(priceUnitMin);
+    priceRow.appendChild(priceUnitSep);
+    priceRow.appendChild(priceUnitMax);
 
-    [priceMin, priceMax].forEach(input => {
+    [priceMin, priceMax, priceUnitMin, priceUnitMax].forEach(input => {
         input.addEventListener('input', () => applyFilters());
     });
 
     function updatePricePlaceholders(tiles) {
         if (tiles.length === 0) return;
-        const values = tiles.map(tile => {
-            if (priceFilterByUnit) {
-                const ppg = getPricePerUnit(tile);
-                return ppg ? ppg.value : null;
-            }
-            return getPrice(tile);
-        }).filter(v => v !== null && v < 99999999);
-
-        if (values.length === 0) return;
-        const min = Math.min(...values);
-        const max = Math.max(...values);
-        priceMin.placeholder = min.toFixed(priceFilterByUnit ? 2 : 0);
-        priceMax.placeholder = max.toFixed(priceFilterByUnit ? 2 : 0);
+        // Цены
+        const priceVals = tiles.map(t => getPrice(t)).filter(v => v < 99999999);
+        if (priceVals.length > 0) {
+            priceMin.placeholder = Math.min(...priceVals).toFixed(0);
+            priceMax.placeholder = Math.max(...priceVals).toFixed(0);
+        }
+        // Цены/ед.
+        const unitVals = tiles.map(t => getPricePerUnit(t)?.value).filter(v => v != null);
+        if (unitVals.length > 0) {
+            priceUnitMin.placeholder = Math.min(...unitVals).toFixed(2);
+            priceUnitMax.placeholder = Math.max(...unitVals).toFixed(2);
+        }
     }
 
     // ── Кнопка «Сбросить всё» ──
@@ -1798,16 +1811,11 @@ function createSortedProductsPopup(mode = 'asc') {
         toggleAllBtn.textContent = '✓ Все';
         toggleAllBtn.style.background = '#888';
         toggleAllBtn.style.color = 'white';
-        // Сброс диапазона цены
+        // Сброс диапазонов цены
         priceMin.value = '';
         priceMax.value = '';
-        // Сброс режима фильтра (цена/величина)
-        if (priceFilterByUnit) {
-            priceFilterByUnit = false;
-            priceUnitToggle.textContent = '💰 по цене';
-            priceUnitToggle.style.background = '#2196F3';
-            priceUnitToggle.style.borderColor = '#2196F3';
-        }
+        priceUnitMin.value = '';
+        priceUnitMax.value = '';
         // Сброс строки поиска
         searchInput.value = '';
         // Сброс кэша групп
@@ -3086,17 +3094,29 @@ function createSortedProductsPopup(mode = 'asc') {
             return desc ? valB - valA : valA - valB;
         });
 
-        // Фильтр по цене/величине
+        // Фильтр по полной цене
         const minVal = parseFloat(priceMin.value);
         const maxVal = parseFloat(priceMax.value);
         if (!isNaN(minVal) || !isNaN(maxVal)) {
             tiles = tiles.filter(tile => {
-                const val = priceFilterByUnit
-                    ? getPricePerUnit(tile)?.value ?? null
-                    : getPrice(tile);
-                if (val === null || val >= 99999999) return true;
+                const val = getPrice(tile);
+                if (val >= 99999999) return true; // без цены — пропускаем
                 if (!isNaN(minVal) && val < minVal) return false;
                 if (!isNaN(maxVal) && val > maxVal) return false;
+                return true;
+            });
+        }
+
+        // Фильтр по цене/единице (независимый)
+        const minUnit = parseFloat(priceUnitMin.value);
+        const maxUnit = parseFloat(priceUnitMax.value);
+        if (!isNaN(minUnit) || !isNaN(maxUnit)) {
+            tiles = tiles.filter(tile => {
+                const ppg = getPricePerUnit(tile);
+                if (!ppg) return true; // без величины — пропускаем
+                const val = ppg.value;
+                if (!isNaN(minUnit) && val < minUnit) return false;
+                if (!isNaN(maxUnit) && val > maxUnit) return false;
                 return true;
             });
         }
