@@ -3297,14 +3297,16 @@ function createSortedProductsPopup(mode = 'asc') {
                 border:1px solid ${isBroken ? '#ffb74d' : '#81c784'};
                 color:${isBroken ? '#e65100' : '#2e7d32'};
             `;
-            const settingsUrl = chrome.runtime.getURL('settings.html');
+            const btnColor = isBroken ? '#e65100' : '#2e7d32';
+            const btnStyle = `background:none;border:none;cursor:pointer;color:${btnColor};font-weight:bold;margin-left:auto;font-size:13px;padding:0;font-family:inherit;`;
             banner.innerHTML = isBroken
                 ? `⚠️ <b>Карточки не найдены</b> — сайт мог обновить вёрстку.
-                   <a href="${settingsUrl}" target="_blank" style="color:#e65100;font-weight:bold;margin-left:auto">
-                   ⚙️ Обновить селекторы</a>`
+                   <button style="${btnStyle}">⚙️ Обновить селекторы</button>`
                 : `🔍 <b>Селекторы не совпали</b> — использую эвристику (найдено ~${r.found} карточек). Точность может быть ниже.
-                   <a href="${settingsUrl}" target="_blank" style="color:#2e7d32;font-weight:bold;margin-left:auto">
-                   ⚙️ Обновить селекторы</a>`;
+                   <button style="${btnStyle}">⚙️ Обновить селекторы</button>`;
+            banner.querySelector('button').addEventListener('click', () => {
+                chrome.runtime.sendMessage({ action: 'openSettings' });
+            });
             // вставить в начало productsContainer
             if (productsContainer.firstChild) {
                 productsContainer.insertBefore(banner, productsContainer.firstChild);

@@ -83,6 +83,11 @@ async function clearImages() {
 // ─── Обработчик сообщений от content script ───────────────────────────────────
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg.action === 'openSettings') {
+        chrome.tabs.create({ url: chrome.runtime.getURL('settings.html') });
+        sendResponse({ ok: true });
+        return true;
+    }
     if (msg.action === 'fetchImageAsBase64') {
         fetch(msg.url, { credentials: 'omit' })
             .then(r => r.ok ? r.blob() : Promise.reject('HTTP ' + r.status))
