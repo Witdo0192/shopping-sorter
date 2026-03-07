@@ -196,7 +196,7 @@ function syncSitesJsonEditor() {
 }
 document.getElementById('showJsonBtn').addEventListener('click', () => { syncSitesJsonEditor(); document.getElementById('jsonModal').classList.add('open'); });
 document.getElementById('closeJson').addEventListener('click', () => document.getElementById('jsonModal').classList.remove('open'));
-document.getElementById('jsonModal').addEventListener('click', e => { if (e.target === document.getElementById('jsonModal')) document.getElementById('jsonModal').classList.remove('open'); });
+// backdrop click removed — close only via ✕ button or Escape
 document.getElementById('validateJson').addEventListener('click', () => validateEditor('sitesEditor', 'sitesError'));
 document.getElementById('applyJson').addEventListener('click', () => {
     if (!validateEditor('sitesEditor', 'sitesError', true)) return;
@@ -390,7 +390,7 @@ function syncUnitsJsonEditor() {
 
 document.getElementById('showUnitsJsonBtn').addEventListener('click', () => { syncUnitsJsonEditor(); document.getElementById('unitsJsonModal').classList.add('open'); });
 document.getElementById('closeUnitsJson').addEventListener('click', () => document.getElementById('unitsJsonModal').classList.remove('open'));
-document.getElementById('unitsJsonModal').addEventListener('click', e => { if (e.target === document.getElementById('unitsJsonModal')) document.getElementById('unitsJsonModal').classList.remove('open'); });
+// backdrop click removed — close only via ✕ button or Escape
 document.getElementById('validateUnitsJson').addEventListener('click', () => validateEditor('unitsEditor', 'unitsError'));
 document.getElementById('applyUnitsJson').addEventListener('click', () => {
     if (!validateEditor('unitsEditor', 'unitsError', true)) return;
@@ -516,3 +516,88 @@ function showToast(msg, type = '') {
 function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
 init();
+// Закрытие модалов по Escape
+document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    document.getElementById('jsonModal').classList.remove('open');
+    document.getElementById('unitsJsonModal').classList.remove('open');
+    const diff = document.getElementById('selectorDiffModal');
+    if (diff) diff.classList.remove('open');
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// SELECTOR DIFF MODAL
+// ═══════════════════════════════════════════════════════════════════════════════
+
+function renderDiffModal(data) {
+    const { siteName, current, suggested, selectorStatus } = data;
+
+    document.getElementById('diffSiteName').textContent = siteName;
+
+    // Статус-строка
+    const statusRow = document.getElementById('diffStatusRow');
+    statusRow.innerHTML = ['tile','price','title','link'].map(k => {
+        const st = selectorStatus?.[k] || 'ok';
+        const label = { ok: '✅ OK', broken: '❌ Сломан', missing: '⚠️ Не задан' }[st] || st;
+        return `<span class="diff-status-item"><b>${k}:</b> <span class="diff-badge ${st}">${label}</span></span>`;
+    }).join('');
+
+    // Генерируем JSON-строки для обеих сторон
+    const currentObj = { [siteName]: { domains: [data.domain], ...current } };
+    const suggestedObj = { [siteName]: { domains: [data.domain], ...suggested } };
+    const currentLines = JSON.stringify(currentObj, null, 2).split('\n');
+    const suggestedLines = JSON.stringify(suggestedObj, null, 2).split('\n');
+
+    function renderDiffLines(container, lines, otherLines, side) {
+        container.innerHTML = '';
+        lines.forEach((line, i) => {
+            const span = document.createElement('span');
+            span.className = 'diff-line';
+            span.textContent = line;
+            const other = otherLines[i];
+            if (other === undefined) {
+                span.classList.add(side === 'current' ? 'removed' : 'added');
+            } else if (line !== other) {
+                span.classList.add(side === 'current' ? 'changed-old' : 'changed-new');
+            }
+            container.appendChild(span);
+        });
+    }
+
+    renderDiffLines(document.getElementById('diffCurrentEditor'), currentLines, suggestedLines, 'current');
+    renderDiffLines(document.getElementById('diffSuggestedEditor'), suggestedLines, currentLines, 'suggested');
+
+    // Синхронизация скролла
+    const curEl = document.getElementById('diffCurrentEditor');
+    const sugEl = document.getElementById('diffSuggestedEditor');
+    curEl.onscroll = () => { sugEl.scrollTop = curEl.scrollTop; };
+    sugEl.onscroll = () => { curEl.scrollTop = sugEl.scrollTop; };
+
+    document.getElementById('selectorDiffModal').classList.add('open');
+
+    // Применить предложенные
+    document.getElementById('diffApplyBtn').onclick = () => {
+        const site = currentSites[siteName] || {};
+        currentSites[siteName] = { ...site, domains: [data.domain], ...suggested };
+        renderSiteList();
+        markChanged();
+        document.getElementById('selectorDiffModal').classList.remove('open');
+        showToast('✓ Селекторы обновлены', 'success');
+        chrome.storage.local.remove('_selectorDiffPending');
+    };
+}
+
+document.getElementById('closeDiffModal').addEventListener('click', () => {
+    document.getElementById('selectorDiffModal').classList.remove('open');
+    chrome.storage.local.remove('_selectorDiffPending');
+});
+
+// При загрузке страницы проверяем есть ли pending diff
+chrome.storage.local.get('_selectorDiffPending', result => {
+    if (result._selectorDiffPending) {
+        // Небольшая задержка чтобы страница успела загрузиться
+        setTimeout(() => {
+            renderDiffModal(result._selectorDiffPending);
+        }, 400);
+    }
+});
