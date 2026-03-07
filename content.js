@@ -1078,6 +1078,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     const tabSearch = document.createElement('button');
     tabSearch.textContent = '📦 Поиск';
+    tabSearch.title = 'Карточки, найденные на текущей странице сайта';
     tabSearch.style.cssText = `
     padding: 6px 16px; border: none; border-radius: 6px; cursor: pointer;
     font-weight: bold; font-size: 14px;
@@ -1086,6 +1087,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     const tabSaved = document.createElement('button');
     tabSaved.textContent = '🔖 Сохранённые';
+    tabSaved.title = 'Карточки, которые вы сохранили вручную — хранятся между сессиями';
     tabSaved.style.cssText = `
     padding: 6px 16px; border: none; border-radius: 6px; cursor: pointer;
     font-weight: bold; font-size: 14px;
@@ -1346,12 +1348,17 @@ function createSortedProductsPopup(mode = 'asc') {
         return btn;
     }
 
-    const sortBtns = [
-        ['asc', '💰 Цена ↑'],
-        ['desc', '💰 Цена ↓'],
-        ['per-gram-asc', '⚖️ Цена/вел. ↑'],
-        ['per-gram-desc', '⚖️ Цена/вел. ↓'],
-    ].map(([m, label]) => [m, createSortBtn(m, label)]);
+    const sortBtnDefs = [
+        ['asc',          '💰 Цена ↑',        'Сортировать по цене от меньшей к большей'],
+        ['desc',         '💰 Цена ↓',        'Сортировать по цене от большей к меньшей'],
+        ['per-gram-asc', '⚖️ Цена/вел. ↑', 'Сортировать по цене за единицу (г/мл/шт…) от меньшей к большей\nТовары без величины — в конце'],
+        ['per-gram-desc','⚖️ Цена/вел. ↓', 'Сортировать по цене за единицу (г/мл/шт…) от большей к меньшей\nТовары без величины — в конце'],
+    ];
+    const sortBtns = sortBtnDefs.map(([m, label, tip]) => {
+        const btn = createSortBtn(m, label);
+        btn.title = tip;
+        return [m, btn];
+    });
 
     sortBtns.forEach(([, btn]) => sortRow.appendChild(btn));
     sortRow.prepend(sortLabel);
@@ -1613,6 +1620,7 @@ function createSortedProductsPopup(mode = 'asc') {
     cursor: pointer; font-size: 12px; font-weight: bold;
     background: #888; color: white; transition: all 0.15s;
 `;
+    toggleAllBtn.title = 'Включить или выключить все фильтры по типу товара сразу';
     toggleAllBtn.addEventListener('click', () => {
         const allOn = Object.values(typeFilter).every(v => v);
         const newState = !allOn;
@@ -1641,19 +1649,28 @@ function createSortedProductsPopup(mode = 'asc') {
     }
     typeFilter.none = true;
 
+    const typeTipMap = {
+        length: 'Товары, у которых в названии есть длина\n(см, м, мм…) — напр. «кабель 5м»',
+        volume: 'Товары, у которых в названии есть объём\n(мл, л, л…) — напр. «шампунь 500мл»',
+        weight: 'Товары, у которых в названии есть масса\n(г, кг…) — напр. «корм 2кг»',
+        pieces: 'Товары, у которых в названии есть штучность\n(шт, упак, таб…) — напр. «таблетки 30шт»',
+    };
     for (const [category, config] of Object.entries(UNITS)) {
         const btn = createTypeBtn(category, config.label);
+        if (typeTipMap[category]) btn.title = typeTipMap[category];
         typeBtns[category] = btn;
         typeRow.appendChild(btn);
     }
 
 
     const btnNone = createTypeBtn('none', '❓ Без величины');
+    btnNone.title = 'Товары, у которых в названии не найдена\nни одна единица измерения';
     typeBtns.none = btnNone;
     typeRow.appendChild(btnNone);
 
     typeFilter.noPrice = true;
     const btnNoPrice = createTypeBtn('noPrice', '🚫 Без цены');
+    btnNoPrice.title = 'Товары, у которых не удалось распознать цену\n(цена отсутствует или скрыта)';
     typeBtns.noPrice = btnNoPrice;
     typeRow.appendChild(btnNoPrice);
 
@@ -1685,6 +1702,7 @@ function createSortedProductsPopup(mode = 'asc') {
     background: #2196F3; color: white; transition: all 0.15s;
 `;
     priceFilterByUnit = false;
+    priceUnitToggle.title = '💰 по цене — фильтровать по полной цене товара\n⚖️ по величине — фильтровать по цене за единицу (г/мл/шт…)\nНажмите для переключения режима';
     priceUnitToggle.addEventListener('click', () => {
         priceFilterByUnit = !priceFilterByUnit;
         priceUnitToggle.textContent = priceFilterByUnit ? '⚖️ по величине' : '💰 по цене';
@@ -1719,6 +1737,61 @@ function createSortedProductsPopup(mode = 'asc') {
         priceMin.placeholder = min.toFixed(priceFilterByUnit ? 2 : 0);
         priceMax.placeholder = max.toFixed(priceFilterByUnit ? 2 : 0);
     }
+
+    // ── Кнопка «Сбросить всё» ──
+    const resetFiltersBtn = document.createElement('button');
+    resetFiltersBtn.textContent = '↺ Сбросить';
+    resetFiltersBtn.title = 'Сбросить все фильтры и сортировку к значениям по умолчанию:\n• Сортировка: Цена ↑\n• Все типы товаров включены\n• Диапазон цены очищен\n• Поисковая строка очищена\n• Режим: по цене';
+    resetFiltersBtn.style.cssText = `
+        padding: 4px 10px; border: 1px solid #bbb; border-radius: 14px;
+        cursor: pointer; font-size: 11px; font-weight: 500;
+        background: #f5f5f5; color: #666; transition: all 0.15s;
+        margin-left: auto; white-space: nowrap; flex-shrink: 0;
+    `;
+    resetFiltersBtn.addEventListener('mouseenter', () => {
+        resetFiltersBtn.style.background = '#e0e0e0';
+        resetFiltersBtn.style.color = '#333';
+        resetFiltersBtn.style.borderColor = '#999';
+    });
+    resetFiltersBtn.addEventListener('mouseleave', () => {
+        resetFiltersBtn.style.background = '#f5f5f5';
+        resetFiltersBtn.style.color = '#666';
+        resetFiltersBtn.style.borderColor = '#bbb';
+    });
+    resetFiltersBtn.addEventListener('click', () => {
+        // Сброс сортировки
+        currentMode = 'asc';
+        sortBtns.forEach(([bm, b]) => {
+            b.style.background = bm === 'asc' ? '#2196F3' : 'transparent';
+            b.style.color = bm === 'asc' ? 'white' : '#2196F3';
+        });
+        // Сброс фильтров типов
+        for (const key of Object.keys(typeFilter)) typeFilter[key] = true;
+        for (const [cat, btn] of Object.entries(typeBtns)) {
+            btn.style.background = '#4CAF50';
+            btn.style.color = 'white';
+        }
+        toggleAllBtn.textContent = '✓ Все';
+        toggleAllBtn.style.background = '#888';
+        toggleAllBtn.style.color = 'white';
+        // Сброс диапазона цены
+        priceMin.value = '';
+        priceMax.value = '';
+        // Сброс режима фильтра (цена/величина)
+        if (priceFilterByUnit) {
+            priceFilterByUnit = false;
+            priceUnitToggle.textContent = '💰 по цене';
+            priceUnitToggle.style.background = '#2196F3';
+            priceUnitToggle.style.borderColor = '#2196F3';
+        }
+        // Сброс строки поиска
+        searchInput.value = '';
+        // Сброс кэша групп
+        _searchGroupCache = null;
+        _savedGroupCache = null;
+        applyFilters();
+    });
+    sortRow.appendChild(resetFiltersBtn);
 
     header.appendChild(topRow);
     header.appendChild(sortRow);
