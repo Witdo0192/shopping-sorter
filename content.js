@@ -1460,12 +1460,14 @@ function createSortedProductsPopup(mode = 'asc') {
         groupBtn.style.color = groupingActive ? '#fff' : '#555';
         groupBtn.style.borderColor = groupingActive ? '#2196F3' : '#ccc';
         imgSearchBtn.style.display = groupingActive ? '' : 'none';
+        imgPasteBtn.style.display = groupingActive ? '' : 'none';
         layoutBtn.style.display = groupingActive ? '' : 'none';
         if (!groupingActive) {
             imgSearchBtn.textContent = '🖼 По картинке';
             imgSearchBtn.style.background = '#fff';
             imgSearchBtn.style.borderColor = '#ccc';
             imgSearchBtn.style.color = '#555';
+            imgPasteBtn.title = 'Вставить картинку из буфера обмена (Ctrl+V)\nСкопируйте картинку и нажмите эту кнопку или Ctrl+V';
         }
     }
 
@@ -1497,35 +1499,86 @@ function createSortedProductsPopup(mode = 'asc') {
     imgInput.accept = 'image/*';
     imgInput.style.display = 'none';
 
+    // Общая функция обработки изображения из любого источника
+    async function processReferenceImage(blob) {
+        const url = URL.createObjectURL(blob);
+        referenceImgSrc = url;
+        imgSearchBtn.textContent = '⏳ Анализ...';
+        imgSearchBtn.disabled = true;
+        imgPasteBtn.disabled = true;
+        try {
+            const imgData = await getImageDataFromSrc(url);
+            referenceFeatures = { phash: computePHash(imgData), hist: computeColorHistogram(imgData) };
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+        imgSearchBtn.textContent = '🖼 По картинке ✓';
+        imgSearchBtn.style.background = '#e8f5e9';
+        imgSearchBtn.style.borderColor = '#81c784';
+        imgSearchBtn.style.color = '#2e7d32';
+        imgSearchBtn.disabled = false;
+        imgPasteBtn.disabled = false;
+        imgPasteBtn.title = 'Вставить картинку из буфера обмена (Ctrl+V)\n✓ Последнее изображение применено';
+        invalidateGroupCache();
+        if (activeTab === 'search') renderTiles(getFilteredAndSorted(searchInput.value));
+        else renderSavedTiles();
+    }
+
     imgSearchBtn.addEventListener('click', () => imgInput.click());
 
     imgInput.addEventListener('change', async () => {
         const file = imgInput.files[0];
         if (!file) return;
         imgInput.value = '';
-        const url = URL.createObjectURL(file);
-        referenceImgSrc = url;
+        await processReferenceImage(file);
+    });
 
-        imgSearchBtn.textContent = '⏳ Анализ...';
-        imgSearchBtn.disabled = true;
+    // Кнопка «вставить из буфера»
+    const imgPasteBtn = document.createElement('button');
+    imgPasteBtn.textContent = '📋';
+    imgPasteBtn.title = 'Вставить картинку из буфера обмена (Ctrl+V)\nСкопируйте картинку и нажмите эту кнопку или Ctrl+V';
+    imgPasteBtn.style.cssText = btnCSS + 'display:none; padding:5px 8px;';
 
-        const imgData = await getImageDataFromSrc(url);
-        referenceFeatures = { phash: computePHash(imgData), hist: computeColorHistogram(imgData) };
-        URL.revokeObjectURL(url);
+    async function pasteImageFromClipboard() {
+        try {
+            const items = await navigator.clipboard.read();
+            for (const item of items) {
+                const imgType = item.types.find(t => t.startsWith('image/'));
+                if (imgType) {
+                    const blob = await item.getType(imgType);
+                    await processReferenceImage(blob);
+                    return;
+                }
+            }
+            showNotification('⚠️ В буфере нет изображения. Скопируйте картинку и попробуйте снова.');
+        } catch (e) {
+            // Fallback: попросить пользователя нажать Ctrl+V в поле
+            showNotification('⚠️ Нет доступа к буферу. Нажмите Ctrl+V в любом месте панели.');
+        }
+    }
 
-        imgSearchBtn.textContent = '🖼 По картинке ✓';
-        imgSearchBtn.style.background = '#e8f5e9';
-        imgSearchBtn.style.borderColor = '#81c784';
-        imgSearchBtn.style.color = '#2e7d32';
-        imgSearchBtn.disabled = false;
+    imgPasteBtn.addEventListener('click', pasteImageFromClipboard);
 
-        invalidateGroupCache();
-        if (activeTab === 'search') renderTiles(getFilteredAndSorted(searchInput.value));
-        else renderSavedTiles();
+    // Глобальный Ctrl+V / paste на popup
+    popup.addEventListener('paste', async (e) => {
+        if (!groupingActive) return;
+        const items = e.clipboardData?.items;
+        if (!items) return;
+        for (const item of items) {
+            if (item.type.startsWith('image/')) {
+                const blob = item.getAsFile();
+                if (blob) {
+                    e.preventDefault();
+                    await processReferenceImage(blob);
+                    return;
+                }
+            }
+        }
     });
 
     scaleWrap.appendChild(groupBtn);
     scaleWrap.appendChild(imgSearchBtn);
+    scaleWrap.appendChild(imgPasteBtn);
     scaleWrap.appendChild(layoutBtn);
     scaleWrap.appendChild(imgInput);
 
