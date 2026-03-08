@@ -1096,7 +1096,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     // Верхняя строка
     const topRow = document.createElement('div');
-    topRow.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:10px;';
+    topRow.style.cssText = 'display:flex; align-items:center; gap:6px;';
 
     const tabSearch = document.createElement('button');
     tabSearch.textContent = '📦 Поиск';
@@ -1117,7 +1117,7 @@ function createSortedProductsPopup(mode = 'asc') {
 `;
 
     const tabsRow = document.createElement('div');
-    tabsRow.style.cssText = 'display:flex; gap:8px; align-items:center;';
+    tabsRow.style.cssText = 'display:flex; gap:8px; align-items:center; flex-shrink:0;';
     tabsRow.appendChild(tabSearch);
     tabsRow.appendChild(tabSaved);
 
@@ -1169,7 +1169,7 @@ function createSortedProductsPopup(mode = 'asc') {
     tabSaved.addEventListener('click', () => switchTab('saved'));
 
     const counter = document.createElement('span');
-    counter.style.cssText = 'font-size:14px; color:#666;';
+    counter.style.cssText = 'font-size:14px; color:#666; flex:1; text-align:center; white-space:nowrap;';
 
     const closeBtn = document.createElement('button');
     closeBtn.textContent = '✕ Закрыть';
@@ -1481,12 +1481,17 @@ function createSortedProductsPopup(mode = 'asc') {
         showNotification(`✅ Обновлено ${count} картинок в сохранённых`);
     });
 
+    // Группа служебных кнопок — всегда занимает одинаковое место, не двигает counter
+    const toolBtnGroup = document.createElement('div');
+    toolBtnGroup.style.cssText = 'display:flex; align-items:center; gap:2px; flex-shrink:0;';
+    toolBtnGroup.appendChild(refreshSearchImgBtn);
+    toolBtnGroup.appendChild(refreshSavedImgBtn);
+    toolBtnGroup.appendChild(diagBtn);
+    toolBtnGroup.appendChild(debugBtn);
+
     topRow.appendChild(tabsRow);
     topRow.appendChild(counter);
-    topRow.appendChild(refreshSearchImgBtn);
-    topRow.appendChild(refreshSavedImgBtn);
-    topRow.appendChild(diagBtn);
-    topRow.appendChild(debugBtn);
+    topRow.appendChild(toolBtnGroup);
     topRow.appendChild(closeBtn);
 
     // Строка сортировки
