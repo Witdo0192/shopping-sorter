@@ -156,6 +156,45 @@ function detectTilesHeuristic() {
 
     if (!tileSel || !tileCards) return null;
 
+    // ── Шаг 5б: поднимаемся вверх до «верхнего» элемента карточки ───────────
+    // Идея: tile должен быть прямым потомком контейнера-сетки.
+    // Идём от найденной карточки вверх: пока родитель содержит ≥3 siblings
+    // с ценой и ссылкой — значит мы ещё внутри карточки, поднимаемся выше.
+    // Останавливаемся когда родитель перестаёт быть «списком карточек».
+    function liftToContainer(card) {
+        let cur = card;
+        while (cur.parentElement && cur.parentElement.tagName !== 'BODY') {
+            const parent = cur.parentElement;
+            // Считаем сколько прямых детей родителя похожи на карточки
+            const siblings = [...parent.children].filter(ch =>
+                ch !== cur &&
+                PRICE_RE.test(ch.textContent) &&
+                !!ch.querySelector('a[href]')
+            );
+            // Если родитель содержит ≥2 других карточек — он контейнер, cur = нужный tile
+            if (siblings.length >= 2) return cur;
+            // Иначе поднимаемся
+            cur = parent;
+        }
+        return card; // fallback
+    }
+
+    const liftedCard = liftToContainer(tileCards[0]);
+    if (liftedCard !== tileCards[0]) {
+        const liftedSel = buildSel(liftedCard);
+        if (liftedSel) {
+            try {
+                const liftedAll = [...document.querySelectorAll(liftedSel)];
+                if (liftedAll.length >= 2 &&
+                    liftedAll.filter(c => c.querySelector('a[href]')).length >= liftedAll.length * 0.5 &&
+                    liftedAll.filter(c => PRICE_RE.test(c.textContent)).length >= liftedAll.length * 0.4) {
+                    tileSel   = liftedSel;
+                    tileCards = liftedAll;
+                }
+            } catch {}
+        }
+    }
+
     // ── Шаг 6: ищем дочерние селекторы price / title / link ─────────────────
     const sample = tileCards.slice(0, 20);
 
@@ -1547,7 +1586,22 @@ function createSortedProductsPopup(mode = 'asc') {
             return chosen ? tag + '.' + chosen : tag;
         }
 
-        const tileSel = buildSel(card);
+        const rawTileSel = buildSel(card);
+        // Поднимаемся до прямого потомка контейнера-сетки
+        function liftToContainerP(c) {
+            let cur = c;
+            while (cur.parentElement && cur.parentElement.tagName !== 'BODY') {
+                const parent = cur.parentElement;
+                const siblings = [...parent.children].filter(ch =>
+                    ch !== cur && PRICE_RE.test(ch.textContent) && !!ch.querySelector('a[href]')
+                );
+                if (siblings.length >= 2) return cur;
+                cur = parent;
+            }
+            return c;
+        }
+        const liftedCard = liftToContainerP(card);
+        const tileSel = buildSel(liftedCard) || rawTileSel;
         let allCards = [];
         try { allCards = [...document.querySelectorAll(tileSel)]; } catch {}
 
