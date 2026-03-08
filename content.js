@@ -231,17 +231,51 @@ function detectTilesHeuristic() {
         return valid[0][0];
     })();
 
-    // Заголовок: текстовый элемент без цены, достаточно длинный
+    // Заголовок: текстовый элемент без цены, достаточно длинный.
+    // Исключаем: числа-рейтинги (короткие числа/дроби), счётчики оценок ("60 оценок"),
+    // кнопки, даты доставки и прочие нетекстовые блоки.
+    const RATING_RE = /^\d[\d.,]*$|оцен|отзыв|рейтинг|\bзвезд|\bstar/i;
     const titleSel = findCommonChild(sample, el => {
         if (el.children.length > 2) return false;
         const t = el.textContent.trim();
-        return t.length > 10 && t.length < 300 && !PRICE_RE.test(t);
+        if (t.length <= 10 || t.length >= 300) return false;
+        if (PRICE_RE.test(t)) return false;
+        if (RATING_RE.test(t)) return false;
+        // Не должен быть кнопкой или интерактивным элементом
+        if (['BUTTON','INPUT','SELECT','TEXTAREA'].includes(el.tagName)) return false;
+        return true;
     });
 
-    // Ссылка: a[href] внутри карточки
-    const linkSel = findCommonChild(sample, el =>
-        el.tagName === 'A' && !!el.getAttribute('href')
-    );
+    // Ссылка: a[href] с уникальным href (не одинаковым у всех карточек — например «В корзину»).
+    // Собираем href всех кандидатов и выбираем селектор у которого href уникален в каждой карточке.
+    const linkSel = (() => {
+        const score = new Map(); // sel → { hits, uniqueCount }
+        for (const card of sample) {
+            const links = [...card.querySelectorAll('a[href]')];
+            if (!links.length) continue;
+            for (const a of links) {
+                const href = a.getAttribute('href');
+                if (!href || href === '#' || href === '/lk/basket' || href.startsWith('javascript')) continue;
+                const sel = buildSel(a);
+                if (!sel || sel === tileSel) continue;
+                score.set(sel, (score.get(sel) || 0) + 1);
+            }
+        }
+        if (!score.size) return null;
+        const threshold = Math.max(2, sample.length * 0.4);
+        // Из кандидатов прошедших порог выбираем тот чьи href уникальны (не одинаковые у всех)
+        const valid = [...score.entries()].filter(([, hits]) => hits >= threshold);
+        if (!valid.length) return null;
+        // Проверяем уникальность href: берём первые 5 карточек, смотрим разные ли href
+        for (const [sel] of valid.sort((a, b) => b[1] - a[1])) {
+            const hrefs = sample.slice(0, 5).map(card => {
+                try { return card.querySelector(sel)?.getAttribute('href'); } catch { return null; }
+            }).filter(Boolean);
+            const unique = new Set(hrefs);
+            if (unique.size >= Math.min(3, hrefs.length)) return sel; // ≥3 разных href = уникальные ссылки
+        }
+        return valid[0]?.[0] || null;
+    })();
 
     console.log('🔍 Эвристика результат:', { tileSel, priceSel, titleSel, linkSel, found: tileCards.length });
 
@@ -1548,14 +1582,32 @@ function createSortedProductsPopup(mode = 'asc') {
             const t = el.textContent.trim();
             return PRICE_CLEAN_RE.test(t);
         });
+        const RATING_RE_P = /^\d[\d.,]*$|оцен|отзыв|рейтинг|\bзвезд|\bstar/i;
         const titleSel = findChild(allCards.length >= 2 ? allCards : [card], el => {
             if (el.children.length > 2) return false;
+            if (['BUTTON','INPUT','SELECT'].includes(el.tagName)) return false;
             const t = el.textContent.trim();
-            return t.length > 10 && t.length < 300 && !PRICE_RE.test(t);
+            return t.length > 10 && t.length < 300 && !PRICE_RE.test(t) && !RATING_RE_P.test(t);
         });
-        const linkSel = findChild(allCards.length >= 2 ? allCards : [card], el =>
-            el.tagName === 'A' && !!el.getAttribute('href')
-        );
+        // Ссылка с уникальным href
+        const cards4link = allCards.length >= 2 ? allCards : [card];
+        const linkScore = new Map();
+        for (const c of cards4link) {
+            for (const a of c.querySelectorAll('a[href]')) {
+                const href = a.getAttribute('href');
+                if (!href || href === '#' || href === '/lk/basket' || href.startsWith('javascript')) continue;
+                const s = buildSel(a);
+                if (s && s !== tileSel) linkScore.set(s, (linkScore.get(s) || 0) + 1);
+            }
+        }
+        const linkThreshold = Math.max(2, cards4link.length * 0.4);
+        const linkCandidates = [...linkScore.entries()].filter(([,h]) => h >= linkThreshold).sort((a,b) => b[1]-a[1]);
+        let linkSel = null;
+        for (const [sel] of linkCandidates) {
+            const hrefs = cards4link.slice(0,5).map(c => { try { return c.querySelector(sel)?.getAttribute('href'); } catch { return null; } }).filter(Boolean);
+            if (new Set(hrefs).size >= Math.min(3, hrefs.length)) { linkSel = sel; break; }
+        }
+        linkSel = linkSel || linkCandidates[0]?.[0] || null;
 
         const suggestion = { tile: tileSel, price: priceSel, title: titleSel, link: linkSel || 'a[href]' };
         showPickerResult(card, suggestion, null, allCards.length);
