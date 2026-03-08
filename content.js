@@ -1539,6 +1539,7 @@ function createSortedProductsPopup(mode = 'asc') {
         function pickerMouseOver(e) {
             const el = e.target;
             if (el === pickerOverlay || el === pickerHighlight || pickerOverlay.contains(el)) return;
+            if (popup.contains(el)) return;
             const rect = el.getBoundingClientRect();
             pickerHighlight.style.display = 'block';
             pickerHighlight.style.left   = rect.left   + 'px';
@@ -1548,16 +1549,21 @@ function createSortedProductsPopup(mode = 'asc') {
         }
 
         function pickerClick(e) {
+            // Игнорируем клики по нашему overlay-подсказке и свёрнутому popup
             if (pickerOverlay.contains(e.target)) return;
+            if (popup.contains(e.target)) return;
             e.preventDefault();
-            e.stopPropagation();
+            e.stopImmediatePropagation();
             const el = e.target;
             stopCardPicker();
             onPicked(el);
         }
 
         function pickerKeyDown(e) {
-            if (e.key === 'Escape') { stopCardPicker(); }
+            if (e.key === 'Escape') {
+                e.stopImmediatePropagation();
+                stopCardPicker();
+            }
         }
 
         document.addEventListener('mouseover', pickerMouseOver, true);
@@ -4470,10 +4476,16 @@ function createSortedProductsPopup(mode = 'asc') {
         popup.style.overflow = 'hidden';
         popup.style.pointerEvents = 'auto';
         popup.style.margin = '0 0 0 24px';
-        // Скрываем всё кроме topRow
+        // Скрываем всё в popup кроме header, внутри header — только topRow
         [...popup.children].forEach(ch => {
             if (ch !== header) ch.style.display = 'none';
         });
+        [...header.children].forEach(ch => {
+            if (ch !== topRow) ch.style.display = 'none';
+        });
+        // Компактный вид topRow
+        header.style.padding = '8px 14px';
+        header.style.borderBottom = 'none';
         // Меняем кнопку
         minimizeBtn.textContent = '⬆ Развернуть';
         minimizeBtn.title = 'Развернуть панель';
@@ -4500,6 +4512,9 @@ function createSortedProductsPopup(mode = 'asc') {
         popup.style.margin = '';
         // Показываем всё
         [...popup.children].forEach(ch => { ch.style.display = ''; });
+        [...header.children].forEach(ch => { ch.style.display = ''; });
+        header.style.padding = '';
+        header.style.borderBottom = '';
         minimizeBtn.textContent = '— Свернуть';
         minimizeBtn.title = 'Свернуть панель (можно кликнуть на страницу)';
     }
@@ -4527,10 +4542,10 @@ function createSortedProductsPopup(mode = 'asc') {
     closeBtn.onclick = closePopup;
 
     function escHandler(e) {
-        if (e.key === 'Escape') {
-            if (isMinimized) restorePopup();
-            else closePopup();
-        }
+        if (e.key !== 'Escape') return;
+        if (pickerActive) return; // picker сам обработает Esc
+        if (isMinimized) restorePopup();
+        else closePopup();
     }
     document.addEventListener('keydown', escHandler);
 
