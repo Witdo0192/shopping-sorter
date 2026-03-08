@@ -1489,29 +1489,68 @@ function createSortedProductsPopup(mode = 'asc') {
     let pickerActive = false;
     let pickerHighlight = null;
     let pickerOverlay = null;
+    let _pickerOnPicked = null;
+
+    // Обработчики объявлены на уровне замыкания — одни и те же экземпляры
+    // для addEventListener и removeEventListener
+    function _pickerMouseOver(e) {
+        if (!pickerActive) return;
+        const el = e.target;
+        if (!pickerOverlay || !pickerHighlight) return;
+        if (pickerOverlay.contains(el) || popup.contains(el) || el === pickerHighlight) return;
+        const rect = el.getBoundingClientRect();
+        pickerHighlight.style.display = 'block';
+        pickerHighlight.style.left   = rect.left   + 'px';
+        pickerHighlight.style.top    = rect.top    + 'px';
+        pickerHighlight.style.width  = rect.width  + 'px';
+        pickerHighlight.style.height = rect.height + 'px';
+    }
+
+    function _pickerClick(e) {
+        if (!pickerActive) return;
+        console.log('🖱 picker click', e.target, 'overlay:', pickerOverlay?.contains(e.target), 'popup:', popup.contains(e.target));
+        if (pickerOverlay && pickerOverlay.contains(e.target)) return;
+        if (popup.contains(e.target)) return;
+        if (miniBar.contains(e.target)) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const el = e.target;
+        const cb = _pickerOnPicked;
+        stopCardPicker();
+        if (cb) cb(el);
+    }
+
+    function _pickerKeyDown(e) {
+        if (!pickerActive) return;
+        console.log('🖱 picker keydown', e.key);
+        if (e.key === 'Escape') {
+            e.stopImmediatePropagation();
+            stopCardPicker();
+        }
+    }
 
     function stopCardPicker() {
         pickerActive = false;
-        document.removeEventListener('mouseover', pickerMouseOver, true);
-        document.removeEventListener('click',     pickerClick,     true);
-        document.removeEventListener('keydown',   pickerKeyDown,   true);
+        _pickerOnPicked = null;
+        document.removeEventListener('mouseover', _pickerMouseOver, true);
+        document.removeEventListener('click',     _pickerClick,     true);
+        document.removeEventListener('keydown',   _pickerKeyDown,   true);
         if (pickerHighlight) { pickerHighlight.remove(); pickerHighlight = null; }
         if (pickerOverlay)   { pickerOverlay.remove();   pickerOverlay = null; }
-        // Разворачиваем popup обратно
         restorePopup();
     }
 
     function startCardPicker(onPicked) {
         if (pickerActive) { stopCardPicker(); return; }
         pickerActive = true;
+        _pickerOnPicked = onPicked;
 
-        // Полупрозрачный экран-подсказка поверх страницы (не popup)
+        // Подсказка внизу экрана
         pickerOverlay = document.createElement('div');
         pickerOverlay.style.cssText = `
             position:fixed; top:0; left:0; right:0; bottom:0; z-index:2147483640;
             pointer-events:none;
         `;
-        // Нижняя полоска с инструкцией
         const hint = document.createElement('div');
         hint.style.cssText = `
             position:absolute; bottom:0; left:0; right:0;
@@ -1520,7 +1559,7 @@ function createSortedProductsPopup(mode = 'asc') {
             text-align:center; letter-spacing:0.2px;
             box-shadow:0 -2px 12px rgba(0,0,0,0.2);
         `;
-        hint.textContent = '🖱 Наведите на карточку товара и кликните • Esc — отмена';
+        hint.textContent = '🖱 Кликните на карточку товара • Esc — отмена';
         pickerOverlay.appendChild(hint);
         document.body.appendChild(pickerOverlay);
 
@@ -1533,42 +1572,11 @@ function createSortedProductsPopup(mode = 'asc') {
         `;
         document.body.appendChild(pickerHighlight);
 
-        // Сворачиваем popup чтобы не мешал взаимодействовать со страницей
         minimizePopup();
 
-        function pickerMouseOver(e) {
-            const el = e.target;
-            if (el === pickerOverlay || el === pickerHighlight || pickerOverlay.contains(el)) return;
-            if (popup.contains(el)) return;
-            const rect = el.getBoundingClientRect();
-            pickerHighlight.style.display = 'block';
-            pickerHighlight.style.left   = rect.left   + 'px';
-            pickerHighlight.style.top    = rect.top    + 'px';
-            pickerHighlight.style.width  = rect.width  + 'px';
-            pickerHighlight.style.height = rect.height + 'px';
-        }
-
-        function pickerClick(e) {
-            // Игнорируем клики по нашему overlay-подсказке и свёрнутому popup
-            if (pickerOverlay.contains(e.target)) return;
-            if (popup.contains(e.target)) return;
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            const el = e.target;
-            stopCardPicker();
-            onPicked(el);
-        }
-
-        function pickerKeyDown(e) {
-            if (e.key === 'Escape') {
-                e.stopImmediatePropagation();
-                stopCardPicker();
-            }
-        }
-
-        document.addEventListener('mouseover', pickerMouseOver, true);
-        document.addEventListener('click',     pickerClick,     true);
-        document.addEventListener('keydown',   pickerKeyDown,   true);
+        document.addEventListener('mouseover', _pickerMouseOver, true);
+        document.addEventListener('click',     _pickerClick,     true);
+        document.addEventListener('keydown',   _pickerKeyDown,   true);
     }
 
     // Анализирует кликнутый элемент как потенциальную карточку и показывает превью
@@ -4454,88 +4462,60 @@ function createSortedProductsPopup(mode = 'asc') {
 
     let isMinimized = false;
 
+    // Мини-попап: только две кнопки 🗖 ✕ в правом нижнем углу
+    const miniBar = document.createElement('div');
+    miniBar.style.cssText = `
+        display:none; position:fixed; bottom:16px; left:16px; z-index:2147483645;
+        background:#fff; border-radius:8px; box-shadow:0 4px 20px rgba(0,0,0,0.25);
+        padding:6px 8px; gap:4px; align-items:center; pointer-events:auto;
+        font-family:sans-serif;
+    `;
+    const miniRestoreBtn = document.createElement('button');
+    miniRestoreBtn.textContent = '🗖';
+    miniRestoreBtn.title = 'Развернуть';
+    miniRestoreBtn.style.cssText = 'font-size:18px;background:none;border:none;cursor:pointer;padding:2px 6px;line-height:1;';
+    const miniCloseBtn = document.createElement('button');
+    miniCloseBtn.textContent = '✕';
+    miniCloseBtn.title = 'Закрыть';
+    miniCloseBtn.style.cssText = 'font-size:14px;background:none;border:none;cursor:pointer;padding:2px 6px;line-height:1;color:#888;';
+    miniBar.appendChild(miniRestoreBtn);
+    miniBar.appendChild(miniCloseBtn);
+    document.body.appendChild(miniBar);
+    miniRestoreBtn.onclick = () => restorePopup();
+    miniCloseBtn.onclick = () => closePopup();
+
     function minimizePopup() {
         if (isMinimized) return;
         isMinimized = true;
-        // Восстанавливаем скролл страницы — чтобы можно было взаимодействовать
         document.body.style.position = '';
         document.body.style.top = '';
         document.body.style.width = '';
         window.scrollTo(0, scrollY);
-        // Overlay — прозрачный, не блокирует клики
-        overlay.style.background = 'none';
-        overlay.style.backdropFilter = 'none';
-        overlay.style.alignItems = 'flex-end';
-        overlay.style.justifyContent = 'flex-start';
-        overlay.style.pointerEvents = 'none';
-        // Popup — узкая полоска внизу слева
-        popup.style.width = 'auto';
-        popup.style.height = 'auto';
-        popup.style.maxWidth = '340px';
-        popup.style.borderRadius = '10px 10px 0 0';
-        popup.style.overflow = 'hidden';
-        popup.style.pointerEvents = 'auto';
-        popup.style.margin = '0 0 0 24px';
-        // Скрываем всё в popup кроме header, внутри header — только topRow
-        [...popup.children].forEach(ch => {
-            if (ch !== header) ch.style.display = 'none';
-        });
-        [...header.children].forEach(ch => {
-            if (ch !== topRow) ch.style.display = 'none';
-        });
-        // Компактный вид topRow
-        header.style.padding = '8px 14px';
-        header.style.borderBottom = 'none';
-        // Меняем кнопку
-        minimizeBtn.textContent = '⬆ Развернуть';
-        minimizeBtn.title = 'Развернуть панель';
+        overlay.style.display = 'none';
+        miniBar.style.display = 'flex';
     }
 
     function restorePopup() {
         if (!isMinimized) return;
         isMinimized = false;
-        // Блокируем скролл снова
         document.body.style.cssText += `position:fixed;top:-${scrollY}px;width:100%;`;
-        // Overlay обратно
-        overlay.style.background = 'rgba(0,0,0,0.7)';
-        overlay.style.backdropFilter = 'blur(5px)';
-        overlay.style.alignItems = 'center';
-        overlay.style.justifyContent = 'center';
-        overlay.style.pointerEvents = '';
-        // Popup обратно
-        popup.style.width = '95vw';
-        popup.style.maxWidth = '1400px';
-        popup.style.height = '90vh';
-        popup.style.borderRadius = '12px';
-        popup.style.overflow = 'hidden';
-        popup.style.pointerEvents = '';
-        popup.style.margin = '';
-        // Показываем всё
-        [...popup.children].forEach(ch => { ch.style.display = ''; });
-        [...header.children].forEach(ch => { ch.style.display = ''; });
-        header.style.padding = '';
-        header.style.borderBottom = '';
+        overlay.style.display = '';
+        miniBar.style.display = 'none';
         minimizeBtn.textContent = '— Свернуть';
-        minimizeBtn.title = 'Свернуть панель (можно кликнуть на страницу)';
     }
 
     minimizeBtn.onclick = () => isMinimized ? restorePopup() : minimizePopup();
 
     function closePopup() {
-        if (isMinimized) {
-            // Восстанавливаем скролл если свёрнуто (уже восстановлен, но на всякий случай)
-            document.body.style.position = '';
-            document.body.style.top = '';
-            document.body.style.width = '';
-        } else {
-            document.body.style.position = '';
-            document.body.style.top = '';
-            document.body.style.width = '';
-            window.scrollTo(0, scrollY);
-        }
+        document.body.style.position = '';
+        document.body.style.top = '';
+        document.body.style.width = '';
+        if (!isMinimized) window.scrollTo(0, scrollY);
         overlay.remove();
+        miniBar.remove();
         style.remove();
         tileTooltip.remove();
+        if (pickerActive) stopCardPicker();
         document.removeEventListener('keydown', escHandler);
     }
 
