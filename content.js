@@ -72,148 +72,166 @@ async function loadSelectors() {
 // ─── Эвристическое обнаружение карточек без селекторов ────────────────────────
 
 function detectTilesHeuristic() {
-    // ── Шаг 1: находим все элементы с ценой по содержимому ───────────────────
-    const PRICE_RE = /(?:^|\s)(\d[\d\s.,]*)[\s\u00A0]*[₽$€£¥₺₴₸]|[₽$€£¥₺₴₸][\s\u00A0]*(\d[\d\s.,]*)/;
-    const PRICE_RE_STRICT = /^\s*[₽$€£¥₺₴₸]?[\s]?\d[\d\s.,]{0,10}[\s]?[₽$€£¥₺₴₸]?\s*$/;
+    const PRICE_RE = /\d[\d\s\u00A0.,]*[\s\u00A0]*[₽$€£¥₺₴₸]|[₽$€£¥₺₴₸][\s\u00A0]*\d/;
 
-    // Берём все «листовые» текстовые элементы у которых короткий текст с ценой
-    const allEls = [...document.querySelectorAll('*')].filter(el => {
-        if (el.children.length > 2) return false; // не контейнер
+    // ── Шаг 1: все «листовые» элементы с ценой ──────────────────────────────
+    const priceEls = [...document.querySelectorAll('*')].filter(el => {
+        if (el.children.length > 1) return false;
         const t = el.textContent.trim();
-        if (t.length > 40 || t.length < 2) return false;
+        if (t.length < 2 || t.length > 50) return false;
         return PRICE_RE.test(t);
     });
 
-    if (allEls.length < 2) return null;
+    if (priceEls.length < 2) return null;
 
-    // ── Шаг 2: для каждой пары соседних ценовых элементов ищем LCA ──────────
-    // LCA = наименьший общий предок (Lowest Common Ancestor)
-    function getAncestors(el) {
-        const chain = [];
-        let cur = el;
-        while (cur && cur !== document.body) { chain.push(cur); cur = cur.parentElement; }
-        return chain;
-    }
-
-    function lca(a, b) {
-        const setA = new Set(getAncestors(a));
-        let cur = b;
-        while (cur && cur !== document.body) {
-            if (setA.has(cur)) return cur;
+    // ── Шаг 2: от каждого ценового элемента идём вверх до карточки ─────────
+    // Карточка = предок который содержит и ссылку и картинку (или достаточно детей)
+    function walkUpToCard(el) {
+        let cur = el.parentElement;
+        let steps = 0;
+        while (cur && cur.tagName !== 'BODY' && steps < 15) {
+            const hasLink = !!cur.querySelector('a[href]');
+            const hasImg  = !!cur.querySelector('img');
+            // Достаточный признак карточки: есть ссылка + картинка, или ссылка + много детей
+            if (hasLink && (hasImg || cur.children.length >= 3)) return cur;
             cur = cur.parentElement;
+            steps++;
         }
         return null;
     }
 
-    // Считаем частоту каждого элемента как LCA двух ценовых блоков
-    const lcaScore = new Map(); // el → count
-
-    // Чтобы не перебирать O(n²) на больших страницах, берём не более 30 элементов
-    const sample = allEls.slice(0, 30);
-    for (let i = 0; i < sample.length - 1; i++) {
-        for (let j = i + 1; j < sample.length; j++) {
-            const ancestor = lca(sample[i], sample[j]);
-            if (!ancestor) continue;
-            // Глубина LCA: слишком высокий предок (body, main, section) — не карточка
-            const depth = getAncestors(ancestor).length;
-            if (depth < 3) continue; // слишком близко к корню
-            // Размер LCA: не должен быть огромным контейнером со всеми товарами
-            const rect = ancestor.getBoundingClientRect();
-            const area = rect.width * rect.height;
-            if (area > 200000 || area < 1000) continue; // > ~450×450 или < ~30×30
-            lcaScore.set(ancestor, (lcaScore.get(ancestor) || 0) + 1);
-        }
+    // ── Шаг 3: строим стабильный CSS-селектор ────────────────────────────────
+    function buildSel(el) {
+        if (!el) return null;
+        const tag = el.tagName.toLowerCase();
+        if (el.id && /^[a-zA-Z][a-zA-Z-_]*$/.test(el.id)) return '#' + el.id;
+        const stable = [...el.classList].filter(cls =>
+            cls.length > 2 && cls.length < 50 &&
+            !/\d{3,}/.test(cls) &&        // нет 3+ цифр подряд (хэши типа Ab3f9c)
+            !/^[_\d]/.test(cls) &&         // не начинается с _ или цифры
+            !/^j-/.test(cls)               // не служебные j-* (wildberries)
+        );
+        // Предпочитаем классы без BEM-модификатора (--), берём ТОЛЬКО ОДИН —
+        // чтобы не создавать составные селекторы которые не совпадут с частью карточек
+        const noMod = stable.filter(c => !c.includes('--'));
+        const chosen = (noMod.length ? noMod : stable)[0];
+        if (!chosen) return tag;
+        return tag + '.' + chosen;
     }
 
-    if (!lcaScore.size) return null;
+    // ── Шаг 4: группируем карточки по селектору, считаем голоса ─────────────
+    const votes = new Map(); // selector → count
 
-    // ── Шаг 3: выбираем лучшего кандидата на «карточку» ────────────────────
-    // Лучший = наибольший score, при равенстве — более глубокий (конкретный)
-    const sorted = [...lcaScore.entries()].sort((a, b) => {
-        if (b[1] !== a[1]) return b[1] - a[1];
-        return getAncestors(b[0]).length - getAncestors(a[0]).length;
-    });
+    for (const priceEl of priceEls.slice(0, 60)) {
+        const card = walkUpToCard(priceEl);
+        if (!card) continue;
+        const sel = buildSel(card);
+        if (!sel || sel.length < 3) continue;
+        votes.set(sel, (votes.get(sel) || 0) + 1);
+    }
 
-    let tileEl = null;
+    if (!votes.size) return null;
+
+    // ── Шаг 5: выбираем победителя ───────────────────────────────────────────
+    const ranked = [...votes.entries()].sort((a, b) => b[1] - a[1]);
+
     let tileSel = null;
+    let tileCards = null;
 
-    for (const [candidate] of sorted) {
-        const sel = buildMinimalSelector(candidate);
-        if (!sel) continue;
-        try {
-            const found = [...document.querySelectorAll(sel)];
-            // Должно найтись ≥2 карточек, большинство должны содержать ссылку
-            if (found.length < 2) continue;
-            const withLink = found.filter(el => el.querySelector('a[href]')).length;
-            if (withLink < found.length * 0.4) continue;
-            // Дополнительно: большинство должны содержать цену
-            const withPrice = found.filter(el => PRICE_RE.test(el.textContent)).length;
-            if (withPrice < found.length * 0.4) continue;
-            tileEl = candidate;
-            tileSel = sel;
-            break;
-        } catch {}
+    for (const [sel] of ranked) {
+        let found;
+        try { found = [...document.querySelectorAll(sel)]; } catch { continue; }
+        if (found.length < 2) continue;
+        // Большинство карточек должны содержать ссылку и цену
+        const withLink  = found.filter(c => c.querySelector('a[href]')).length;
+        const withPrice = found.filter(c => PRICE_RE.test(c.textContent)).length;
+        if (withLink  < found.length * 0.5) continue;
+        if (withPrice < found.length * 0.4) continue;
+        tileSel = sel;
+        tileCards = found;
+        break;
     }
 
-    if (!tileSel) return null;
+    if (!tileSel || !tileCards) return null;
 
-    // ── Шаг 4: по найденным карточкам определяем дочерние селекторы ─────────
-    const candidates = [...document.querySelectorAll(tileSel)];
+    // ── Шаг 6: ищем дочерние селекторы price / title / link ─────────────────
+    const sample = tileCards.slice(0, 20);
 
-    // Цена: ищем дочерний элемент с ценовым текстом, общий для большинства карточек
-    const priceSel = findCommonChildSelector(candidates, el => {
+    function findCommonChild(cards, predicate) {
+        const score = new Map();
+        for (const card of cards) {
+            const matches = [...card.querySelectorAll('*')].filter(predicate);
+            if (!matches.length) continue;
+            // Самый глубокий подходящий элемент — наиболее специфичный
+            const best = matches[matches.length - 1];
+            const sel = buildSel(best);
+            if (sel && sel !== tileSel) score.set(sel, (score.get(sel) || 0) + 1);
+        }
+        if (!score.size) return null;
+        const [[bestSel, hits]] = [...score.entries()].sort((a, b) => b[1] - a[1]);
+        return hits >= Math.max(2, cards.length * 0.4) ? bestSel : null;
+    }
+
+    // Цена: листовой элемент с ценовым текстом
+    const priceSel = findCommonChild(sample, el => {
+        if (el.children.length > 1) return false;
         const t = el.textContent.trim();
-        return t.length < 40 && PRICE_RE.test(t);
+        return t.length >= 2 && t.length <= 50 && PRICE_RE.test(t);
     });
 
-    // Заголовок: ищем дочерний элемент с длинным текстом (название товара)
-    const titleSel = findCommonChildSelector(candidates, el => {
+    // Заголовок: текстовый элемент без цены, достаточно длинный
+    const titleSel = findCommonChild(sample, el => {
+        if (el.children.length > 2) return false;
         const t = el.textContent.trim();
-        // Не должен содержать цену, текст достаточно длинный
-        return t.length > 8 && t.length < 200 && !PRICE_RE.test(t) && el.children.length <= 3;
+        return t.length > 10 && t.length < 300 && !PRICE_RE.test(t);
     });
 
-    // Ссылка: первый a[href] внутри карточки
-    const linkSel = findCommonChildSelector(candidates, el => el.tagName === 'A' && el.href);
+    // Ссылка: a[href] внутри карточки
+    const linkSel = findCommonChild(sample, el =>
+        el.tagName === 'A' && !!el.getAttribute('href')
+    );
+
+    console.log('🔍 Эвристика результат:', { tileSel, priceSel, titleSel, linkSel, found: tileCards.length });
 
     return {
-        tile: tileSel,
+        tile:  tileSel,
         price: priceSel || '[class*="price"]',
         title: titleSel || '[class*="title"]',
-        link: linkSel || 'a[href]',
+        link:  linkSel  || 'a[href]',
     };
 }
 
-// Строит минимальный CSS-селектор для элемента (тег + классы, или id)
+// Строит минимальный стабильный CSS-селектор для элемента
 function buildMinimalSelector(el) {
-    if (el.id && /^[a-zA-Z]/.test(el.id)) return '#' + el.id;
+    if (!el) return null;
     const tag = el.tagName.toLowerCase();
-    // Берём только «стабильные» классы (без цифр-хэшей, без BEM-модификаторов)
-    const classes = [...el.classList]
-        .filter(cls => cls.length > 2 && cls.length < 60 && !/^[\d_-]/.test(cls) && !/[A-Z]{3}/.test(cls))
-        .slice(0, 2);
-    if (!classes.length) return tag || null;
-    return tag + '.' + classes.join('.');
+    if (el.id && /^[a-zA-Z][a-zA-Z-_]*$/.test(el.id)) return '#' + el.id;
+    const stable = [...el.classList].filter(cls =>
+        cls.length > 2 && cls.length < 50 &&
+        !/\d{3,}/.test(cls) &&
+        !/^[_\d]/.test(cls) &&
+        !/^j-/.test(cls)
+    );
+    const noMod = stable.filter(c => !c.includes('--'));
+    const chosen = (noMod.length ? noMod : stable)[0];
+    if (!chosen) return tag;
+    return tag + '.' + chosen;
 }
 
 // Находит CSS-селектор дочернего элемента, который встречается в большинстве карточек
 function findCommonChildSelector(cards, predicate) {
     if (!cards.length) return null;
     const selScore = new Map();
-
-    for (const card of cards.slice(0, 20)) { // анализируем первые 20 карточек
+    for (const card of cards.slice(0, 20)) {
         const all = [...card.querySelectorAll('*')];
         const matches = all.filter(predicate);
         if (!matches.length) continue;
-        // Берём самый «мелкий» (глубокий) элемент из совпадений
         const best = matches[matches.length - 1];
         const sel = buildMinimalSelector(best);
         if (sel) selScore.set(sel, (selScore.get(sel) || 0) + 1);
     }
-
     if (!selScore.size) return null;
     const [[bestSel, hits]] = [...selScore.entries()].sort((a, b) => b[1] - a[1]);
-    // Должен встречаться хотя бы в 40% карточек
     if (hits < Math.max(2, cards.length * 0.4)) return null;
     return bestSel;
 }
