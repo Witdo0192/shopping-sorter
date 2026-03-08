@@ -1386,7 +1386,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     // ── Кнопка диагностики селекторов ─────────────────────────────────────────
     const diagBtn = document.createElement('button');
-    diagBtn.textContent = '🔍';
+    diagBtn.textContent = '🛠';
     diagBtn.title = 'Диагностика: проверить, работают ли селекторы карточек на этом сайте';
     diagBtn.style.cssText = `
         padding: 4px 7px; border-radius: 6px; border: 1px solid #ddd;
@@ -1395,6 +1395,279 @@ function createSortedProductsPopup(mode = 'asc') {
     `;
     let diagPanelVisible = false;
     let diagPanel = null;
+
+    // ── Интерактивный выбор карточки мышкой ─────────────────────────────────
+    let pickerActive = false;
+    let pickerHighlight = null;
+    let pickerOverlay = null;
+
+    function stopCardPicker() {
+        pickerActive = false;
+        document.removeEventListener('mouseover', pickerMouseOver, true);
+        document.removeEventListener('click',     pickerClick,     true);
+        document.removeEventListener('keydown',   pickerKeyDown,   true);
+        if (pickerHighlight) { pickerHighlight.remove(); pickerHighlight = null; }
+        if (pickerOverlay)   { pickerOverlay.remove();   pickerOverlay = null; }
+        // Восстанавливаем видимость popup
+        popup.style.opacity = '';
+        popup.style.pointerEvents = '';
+    }
+
+    function startCardPicker(onPicked) {
+        if (pickerActive) { stopCardPicker(); return; }
+        pickerActive = true;
+
+        // Полупрозрачный экран-подсказка поверх страницы (не popup)
+        pickerOverlay = document.createElement('div');
+        pickerOverlay.style.cssText = `
+            position:fixed; top:0; left:0; right:0; bottom:0; z-index:2147483640;
+            pointer-events:none;
+        `;
+        // Нижняя полоска с инструкцией
+        const hint = document.createElement('div');
+        hint.style.cssText = `
+            position:absolute; bottom:0; left:0; right:0;
+            background:rgba(33,150,243,0.92); color:#fff;
+            font:bold 14px/1 sans-serif; padding:12px 20px;
+            text-align:center; letter-spacing:0.2px;
+            box-shadow:0 -2px 12px rgba(0,0,0,0.2);
+        `;
+        hint.textContent = '🖱 Наведите на карточку товара и кликните • Esc — отмена';
+        pickerOverlay.appendChild(hint);
+        document.body.appendChild(pickerOverlay);
+
+        // Подсветка наведённого элемента
+        pickerHighlight = document.createElement('div');
+        pickerHighlight.style.cssText = `
+            position:fixed; z-index:2147483641; pointer-events:none;
+            border:2px solid #2196F3; border-radius:4px; background:rgba(33,150,243,0.08);
+            transition:all 0.08s ease; display:none;
+        `;
+        document.body.appendChild(pickerHighlight);
+
+        // Скрываем popup чтобы не мешал
+        popup.style.opacity = '0.15';
+        popup.style.pointerEvents = 'none';
+
+        function pickerMouseOver(e) {
+            const el = e.target;
+            if (el === pickerOverlay || el === pickerHighlight || pickerOverlay.contains(el)) return;
+            const rect = el.getBoundingClientRect();
+            pickerHighlight.style.display = 'block';
+            pickerHighlight.style.left   = rect.left   + 'px';
+            pickerHighlight.style.top    = rect.top    + 'px';
+            pickerHighlight.style.width  = rect.width  + 'px';
+            pickerHighlight.style.height = rect.height + 'px';
+        }
+
+        function pickerClick(e) {
+            if (pickerOverlay.contains(e.target)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const el = e.target;
+            stopCardPicker();
+            onPicked(el);
+        }
+
+        function pickerKeyDown(e) {
+            if (e.key === 'Escape') { stopCardPicker(); }
+        }
+
+        document.addEventListener('mouseover', pickerMouseOver, true);
+        document.addEventListener('click',     pickerClick,     true);
+        document.addEventListener('keydown',   pickerKeyDown,   true);
+    }
+
+    // Анализирует кликнутый элемент как потенциальную карточку и показывает превью
+    function analyzePickedElement(el) {
+        const PRICE_RE = /\d[\d\s\u00A0.,]*[\s\u00A0]*[₽$€£¥₺₴₸]|[₽$€£¥₺₴₸][\s\u00A0]*\d/;
+        const PRICE_CLEAN_RE = /^[~≈]?\s*\d[\d\s\u00A0.,]*\s*[₽$€£¥₺₴₸]\s*$|^[₽$€£¥₺₴₸]\s*\d[\d\s\u00A0.,]*\s*$/;
+
+        // Идём вверх по DOM пока не найдём «карточкообразный» элемент
+        function isCardLike(e) {
+            return e.querySelector('a[href]') && e.querySelector('img') && PRICE_RE.test(e.textContent);
+        }
+        let card = el;
+        for (let i = 0; i < 10 && card && card !== document.body; i++) {
+            if (isCardLike(card)) break;
+            card = card.parentElement;
+        }
+        if (!card || card === document.body || !isCardLike(card)) {
+            showPickerResult(null, null, 'Не похоже на карточку товара. Попробуйте кликнуть на изображение, название или цену товара.');
+            return;
+        }
+
+        // Строим селектор карточки
+        function buildSel(e) {
+            if (!e) return null;
+            const tag = e.tagName.toLowerCase();
+            if (e.id && /^[a-zA-Z][a-zA-Z-_]*$/.test(e.id)) return '#' + e.id;
+            const stable = [...e.classList].filter(cls =>
+                cls.length > 2 && cls.length < 50 &&
+                !/\d{3,}/.test(cls) && !/^[_\d]/.test(cls) && !/^j-/.test(cls)
+            );
+            const noMod = stable.filter(c => !c.includes('--'));
+            const chosen = (noMod.length ? noMod : stable)[0];
+            return chosen ? tag + '.' + chosen : tag;
+        }
+
+        const tileSel = buildSel(card);
+        let allCards = [];
+        try { allCards = [...document.querySelectorAll(tileSel)]; } catch {}
+
+        // Ищем дочерние селекторы
+        function findChild(cards, pred) {
+            const score = new Map();
+            for (const c of cards.slice(0, 20)) {
+                const matches = [...c.querySelectorAll('*')].filter(pred);
+                if (!matches.length) continue;
+                const best = matches[matches.length - 1];
+                const s = buildSel(best);
+                if (s && s !== tileSel) score.set(s, (score.get(s) || 0) + 1);
+            }
+            if (!score.size) return null;
+            const [[s, hits]] = [...score.entries()].sort((a, b) => b[1] - a[1]);
+            return hits >= Math.max(2, cards.length * 0.4) ? s : null;
+        }
+
+        const STRIKETHROUGH_TAGS = new Set(['DEL', 'S', 'STRIKE']);
+        function isStruck(e) {
+            if (STRIKETHROUGH_TAGS.has(e.tagName)) return true;
+            let cur = e;
+            for (let i = 0; i < 3 && cur; i++) {
+                if ((getComputedStyle(cur).textDecorationLine || '').includes('line-through')) return true;
+                cur = cur.parentElement;
+            }
+            return false;
+        }
+
+        const priceSel = findChild(allCards.length >= 2 ? allCards : [card], el => {
+            if (el.children.length > 1 || isStruck(el)) return false;
+            const t = el.textContent.trim();
+            return PRICE_CLEAN_RE.test(t);
+        });
+        const titleSel = findChild(allCards.length >= 2 ? allCards : [card], el => {
+            if (el.children.length > 2) return false;
+            const t = el.textContent.trim();
+            return t.length > 10 && t.length < 300 && !PRICE_RE.test(t);
+        });
+        const linkSel = findChild(allCards.length >= 2 ? allCards : [card], el =>
+            el.tagName === 'A' && !!el.getAttribute('href')
+        );
+
+        const suggestion = { tile: tileSel, price: priceSel, title: titleSel, link: linkSel || 'a[href]' };
+        showPickerResult(card, suggestion, null, allCards.length);
+    }
+
+    function showPickerResult(card, suggestion, errorMsg, cardCount) {
+        // Закрываем предыдущий результат если был
+        const existing = diagPanel?.querySelector('.ss-picker-result');
+        if (existing) existing.remove();
+
+        if (!diagPanel) return;
+
+        const resultDiv = document.createElement('div');
+        resultDiv.className = 'ss-picker-result';
+        resultDiv.style.cssText = 'margin-top:10px; border:1px solid #e0e0e0; border-radius:8px; overflow:hidden;';
+
+        if (errorMsg) {
+            resultDiv.innerHTML = `<div style="padding:10px 14px;color:#e65100;font-size:12px;">⚠️ ${errorMsg}</div>`;
+            diagPanel.appendChild(resultDiv);
+            return;
+        }
+
+        // Заголовок
+        const head = document.createElement('div');
+        head.style.cssText = 'padding:8px 14px; background:#e3f2fd; font-size:12px; font-weight:bold; color:#1565C0; display:flex; justify-content:space-between; align-items:center;';
+        head.innerHTML = `✅ Найдено карточек по этому селектору: <b>${cardCount}</b>`;
+        resultDiv.appendChild(head);
+
+        // Превью карточки
+        const previewWrap = document.createElement('div');
+        previewWrap.style.cssText = 'display:flex; gap:12px; padding:10px 14px; background:#fafafa; border-bottom:1px solid #eee;';
+
+        // Клон карточки — изолируем стили через iframe
+        const previewBox = document.createElement('div');
+        previewBox.style.cssText = 'flex-shrink:0; width:160px; height:200px; overflow:hidden; border:1px solid #e0e0e0; border-radius:6px; background:#fff; position:relative;';
+        if (card) {
+            const clone = card.cloneNode(true);
+            clone.style.cssText += '; transform-origin:top left; pointer-events:none; position:absolute; top:0; left:0;';
+            // Масштабируем клон чтобы влез в 160px
+            const rect = card.getBoundingClientRect();
+            const scale = Math.min(160 / (rect.width || 200), 200 / (rect.height || 300));
+            clone.style.transform = `scale(${scale.toFixed(3)})`;
+            clone.style.width = rect.width + 'px';
+            clone.style.height = rect.height + 'px';
+            // Подсвечиваем найденные дочерние элементы
+            if (suggestion.price) {
+                clone.querySelectorAll(suggestion.price).forEach(e => e.style.outline = '2px solid #4CAF50');
+            }
+            if (suggestion.title) {
+                clone.querySelectorAll(suggestion.title).forEach(e => e.style.outline = '2px solid #2196F3');
+            }
+            previewBox.appendChild(clone);
+        }
+
+        // Таблица найденных селекторов
+        const selTable = document.createElement('div');
+        selTable.style.cssText = 'flex:1; font-size:11px; line-height:2;';
+        const rows = [
+            ['tile',  suggestion.tile,  '#555'],
+            ['price', suggestion.price, '#4CAF50'],
+            ['title', suggestion.title, '#2196F3'],
+            ['link',  suggestion.link,  '#9C27B0'],
+        ];
+        selTable.innerHTML = rows.map(([k, v, color]) =>
+            `<div><b style="color:${color}">${k}:</b> ` +
+            (v ? `<code style="background:#f5f5f5;padding:1px 5px;border-radius:3px;user-select:all">${v}</code>`
+               : `<i style="color:#aaa">не найден</i>`) +
+            `</div>`
+        ).join('');
+
+        previewWrap.appendChild(previewBox);
+        previewWrap.appendChild(selTable);
+        resultDiv.appendChild(previewWrap);
+
+        // Кнопки
+        const btnRow = document.createElement('div');
+        btnRow.style.cssText = 'padding:8px 14px; display:flex; gap:8px; flex-wrap:wrap;';
+
+        const applyBtn = document.createElement('button');
+        applyBtn.textContent = '✅ Применить как новый конфиг';
+        applyBtn.style.cssText = 'font-size:11px;padding:5px 12px;border:1px solid #4CAF50;border-radius:5px;cursor:pointer;background:#e8f5e9;color:#2e7d32;font-weight:bold;';
+        applyBtn.addEventListener('click', () => {
+            const siteName = window._tileCheckResult?.siteName || location.hostname;
+            const domain   = location.hostname;
+            const r        = window._tileCheckResult || {};
+            const orig     = r.fullConfig || {};
+            const strip    = obj => { const cc={...obj}; ['_broken','_heuristic','_siteName','_originalConfig'].forEach(k=>delete cc[k]); return cc; };
+            const currentConfig   = strip(orig);
+            const suggestedConfig = { ...currentConfig,
+                tile:  suggestion.tile,
+                price: suggestion.price || currentConfig.price,
+                title: suggestion.title || currentConfig.title,
+                link:  suggestion.link  || currentConfig.link,
+            };
+            chrome.storage.local.set({ _selectorDiffPending: {
+                siteName, domain, currentConfig, suggestedConfig,
+                selectorStatus: { tile:'broken', price:'broken', title:'broken', link:'broken' },
+            }}, () => chrome.runtime.sendMessage({ action: 'openSettings' }));
+        });
+
+        const againBtn = document.createElement('button');
+        againBtn.textContent = '🖱 Указать другую карточку';
+        againBtn.style.cssText = 'font-size:11px;padding:5px 12px;border:1px solid #ccc;border-radius:5px;cursor:pointer;background:#f9f9f9;';
+        againBtn.addEventListener('click', () => {
+            resultDiv.remove();
+            const pb = diagPanel?.querySelector('.ss-picker-btn');
+            if (pb) pb.click();
+        });
+
+        btnRow.appendChild(applyBtn);
+        btnRow.appendChild(againBtn);
+        resultDiv.appendChild(btnRow);
+        diagPanel.appendChild(resultDiv);
+    }
 
     function buildDiagPanel() {
         const r = window._tileCheckResult;
@@ -1502,19 +1775,28 @@ function createSortedProductsPopup(mode = 'asc') {
             recheckBtn.textContent = '⏳ Проверяю...';
             recheckBtn.disabled = true;
             setTimeout(() => {
-                // Перестраиваем панель
+                updateDiagBtnStyle();
                 const newPanel = buildDiagPanel();
                 panel.replaceWith(newPanel);
                 diagPanel = newPanel;
-                recheckBtn.textContent = '🔄 Перепроверить';
-                recheckBtn.disabled = false;
-                updateDiagBtnStyle();
-            }, 2000);
+                // Панель уже открыта — не нужно закрывать/открывать
+                diagPanelVisible = true;
+            }, 3200);
+        });
+
+        const pickBtn = document.createElement('button');
+        pickBtn.textContent = '🖱 Указать карточку';
+        pickBtn.className = 'ss-picker-btn';
+        pickBtn.title = 'Кликните на любой элемент карточки товара на странице — расширение определит селекторы автоматически';
+        pickBtn.style.cssText = 'font-size:11px;padding:4px 10px;border:1px solid #7B1FA2;border-radius:5px;cursor:pointer;background:#f3e5f5;color:#6A1B9A';
+        pickBtn.addEventListener('click', () => {
+            startCardPicker(analyzePickedElement);
         });
 
         btnRow.appendChild(copyBtn);
         if (anyBroken || r.found === 0) btnRow.appendChild(diffBtn);
         btnRow.appendChild(recheckBtn);
+        btnRow.appendChild(pickBtn);
 
         // Кнопка отладочных данных — показывает raw _tileCheckResult для диагностики
         const dbgBtn = document.createElement('button');
