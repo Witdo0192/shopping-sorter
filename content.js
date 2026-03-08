@@ -264,45 +264,68 @@ function checkSelectorWorks(sel, context) {
 function scheduleBreakCheck() {
     setTimeout(() => {
         if (!SELECTORS) { window._tileCheckResult = { found: 0, broken: true }; return; }
-        const found = document.querySelectorAll(SELECTORS.tile).length;
 
-        // Если tile не находит ничего — запускаем эвристику сразу,
-        // чтобы проверять остальные селекторы на реальных карточках
+        // SELECTORS.tile может быть массивом или строкой — нормализуем
+        const tileSels = Array.isArray(SELECTORS.tile) ? SELECTORS.tile : [SELECTORS.tile].filter(Boolean);
+        const priceSels = Array.isArray(SELECTORS.price) ? SELECTORS.price : [SELECTORS.price].filter(Boolean);
+        const titleSels = Array.isArray(SELECTORS.title) ? SELECTORS.title : [SELECTORS.title].filter(Boolean);
+        const linkSels  = Array.isArray(SELECTORS.link)  ? SELECTORS.link  : [SELECTORS.link].filter(Boolean);
+
+        // Ищем первый работающий tile-селектор из массива
+        let workingTileSel = null;
+        let found = 0;
+        for (const s of tileSels) {
+            try {
+                const n = document.querySelectorAll(s).length;
+                if (n > 0) { workingTileSel = s; found = n; break; }
+            } catch {}
+        }
+        const checkTileEl = workingTileSel ? document.querySelector(workingTileSel) : null;
+
+        console.log('🔍 scheduleBreakCheck:', {
+            tileSels, workingTileSel, found,
+            priceSels, titleSels, linkSels,
+            checkTileEl: checkTileEl?.className,
+        });
+
+        // Если tile не найден — запускаем эвристику для получения контекста
         let heuristic = null;
-        let checkTile = document.querySelector(SELECTORS.tile); // может быть null
+        let checkTile = checkTileEl;
 
         if (!checkTile) {
             heuristic = detectTilesHeuristic();
-            // Используем эвристически найденные карточки как контекст для проверки
+            console.log('🔍 эвристика (tile=0):', heuristic);
             if (heuristic) {
                 checkTile = document.querySelector(heuristic.tile);
             }
         }
 
-        // Реальное количество карточек: по конфигу или по эвристике
+        // Реальное количество карточек
         const foundReal = found > 0 ? found
             : (heuristic ? document.querySelectorAll(heuristic.tile).length : 0);
 
-        // Проверяем каждый тип селектора на первой найденной карточке
+        // Проверяем каждый селектор на реальной карточке
         const selectorStatus = {};
-        for (const key of ['tile', 'price', 'title', 'link']) {
-            const sel = SELECTORS[key];
-            if (!sel) { selectorStatus[key] = 'missing'; continue; }
+        for (const [key, sels] of [['tile', tileSels], ['price', priceSels], ['title', titleSels], ['link', linkSels]]) {
+            if (!sels.length) { selectorStatus[key] = 'missing'; continue; }
             const works = key === 'tile'
                 ? found > 0
-                : checkSelectorWorks(sel, checkTile);
+                : sels.some(s => { try { return !!(checkTile || document).querySelector(s); } catch { return false; } });
             selectorStatus[key] = works ? 'ok' : 'broken';
         }
+
+        console.log('🔍 selectorStatus:', selectorStatus, 'checkTile:', checkTile?.className);
 
         // Полный оригинальный конфиг с массивами (для diff-модала)
         const orig = SELECTORS._originalConfig || SELECTORS;
         const toArr = v => !v ? [] : Array.isArray(v) ? v : [v];
 
-        // Для сломанных селекторов — берём эвристику (уже запущена выше если tile сломан)
+        // Эвристические подсказки для сломанных полей
         const anyBroken = Object.values(selectorStatus).some(s => s === 'broken' || s === 'missing');
         let heuristicSuggestions = null;
         if (anyBroken) {
             if (!heuristic) heuristic = detectTilesHeuristic();
+            console.log('🔍 эвристика (anyBroken):', heuristic);
             if (heuristic) {
                 heuristicSuggestions = {};
                 if (selectorStatus.tile  !== 'ok' && heuristic.tile)  heuristicSuggestions.tile  = heuristic.tile;
@@ -311,6 +334,8 @@ function scheduleBreakCheck() {
                 if (selectorStatus.link  !== 'ok' && heuristic.link)  heuristicSuggestions.link  = heuristic.link;
             }
         }
+
+        console.log('🔍 heuristicSuggestions:', heuristicSuggestions);
 
         window._tileCheckResult = {
             found: foundReal,
@@ -1438,6 +1463,24 @@ function createSortedProductsPopup(mode = 'asc') {
         btnRow.appendChild(copyBtn);
         if (anyBroken || r.found === 0) btnRow.appendChild(diffBtn);
         btnRow.appendChild(recheckBtn);
+
+        // Кнопка отладочных данных — показывает raw _tileCheckResult для диагностики
+        const dbgBtn = document.createElement('button');
+        dbgBtn.textContent = '🪲 Debug';
+        dbgBtn.style.cssText = 'font-size:11px;padding:4px 8px;border:1px solid #eee;border-radius:5px;cursor:pointer;background:#fafafa;color:#aaa';
+        dbgBtn.addEventListener('click', () => {
+            const existing = panel.querySelector('.ss-diag-debug');
+            if (existing) { existing.remove(); return; }
+            const dbgDiv = document.createElement('pre');
+            dbgDiv.className = 'ss-diag-debug';
+            dbgDiv.style.cssText = 'margin-top:8px;padding:8px;background:#f5f5f5;border:1px solid #e0e0e0;border-radius:6px;font-size:10px;overflow:auto;max-height:200px;white-space:pre-wrap;word-break:break-all;';
+            const rCopy = { ...window._tileCheckResult };
+            delete rCopy.fullConfig; // слишком большой
+            dbgDiv.textContent = JSON.stringify(rCopy, null, 2);
+            panel.appendChild(dbgDiv);
+        });
+        btnRow.appendChild(dbgBtn);
+
         panel.appendChild(btnRow);
 
         return panel;
