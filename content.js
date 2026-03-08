@@ -266,15 +266,31 @@ function scheduleBreakCheck() {
         if (!SELECTORS) { window._tileCheckResult = { found: 0, broken: true }; return; }
         const found = document.querySelectorAll(SELECTORS.tile).length;
 
+        // Если tile не находит ничего — запускаем эвристику сразу,
+        // чтобы проверять остальные селекторы на реальных карточках
+        let heuristic = null;
+        let checkTile = document.querySelector(SELECTORS.tile); // может быть null
+
+        if (!checkTile) {
+            heuristic = detectTilesHeuristic();
+            // Используем эвристически найденные карточки как контекст для проверки
+            if (heuristic) {
+                checkTile = document.querySelector(heuristic.tile);
+            }
+        }
+
+        // Реальное количество карточек: по конфигу или по эвристике
+        const foundReal = found > 0 ? found
+            : (heuristic ? document.querySelectorAll(heuristic.tile).length : 0);
+
         // Проверяем каждый тип селектора на первой найденной карточке
-        const firstTile = document.querySelector(SELECTORS.tile);
         const selectorStatus = {};
         for (const key of ['tile', 'price', 'title', 'link']) {
             const sel = SELECTORS[key];
             if (!sel) { selectorStatus[key] = 'missing'; continue; }
             const works = key === 'tile'
                 ? found > 0
-                : checkSelectorWorks(sel, firstTile);
+                : checkSelectorWorks(sel, checkTile);
             selectorStatus[key] = works ? 'ok' : 'broken';
         }
 
@@ -282,22 +298,22 @@ function scheduleBreakCheck() {
         const orig = SELECTORS._originalConfig || SELECTORS;
         const toArr = v => !v ? [] : Array.isArray(v) ? v : [v];
 
-        // Для сломанных селекторов — пробуем найти замену эвристикой
+        // Для сломанных селекторов — берём эвристику (уже запущена выше если tile сломан)
         const anyBroken = Object.values(selectorStatus).some(s => s === 'broken' || s === 'missing');
         let heuristicSuggestions = null;
         if (anyBroken) {
-            const h = detectTilesHeuristic();
-            if (h) {
+            if (!heuristic) heuristic = detectTilesHeuristic();
+            if (heuristic) {
                 heuristicSuggestions = {};
-                if (selectorStatus.tile  !== 'ok' && h.tile)  heuristicSuggestions.tile  = h.tile;
-                if (selectorStatus.price !== 'ok' && h.price) heuristicSuggestions.price = h.price;
-                if (selectorStatus.title !== 'ok' && h.title) heuristicSuggestions.title = h.title;
-                if (selectorStatus.link  !== 'ok' && h.link)  heuristicSuggestions.link  = h.link;
+                if (selectorStatus.tile  !== 'ok' && heuristic.tile)  heuristicSuggestions.tile  = heuristic.tile;
+                if (selectorStatus.price !== 'ok' && heuristic.price) heuristicSuggestions.price = heuristic.price;
+                if (selectorStatus.title !== 'ok' && heuristic.title) heuristicSuggestions.title = heuristic.title;
+                if (selectorStatus.link  !== 'ok' && heuristic.link)  heuristicSuggestions.link  = heuristic.link;
             }
         }
 
         window._tileCheckResult = {
-            found,
+            found: foundReal,
             broken: SELECTORS._broken,
             heuristic: SELECTORS._heuristic,
             siteName: SELECTORS._siteName,
