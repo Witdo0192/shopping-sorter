@@ -563,7 +563,7 @@ function renderDiffModal(data) {
     if (!hasDiff) {
         noDiffNote.style.display = '';
         noDiffNote.innerHTML = '⚠️ Не удалось автоматически определить варианты исправления.<br>' +
-            '<span style="font-size:11px">Откройте DevTools (F12) → Elements, найдите повторяющийся элемент карточки и введите его селектор вручную.</span>';
+            '<span style="font-size:11px">Откройте DevTools (Ctrl+Shift+I) → Elements, найдите повторяющийся элемент карточки и введите его селектор вручную.</span>';
     } else {
         noDiffNote.style.display = 'none';
     }
