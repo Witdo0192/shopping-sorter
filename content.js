@@ -75,13 +75,15 @@ function detectTilesHeuristic() {
     const PRICE_RE = /\d[\d\s\u00A0.,]*[\s\u00A0]*[₽$€£¥₺₴₸]|[₽$€£¥₺₴₸][\s\u00A0]*\d/;
 
     // ── Шаг 1: все «листовые» элементы с ценой ──────────────────────────────
-    const priceEls = [...document.querySelectorAll('*')].filter(el => {
+    const allEls = [...document.querySelectorAll('*')];
+    const priceEls = allEls.filter(el => {
         if (el.children.length > 1) return false;
         const t = el.textContent.trim();
         if (t.length < 2 || t.length > 50) return false;
         return PRICE_RE.test(t);
     });
 
+    console.log('🔍 эвристика шаг1: ценовых', priceEls.length);
     if (priceEls.length < 2) return null;
 
     // ── Шаг 2: от каждого ценового элемента идём вверх до карточки ─────────
@@ -172,12 +174,62 @@ function detectTilesHeuristic() {
         return hits >= Math.max(2, cards.length * 0.4) ? bestSel : null;
     }
 
-    // Цена: листовой элемент с ценовым текстом
-    const priceSel = findCommonChild(sample, el => {
-        if (el.children.length > 1) return false;
-        const t = el.textContent.trim();
-        return t.length >= 2 && t.length <= 50 && PRICE_RE.test(t);
-    });
+    // Цена: ищем элемент с наименьшей суммой среди «чистых» цен.
+    // Чистая цена = только число + знак валюты, без лишних слов (рассрочка, х мес и т.п.)
+    // Зачёркнутые цены (del, s, strike, text-decoration:line-through) исключаем.
+    const PRICE_CLEAN_RE = /^[~≈]?\s*\d[\d\s\u00A0.,]*\s*[₽$€£¥₺₴₸]\s*$|^[₽$€£¥₺₴₸]\s*\d[\d\s\u00A0.,]*\s*$/;
+    const STRIKETHROUGH_TAGS = new Set(['DEL', 'S', 'STRIKE']);
+
+    function parsePrice(t) {
+        const m = t.replace(/[\s\u00A0]/g, '').match(/[\d.,]+/);
+        if (!m) return Infinity;
+        return parseFloat(m[0].replace(',', '.'));
+    }
+
+    function isStrikethrough(el) {
+        if (STRIKETHROUGH_TAGS.has(el.tagName)) return true;
+        // Проверяем CSS text-decoration на самом элементе и ближайших предках
+        let cur = el;
+        for (let i = 0; i < 4 && cur; i++) {
+            const td = getComputedStyle(cur).textDecorationLine || '';
+            if (td.includes('line-through')) return true;
+            cur = cur.parentElement;
+        }
+        return false;
+    }
+
+    const priceSel = (() => {
+        // Для каждой карточки из sample собираем все чистые не-зачёркнутые цены
+        const score = new Map(); // sel → { hits, minPrice }
+
+        for (const card of sample) {
+            const candidates = [...card.querySelectorAll('*')].filter(el => {
+                if (el.children.length > 1) return false;
+                const t = el.textContent.trim();
+                if (!PRICE_CLEAN_RE.test(t)) return false;       // только чистый формат
+                if (isStrikethrough(el)) return false;            // не зачёркнутые
+                return true;
+            });
+            if (!candidates.length) continue;
+
+            // Берём кандидата с минимальной суммой (актуальная цена, не старая)
+            const best = candidates.reduce((a, b) =>
+                parsePrice(a.textContent) <= parsePrice(b.textContent) ? a : b
+            );
+            const sel = buildSel(best);
+            if (!sel || sel === tileSel) continue;
+            const prev = score.get(sel) || { hits: 0, minPrice: Infinity };
+            score.set(sel, { hits: prev.hits + 1, minPrice: Math.min(prev.minPrice, parsePrice(best.textContent)) });
+        }
+
+        if (!score.size) return null;
+        const threshold = Math.max(2, sample.length * 0.4);
+        const valid = [...score.entries()].filter(([, v]) => v.hits >= threshold);
+        if (!valid.length) return null;
+        // Из прошедших порог — берём с наименьшей медианной ценой
+        valid.sort((a, b) => a[1].minPrice - b[1].minPrice);
+        return valid[0][0];
+    })();
 
     // Заголовок: текстовый элемент без цены, достаточно длинный
     const titleSel = findCommonChild(sample, el => {
