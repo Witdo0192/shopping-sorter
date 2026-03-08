@@ -299,6 +299,8 @@ function tryHeuristicSelectors(brokenConfig) {
             link: heuristic.link || brokenConfig.link,
             _heuristic: true,
             _broken: true,
+            // Сохраняем оригинальный конфиг чтобы перепроверка использовала его, а не эвристику
+            _originalConfig: brokenConfig._originalConfig || brokenConfig,
         };
         console.log('🔍 восстановлено эвристикой:', SELECTORS.tile);
     }
@@ -1770,6 +1772,12 @@ function createSortedProductsPopup(mode = 'asc') {
         recheckBtn.textContent = '🔄 Перепроверить';
         recheckBtn.style.cssText = 'font-size:11px;padding:4px 10px;border:1px solid #ccc;border-radius:5px;cursor:pointer;background:#f9f9f9';
         recheckBtn.addEventListener('click', () => {
+            // Восстанавливаем оригинальный конфиг (до эвристических правок),
+            // иначе проверка будет проверять уже исправленные эвристикой селекторы
+            const orig = window._tileCheckResult?.fullConfig;
+            if (orig) {
+                SELECTORS = { ...orig, _originalConfig: orig, _siteName: SELECTORS._siteName };
+            }
             window._tileCheckResult = null;
             scheduleBreakCheck();
             recheckBtn.textContent = '⏳ Проверяю...';
@@ -1779,7 +1787,6 @@ function createSortedProductsPopup(mode = 'asc') {
                 const newPanel = buildDiagPanel();
                 panel.replaceWith(newPanel);
                 diagPanel = newPanel;
-                // Панель уже открыта — не нужно закрывать/открывать
                 diagPanelVisible = true;
             }, 3200);
         });
