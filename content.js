@@ -1439,6 +1439,14 @@ function createSortedProductsPopup(mode = 'asc') {
     const counter = document.createElement('span');
     counter.style.cssText = 'font-size:14px; color:#666; flex:1; text-align:center; white-space:nowrap;';
 
+    const minimizeBtn = document.createElement('button');
+    minimizeBtn.textContent = '— Свернуть';
+    minimizeBtn.title = 'Свернуть панель (можно кликнуть на страницу)';
+    minimizeBtn.style.cssText = `
+        padding: 8px 14px; background: #607D8B; color: white;
+        border: none; border-radius: 6px; cursor: pointer; font-weight: 500; white-space:nowrap;
+    `;
+
     const closeBtn = document.createElement('button');
     closeBtn.textContent = '✕ Закрыть';
     closeBtn.style.cssText = `
@@ -1489,9 +1497,8 @@ function createSortedProductsPopup(mode = 'asc') {
         document.removeEventListener('keydown',   pickerKeyDown,   true);
         if (pickerHighlight) { pickerHighlight.remove(); pickerHighlight = null; }
         if (pickerOverlay)   { pickerOverlay.remove();   pickerOverlay = null; }
-        // Восстанавливаем видимость popup
-        popup.style.opacity = '';
-        popup.style.pointerEvents = '';
+        // Разворачиваем popup обратно
+        restorePopup();
     }
 
     function startCardPicker(onPicked) {
@@ -1526,9 +1533,8 @@ function createSortedProductsPopup(mode = 'asc') {
         `;
         document.body.appendChild(pickerHighlight);
 
-        // Скрываем popup чтобы не мешал
-        popup.style.opacity = '0.15';
-        popup.style.pointerEvents = 'none';
+        // Сворачиваем popup чтобы не мешал взаимодействовать со страницей
+        minimizePopup();
 
         function pickerMouseOver(e) {
             const el = e.target;
@@ -2101,6 +2107,7 @@ function createSortedProductsPopup(mode = 'asc') {
     topRow.appendChild(tabsRow);
     topRow.appendChild(counter);
     topRow.appendChild(toolBtnGroup);
+    topRow.appendChild(minimizeBtn);
     topRow.appendChild(closeBtn);
 
     // Строка сортировки
@@ -4439,11 +4446,78 @@ function createSortedProductsPopup(mode = 'asc') {
     const scrollY = window.scrollY;
     document.body.style.cssText += `position:fixed;top:-${scrollY}px;width:100%;`;
 
-    function closePopup() {
+    let isMinimized = false;
+
+    function minimizePopup() {
+        if (isMinimized) return;
+        isMinimized = true;
+        // Восстанавливаем скролл страницы — чтобы можно было взаимодействовать
         document.body.style.position = '';
         document.body.style.top = '';
         document.body.style.width = '';
         window.scrollTo(0, scrollY);
+        // Overlay — прозрачный, не блокирует клики
+        overlay.style.background = 'none';
+        overlay.style.backdropFilter = 'none';
+        overlay.style.alignItems = 'flex-end';
+        overlay.style.justifyContent = 'flex-start';
+        overlay.style.pointerEvents = 'none';
+        // Popup — узкая полоска внизу слева
+        popup.style.width = 'auto';
+        popup.style.height = 'auto';
+        popup.style.maxWidth = '340px';
+        popup.style.borderRadius = '10px 10px 0 0';
+        popup.style.overflow = 'hidden';
+        popup.style.pointerEvents = 'auto';
+        popup.style.margin = '0 0 0 24px';
+        // Скрываем всё кроме topRow
+        [...popup.children].forEach(ch => {
+            if (ch !== header) ch.style.display = 'none';
+        });
+        // Меняем кнопку
+        minimizeBtn.textContent = '⬆ Развернуть';
+        minimizeBtn.title = 'Развернуть панель';
+    }
+
+    function restorePopup() {
+        if (!isMinimized) return;
+        isMinimized = false;
+        // Блокируем скролл снова
+        document.body.style.cssText += `position:fixed;top:-${scrollY}px;width:100%;`;
+        // Overlay обратно
+        overlay.style.background = 'rgba(0,0,0,0.7)';
+        overlay.style.backdropFilter = 'blur(5px)';
+        overlay.style.alignItems = 'center';
+        overlay.style.justifyContent = 'center';
+        overlay.style.pointerEvents = '';
+        // Popup обратно
+        popup.style.width = '95vw';
+        popup.style.maxWidth = '1400px';
+        popup.style.height = '90vh';
+        popup.style.borderRadius = '12px';
+        popup.style.overflow = 'hidden';
+        popup.style.pointerEvents = '';
+        popup.style.margin = '';
+        // Показываем всё
+        [...popup.children].forEach(ch => { ch.style.display = ''; });
+        minimizeBtn.textContent = '— Свернуть';
+        minimizeBtn.title = 'Свернуть панель (можно кликнуть на страницу)';
+    }
+
+    minimizeBtn.onclick = () => isMinimized ? restorePopup() : minimizePopup();
+
+    function closePopup() {
+        if (isMinimized) {
+            // Восстанавливаем скролл если свёрнуто (уже восстановлен, но на всякий случай)
+            document.body.style.position = '';
+            document.body.style.top = '';
+            document.body.style.width = '';
+        } else {
+            document.body.style.position = '';
+            document.body.style.top = '';
+            document.body.style.width = '';
+            window.scrollTo(0, scrollY);
+        }
         overlay.remove();
         style.remove();
         tileTooltip.remove();
@@ -4453,7 +4527,10 @@ function createSortedProductsPopup(mode = 'asc') {
     closeBtn.onclick = closePopup;
 
     function escHandler(e) {
-        if (e.key === 'Escape') closePopup();
+        if (e.key === 'Escape') {
+            if (isMinimized) restorePopup();
+            else closePopup();
+        }
     }
     document.addEventListener('keydown', escHandler);
 
