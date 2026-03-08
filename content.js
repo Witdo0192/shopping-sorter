@@ -1197,6 +1197,166 @@ function createSortedProductsPopup(mode = 'asc') {
         debugBtn.style.border = debugMode ? 'none' : '1px solid #ddd';
     }
 
+    // ── Кнопка диагностики селекторов ─────────────────────────────────────────
+    const diagBtn = document.createElement('button');
+    diagBtn.textContent = '🔍';
+    diagBtn.title = 'Диагностика: проверить, работают ли селекторы карточек на этом сайте';
+    diagBtn.style.cssText = `
+        padding: 4px 7px; border-radius: 6px; border: 1px solid #ddd;
+        cursor: pointer; font-size: 13px; background: transparent; color: #999;
+        transition: all 0.15s;
+    `;
+    let diagPanelVisible = false;
+    let diagPanel = null;
+
+    function buildDiagPanel() {
+        const r = window._tileCheckResult;
+        const panel = document.createElement('div');
+        panel.style.cssText = 'padding:10px 14px; background:#fafafa; border:1px solid #e0e0e0; border-radius:8px; font-size:12px; line-height:1.9; color:#333;';
+
+        if (!r) {
+            panel.innerHTML = '<i style="color:#aaa">Данные диагностики ещё не готовы. Подождите пару секунд и откройте снова.</i>';
+            return panel;
+        }
+
+        const sel = r.selectors || {};
+        const status = r.selectorStatus || {};
+        const domain = location.hostname;
+        const siteName = r.siteName || domain;
+        const anyBroken = r.anyBroken;
+
+        // Статусная строка
+        const statusLine = document.createElement('div');
+        statusLine.style.cssText = 'margin-bottom:8px; font-weight:bold; font-size:13px;';
+        if (r.found === 0) {
+            statusLine.innerHTML = '⚠️ <span style="color:#e65100">Карточки не найдены</span> — сайт мог обновить вёрстку.';
+        } else if (anyBroken) {
+            statusLine.innerHTML = `🔍 <span style="color:#f57c00">Часть селекторов не работает</span> — найдено ~${r.found} карточек через эвристику.`;
+        } else {
+            statusLine.innerHTML = `✅ <span style="color:#2e7d32">Всё работает</span> — найдено ${r.found} карточек.`;
+        }
+        panel.appendChild(statusLine);
+
+        // Таблица селекторов
+        const table = document.createElement('div');
+        table.style.cssText = 'display:grid; grid-template-columns:auto 1fr; gap:2px 10px; align-items:baseline; margin-bottom:8px;';
+        for (const k of ['tile','price','title','link']) {
+            const val = Array.isArray(sel[k]) ? sel[k].join(', ') : (sel[k] || '');
+            const st = status[k];
+            const icon = st === 'ok' ? '✅' : st === 'broken' ? '❌' : (st === 'missing' ? '⬜' : '❓');
+            const color = st === 'ok' ? '#2e7d32' : st === 'broken' ? '#c62828' : '#888';
+            const label = document.createElement('div');
+            label.innerHTML = `${icon} <b style="color:${color}">${k}</b>`;
+            const code = document.createElement('div');
+            code.innerHTML = val
+                ? `<code style="background:#f5f5f5;padding:1px 5px;border-radius:3px;user-select:all;font-size:11px">${val}</code>`
+                : `<i style="color:#aaa">не задан</i>`;
+            table.appendChild(label);
+            table.appendChild(code);
+        }
+        panel.appendChild(table);
+
+        // Эвристика
+        if (r.heuristic || r.heuristicSuggestions) {
+            const hints = r.heuristicSuggestions || {};
+            const hintLines = Object.entries(hints).filter(([,v]) => v).map(([k,v]) =>
+                `<b>${k}:</b> <code style="background:#fff3cd;padding:1px 5px;border-radius:3px;border:1px solid #ffe082;font-size:11px">${v}</code>`
+            ).join('<br>');
+            if (hintLines) {
+                const hintDiv = document.createElement('div');
+                hintDiv.style.cssText = 'margin-bottom:8px; padding:6px 10px; background:#fffde7; border:1px solid #fff176; border-radius:6px;';
+                hintDiv.innerHTML = '🔍 <b>Эвристика нашла варианты:</b><br>' + hintLines;
+                panel.appendChild(hintDiv);
+            }
+        }
+
+        // Кнопки действий
+        const btnRow = document.createElement('div');
+        btnRow.style.cssText = 'display:flex; gap:8px; flex-wrap:wrap; margin-top:4px;';
+
+        const copyBtn = document.createElement('button');
+        copyBtn.textContent = '📋 Скопировать JSON';
+        copyBtn.style.cssText = 'font-size:11px;padding:4px 10px;border:1px solid #ccc;border-radius:5px;cursor:pointer;background:#f9f9f9';
+        copyBtn.addEventListener('click', function() {
+            const json = JSON.stringify({
+                [siteName]: {
+                    domains: [domain],
+                    tile: Array.isArray(sel.tile) ? sel.tile : (sel.tile ? [sel.tile] : []),
+                    price: Array.isArray(sel.price) ? sel.price : (sel.price ? [sel.price] : []),
+                    title: Array.isArray(sel.title) ? sel.title : (sel.title ? [sel.title] : []),
+                    link: Array.isArray(sel.link) ? sel.link : (sel.link ? [sel.link] : []),
+                }
+            }, null, 2);
+            navigator.clipboard.writeText(json).then(() => {
+                copyBtn.textContent = '✓ Скопировано!';
+                setTimeout(() => { copyBtn.textContent = '📋 Скопировать JSON'; }, 2000);
+            });
+        });
+
+        const diffBtn = document.createElement('button');
+        diffBtn.textContent = '⚙️ Открыть настройки с diff';
+        diffBtn.style.cssText = 'font-size:11px;padding:4px 10px;border:1px solid #2196F3;border-radius:5px;cursor:pointer;background:#e3f2fd;color:#1565C0';
+        diffBtn.addEventListener('click', () => {
+            const fullCfg = r.fullConfig || {};
+            const strip = obj => { const c={...obj}; ['_broken','_heuristic','_siteName','_originalConfig'].forEach(k=>delete c[k]); return c; };
+            const currentConfig = strip(fullCfg);
+            const suggestedConfig = { ...currentConfig };
+            for (const [k,v] of Object.entries(r.heuristicSuggestions || {})) { if (v) suggestedConfig[k] = v; }
+            chrome.storage.local.set({ _selectorDiffPending: { siteName, domain, currentConfig, suggestedConfig, selectorStatus: status } },
+                () => chrome.runtime.sendMessage({ action: 'openSettings' }));
+        });
+
+        const recheckBtn = document.createElement('button');
+        recheckBtn.textContent = '🔄 Перепроверить';
+        recheckBtn.style.cssText = 'font-size:11px;padding:4px 10px;border:1px solid #ccc;border-radius:5px;cursor:pointer;background:#f9f9f9';
+        recheckBtn.addEventListener('click', () => {
+            window._tileCheckResult = null;
+            scheduleBreakCheck();
+            recheckBtn.textContent = '⏳ Проверяю...';
+            recheckBtn.disabled = true;
+            setTimeout(() => {
+                // Перестраиваем панель
+                const newPanel = buildDiagPanel();
+                panel.replaceWith(newPanel);
+                diagPanel = newPanel;
+                recheckBtn.textContent = '🔄 Перепроверить';
+                recheckBtn.disabled = false;
+                updateDiagBtnStyle();
+            }, 2000);
+        });
+
+        btnRow.appendChild(copyBtn);
+        if (anyBroken || r.found === 0) btnRow.appendChild(diffBtn);
+        btnRow.appendChild(recheckBtn);
+        panel.appendChild(btnRow);
+
+        return panel;
+    }
+
+    function updateDiagBtnStyle() {
+        const r = window._tileCheckResult;
+        const hasProblem = r && (r.found === 0 || r.anyBroken);
+        diagBtn.style.background = hasProblem ? '#fff3e0' : 'transparent';
+        diagBtn.style.color = hasProblem ? '#e65100' : '#999';
+        diagBtn.style.borderColor = hasProblem ? '#ffb74d' : '#ddd';
+        diagBtn.title = hasProblem
+            ? '⚠️ Диагностика: обнаружены проблемы с селекторами — нажмите для подробностей'
+            : 'Диагностика: проверить, работают ли селекторы карточек на этом сайте';
+    }
+
+    diagBtn.addEventListener('click', () => {
+        diagPanelVisible = !diagPanelVisible;
+        if (diagPanelVisible) {
+            diagPanel = buildDiagPanel();
+            // Вставляем после priceRow (последней строки фильтров)
+            priceRow.after(diagPanel);
+        } else {
+            diagPanel?.remove();
+            diagPanel = null;
+        }
+        diagBtn.style.background = diagPanelVisible ? '#e3f2fd' : (window._tileCheckResult?.anyBroken || window._tileCheckResult?.found === 0 ? '#fff3e0' : 'transparent');
+    });
+
     const debugBtn = document.createElement('button');
     debugBtn.textContent = '🐛';
     debugBtn.title = 'Debug-режим: показывать отладочную информацию на карточках';
@@ -1325,6 +1485,7 @@ function createSortedProductsPopup(mode = 'asc') {
     topRow.appendChild(counter);
     topRow.appendChild(refreshSearchImgBtn);
     topRow.appendChild(refreshSavedImgBtn);
+    topRow.appendChild(diagBtn);
     topRow.appendChild(debugBtn);
     topRow.appendChild(closeBtn);
 
@@ -3642,122 +3803,13 @@ function createSortedProductsPopup(mode = 'asc') {
 
     renderTiles(getFilteredAndSorted(''));
 
-    // уведомление о поломке/эвристике
+    // Диагностика: подсвечиваем кнопку если есть проблемы
     setTimeout(() => {
+        updateDiagBtnStyle();
+        // Если проблема — автоматически открываем панель
         const r = window._tileCheckResult;
-        if (!r) return;
-        if (r.found === 0 || r.anyBroken) {
-            const banner = document.createElement('div');
-            const isHeuristic = r.heuristic && r.found > 0;
-            const isBroken = r.found === 0;
-            banner.style.cssText = `
-                grid-column:1/-1; padding:10px 14px; border-radius:8px; font-size:12px;
-                display:flex; align-items:center; gap:10px; flex-wrap:wrap;
-                background:${isBroken ? '#fff3e0' : '#e8f5e9'};
-                border:1px solid ${isBroken ? '#ffb74d' : '#81c784'};
-                color:${isBroken ? '#e65100' : '#2e7d32'};
-            `;
-            const btnColor = isBroken ? '#e65100' : '#2e7d32';
-            const btnStyle = `background:none;border:none;cursor:pointer;color:${btnColor};font-weight:bold;font-size:12px;padding:0;font-family:inherit;text-decoration:underline;`;
-            banner.innerHTML = isBroken
-                ? `⚠️ <b>Карточки не найдены</b> — сайт мог обновить вёрстку.`
-                : `🔍 <b>Селекторы не совпали</b> — использую эвристику (~${r.found} карточек).`;
-
-            // Кнопка «Как обновить?» — показывает inline-подсказку
-            const helpBtn = document.createElement('button');
-            helpBtn.style.cssText = btnStyle + 'margin-left:8px;';
-            helpBtn.textContent = '❓ Как обновить?';
-            banner.appendChild(helpBtn);
-
-            const openBtn = document.createElement('button');
-            openBtn.style.cssText = btnStyle + 'margin-left:auto;';
-            openBtn.textContent = '⚙️ Открыть настройки';
-            banner.appendChild(openBtn);
-            openBtn.addEventListener('click', () => chrome.runtime.sendMessage({ action: 'openSettings' }));
-
-            // Панель с инструкцией — открывается по клику «Как обновить?»
-            const hint = document.createElement('div');
-            hint.style.cssText = 'display:none; grid-column:1/-1; margin-top:6px; padding:10px 14px; background:#fff; border:1px solid #e0e0e0; border-radius:8px; font-size:11px; line-height:1.8; color:#333;';
-            const sel = r.selectors || {};
-            const status = r.selectorStatus || {};
-            const domain = location.hostname;
-            const heurTile = r.heuristic ? (sel.tile?.[0] || '') : '';
-
-            // Строки с цветным статусом каждого селектора
-            const selectorRows = ['tile', 'price', 'title', 'link'].map(k => {
-                const val = sel[k]?.[0] || '';
-                const st = status[k];
-                const icon = st === 'ok' ? '✅' : st === 'broken' ? '❌' : '⚠️';
-                const color = st === 'ok' ? '#2e7d32' : st === 'broken' ? '#c62828' : '#888';
-                return icon + ' <b style="color:' + color + '">' + k + '</b>: '
-                    + (val ? '<code style="background:#f5f5f5;padding:1px 5px;border-radius:3px;user-select:all">' + val + '</code>' : '<i style="color:#aaa">не задан</i>');
-            }).join('<br>');
-
-            hint.innerHTML =
-                '<b>Проверка селекторов:</b><br>' + selectorRows +
-                (heurTile ? '<br><br>🔍 <b>Эвристика нашла tile:</b> <code style="background:#fff3cd;padding:1px 5px;border-radius:3px;border:1px solid #ffe082">' + heurTile + '</code>' : '') +
-                '<br><br>' +
-                '<b>Что делать:</b> Откройте DevTools (F12) → Elements, кликните на карточку товара,<br>' +
-                'найдите повторяющийся родительский элемент и скопируйте его CSS-селектор.<br>' +
-                'Затем обновите поле <b>tile</b> для сайта <b>' + (r.siteName || domain) + '</b> в настройках.<br>' +
-                '<br>' +
-                '<button id="ss-copy-sel" style="font-size:11px;padding:3px 10px;border:1px solid #ccc;border-radius:5px;cursor:pointer;background:#f9f9f9">📋 Скопировать JSON</button>' +
-                ' &nbsp; ' +
-                '<button id="ss-open-settings" style="font-size:11px;padding:3px 10px;border:1px solid #2196F3;border-radius:5px;cursor:pointer;background:#e3f2fd;color:#1565C0">⚙️ Открыть настройки с diff</button>';
-
-            helpBtn.addEventListener('click', () => {
-                hint.style.display = hint.style.display === 'none' ? 'block' : 'none';
-            });
-            hint.querySelector('#ss-copy-sel').addEventListener('click', function() {
-                const json = JSON.stringify({
-                    [r.siteName || domain]: {
-                        domains: [domain],
-                        tile: sel.tile?.[0] || '',
-                        price: sel.price?.[0] || '',
-                        title: sel.title?.[0] || '',
-                        link: sel.link?.[0] || '',
-                    }
-                }, null, 2);
-                navigator.clipboard.writeText(json).then(() => {
-                    this.textContent = '✓ Скопировано!';
-                    setTimeout(() => { this.textContent = '📋 Скопировать JSON'; }, 2000);
-                });
-            });
-            hint.querySelector('#ss-open-settings').addEventListener('click', () => {
-                const fullCfg = r.fullConfig || {};
-                const strip = obj => {
-                    const c = { ...obj };
-                    ['_broken','_heuristic','_siteName','_originalConfig'].forEach(k => delete c[k]);
-                    return c;
-                };
-                const currentConfig = strip(fullCfg);
-                // Строим suggested: берём текущий конфиг и заменяем только сломанные поля
-                const suggestedConfig = { ...currentConfig };
-                const hints = r.heuristicSuggestions || {};
-                // Для каждого сломанного поля — предлагаем эвристический вариант
-                for (const [k, v] of Object.entries(hints)) {
-                    if (v) suggestedConfig[k] = v;
-                }
-                chrome.storage.local.set({
-                    _selectorDiffPending: {
-                        siteName: r.siteName || domain,
-                        domain,
-                        currentConfig,
-                        suggestedConfig,
-                        selectorStatus: status,
-                    }
-                }, () => {
-                    chrome.runtime.sendMessage({ action: 'openSettings' });
-                });
-            });
-                        // вставить banner + hint в начало productsContainer
-            if (productsContainer.firstChild) {
-                productsContainer.insertBefore(hint, productsContainer.firstChild);
-                productsContainer.insertBefore(banner, hint);
-            } else {
-                productsContainer.appendChild(banner);
-                productsContainer.appendChild(hint);
-            }
+        if (r && (r.found === 0 || r.anyBroken) && !diagPanelVisible) {
+            diagBtn.click();
         }
     }, 3500);
 
