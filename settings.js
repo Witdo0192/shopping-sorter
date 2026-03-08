@@ -595,7 +595,10 @@ function renderDiffModal(data) {
 
     document.getElementById('selectorDiffModal').classList.add('open');
 
-    // Применить предложенные — заменяем весь конфиг сайта
+    // Применить предложенные — заменяем весь конфиг сайта (или добавляем новый)
+    const isNewSite = !currentSites[siteName];
+    document.getElementById('diffApplyBtn').textContent = isNewSite
+        ? '✓ Добавить сайт' : '✓ Применить предложенные';
     document.getElementById('diffApplyBtn').onclick = () => {
         currentSites[siteName] = { ...suggestedConfig };
         renderSiteList();

@@ -59,8 +59,14 @@ async function loadSelectors() {
         console.warn('⚠️ сайт не распознан, пробую эвристику:', hostname);
         const heuristic = detectTilesHeuristic();
         if (heuristic) {
-            SELECTORS = { ...heuristic, _heuristic: true };
+            SELECTORS = { ...heuristic, _heuristic: true, _siteName: hostname,
+                _originalConfig: { tile: '', price: '', title: '', link: '', domains: [hostname] } };
             console.log('🔍 эвристика нашла карточки:', heuristic.tile);
+        } else {
+            // Карточки могут ещё не загрузиться — ставим пустой конфиг,
+            // scheduleBreakCheck запустит эвристику повторно через 3с
+            SELECTORS = { tile: '', price: '', title: '', link: '', _broken: true,
+                _siteName: hostname, _originalConfig: { tile: '', price: '', title: '', link: '', domains: [hostname] } };
         }
         scheduleBreakCheck();
 
@@ -1868,8 +1874,11 @@ function createSortedProductsPopup(mode = 'asc') {
             const fullCfg = r.fullConfig || {};
             const strip = obj => { const c={...obj}; ['_broken','_heuristic','_siteName','_originalConfig'].forEach(k=>delete c[k]); return c; };
             const currentConfig = strip(fullCfg);
+            // Для незнакомых сайтов currentConfig пустой — строим suggested с нуля
             const suggestedConfig = { ...currentConfig };
             for (const [k,v] of Object.entries(r.heuristicSuggestions || {})) { if (v) suggestedConfig[k] = v; }
+            // Гарантируем что домен прописан
+            if (!suggestedConfig.domains?.length) suggestedConfig.domains = [domain];
             chrome.storage.local.set({ _selectorDiffPending: { siteName, domain, currentConfig, suggestedConfig, selectorStatus: status } },
                 () => chrome.runtime.sendMessage({ action: 'openSettings' }));
         });
