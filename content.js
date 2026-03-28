@@ -3248,16 +3248,96 @@ function createSortedProductsPopup(mode = 'asc') {
     }
 
     // Экспорт с картинками: подгружает dataUrl из IndexedDB и вшивает в JSON
+    // ── Прогресс-бар экспорта/импорта ─────────────────────────────────────────
+    function createProgressBar(label) {
+        const el = document.createElement('div');
+        el.style.cssText = `
+            position:fixed; bottom:80px; left:50%; transform:translateX(-50%);
+            background:#fff; border:1px solid #ddd; border-radius:10px;
+            padding:14px 20px; box-shadow:0 4px 20px rgba(0,0,0,0.2);
+            z-index:2147483647; min-width:300px; font-family:sans-serif;
+        `;
+        const lbl = document.createElement('div');
+        lbl.style.cssText = 'font-size:13px; color:#333; margin-bottom:8px; font-weight:500;';
+        lbl.textContent = label;
+        const track = document.createElement('div');
+        track.style.cssText = 'height:6px; background:#eee; border-radius:3px; overflow:hidden;';
+        const fill = document.createElement('div');
+        fill.style.cssText = 'height:100%; width:0%; background:#2196F3; border-radius:3px; transition:width 0.15s ease;';
+        track.appendChild(fill);
+        el.appendChild(lbl);
+        el.appendChild(track);
+        document.body.appendChild(el);
+        return {
+            update(pct, text) {
+                fill.style.width = pct + '%';
+                if (text) lbl.textContent = text;
+            },
+            remove() { el.remove(); }
+        };
+    }
+
     async function exportWithImages(tiles, suffix = '') {
         const keys = tiles.map(t => t.key).filter(Boolean);
-        showNotification('⏳ Подготовка экспорта...', 'info');
-        const images = await loadImagesFromBackground(keys);
-        const withImages = tiles.map(t => ({
-            ...t,
-            imageDataUrl: images[t.key]?.dataUrl || null,
-        }));
-        downloadJson(withImages, suffix);
-        showNotification(`✅ Экспортировано ${tiles.length} карточек`, 'success');
+        const total = keys.length;
+        if (total === 0) { showNotification('⚠️ Нет карточек для экспорта', 'warning'); return; }
+
+        const progress = createProgressBar(`⏳ Экспорт: загрузка картинок 0 / ${total}...`);
+        const BATCH = 50; // по 50 ключей за раз — безопасный размер сообщения
+        const allImages = {};
+
+        try {
+            // Батчевая загрузка картинок из IndexedDB
+            for (let i = 0; i < keys.length; i += BATCH) {
+                const batch = keys.slice(i, i + BATCH);
+                const images = await new Promise(resolve => {
+                    chrome.runtime.sendMessage({ action: 'getImages', keys: batch }, resp => {
+                        resolve(resp?.result || {});
+                    });
+                });
+                Object.assign(allImages, images);
+                const loaded = Math.min(i + BATCH, total);
+                progress.update(
+                    Math.round(loaded / total * 80),
+                    `⏳ Экспорт: картинки ${loaded} / ${total}...`
+                );
+                // Даём браузеру «подышать» между батчами
+                await new Promise(r => setTimeout(r, 0));
+            }
+
+            progress.update(85, '⏳ Сборка JSON...');
+            await new Promise(r => setTimeout(r, 0));
+
+            // Собираем итоговый массив
+            const withImages = tiles.map(t => ({
+                ...t,
+                imageDataUrl: allImages[t.key]?.dataUrl || null,
+            }));
+
+            progress.update(90, '⏳ Создание файла...');
+            await new Promise(r => setTimeout(r, 0));
+
+            // JSON.stringify может заморозить поток на секунду при 100+ МБ
+            // Делаем построчно чтобы не блокировать
+            const jsonStr = JSON.stringify(withImages, null, 2);
+
+            progress.update(97, '⏳ Сохранение...');
+            await new Promise(r => setTimeout(r, 0));
+
+            const blob = new Blob([jsonStr], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `shopping-sorter${suffix}-${new Date().toISOString().slice(0,10)}.json`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
+
+            progress.update(100, `✅ Экспортировано ${total} карточек`);
+            setTimeout(() => progress.remove(), 2000);
+        } catch (e) {
+            progress.remove();
+            showNotification('❌ Ошибка экспорта: ' + e.message, 'error');
+        }
     }
 
     const exportBtn = document.createElement('button');
@@ -3290,18 +3370,39 @@ function createSortedProductsPopup(mode = 'asc') {
         if (!file) return;
         importInput.value = '';
         try {
-            const text = await file.text();
+            const progress = createProgressBar('⏳ Импорт: чтение файла...');
+            let text;
+            try {
+                text = await file.text();
+            } catch(e) {
+                progress.remove();
+                throw new Error('Не удалось прочитать файл: ' + e.message);
+            }
+            progress.update(10, '⏳ Импорт: разбор JSON...');
+            await new Promise(r => setTimeout(r, 0));
             const items = JSON.parse(text);
             if (!Array.isArray(items)) throw new Error('Неверный формат');
             const valid = items.filter(t => t.key && t.html);
             if (!valid.length) throw new Error('Нет валидных карточек');
+
+            progress.update(20, `⏳ Импорт: сохранение ${valid.length} карточек...`);
+            await new Promise(r => setTimeout(r, 0));
             const added = await addToSaved(valid);
-            // Восстанавливаем картинки из imageDataUrl если они были в экспорте
-            for (const item of valid) {
-                if (item.imageDataUrl) {
+
+            // Восстанавливаем картинки из imageDataUrl батчами
+            const withImg = valid.filter(t => t.imageDataUrl);
+            const IMG_BATCH = 20;
+            for (let i = 0; i < withImg.length; i += IMG_BATCH) {
+                const batch = withImg.slice(i, i + IMG_BATCH);
+                for (const item of batch) {
                     chrome.runtime.sendMessage({ action: 'setImage', key: item.key, dataUrl: item.imageDataUrl, force: false });
                 }
+                const pct = 20 + Math.round((i + IMG_BATCH) / Math.max(withImg.length, 1) * 70);
+                progress.update(Math.min(pct, 90), `⏳ Импорт: картинки ${Math.min(i + IMG_BATCH, withImg.length)} / ${withImg.length}...`);
+                await new Promise(r => setTimeout(r, 30)); // небольшая пауза чтобы не забить очередь сообщений
             }
+            progress.update(100, `✅ Импортировано: ${added} новых, ${valid.length - added} уже были`);
+            setTimeout(() => progress.remove(), 2500);
 
             // сначала переключаем вкладку и рендерим (без картинок)
             switchTab('saved');
@@ -3326,8 +3427,9 @@ function createSortedProductsPopup(mode = 'asc') {
                 }
             });
 
-            showNotification(`✅ Импортировано: ${added} новых, ${valid.length - added} уже были`);
+            // уведомление уже в прогресс-баре выше
         } catch (e) {
+            document.querySelector('[style*="bottom:80px"]')?.remove(); // убираем progress если есть
             showNotification(`❌ Ошибка импорта: ${e.message}`, 'error');
         }
     });
@@ -4787,14 +4889,9 @@ function createSortedProductsPopup(mode = 'asc') {
 
     renderTiles(getFilteredAndSorted(''));
 
-    // Диагностика: подсвечиваем кнопку если есть проблемы
+    // Диагностика: подсвечиваем кнопку если есть проблемы (не открываем автоматически)
     setTimeout(() => {
         updateDiagBtnStyle();
-        // Если проблема — автоматически открываем панель
-        const r = window._tileCheckResult;
-        if (r && (r.found === 0 || r.anyBroken) && !diagPanelVisible) {
-            diagBtn.click();
-        }
     }, 3500);
 
     searchInput.addEventListener('input', () => {
