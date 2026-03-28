@@ -2334,7 +2334,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     // ─── Выделение карточек ────────────────────────────────────────────────────────
     const selectedKeys = new Set();
-    let lastSelectedIndex = -1; lastSelectedKey = null;
+    let lastSelectedIndex = -1;
     let lastSelectedKey = null; // ключ последней выбранной карточки (для shift в режиме похожих)
     let currentTiles = []; // текущий отображаемый список
     let lastSavedSelectedIndex = -1;
