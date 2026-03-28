@@ -38,7 +38,6 @@ async function loadSelectors() {
                 // домен совпал, но тайл не найден — вёрстка изменилась
                 console.warn(`⚠️ домен ${name} совпал, но тайл не найден. Пробую эвристику…`);
                 SELECTORS = { ...config, _broken: true, _siteName: name, _originalConfig: config };
-                tryHeuristicSelectors(config);
                 scheduleBreakCheck();
                 return;
             }
@@ -55,19 +54,10 @@ async function loadSelectors() {
             }
         }
 
-        // 3. Эвристика для незнакомых сайтов
-        console.warn('⚠️ сайт не распознан, пробую эвристику:', hostname);
-        const heuristic = detectTilesHeuristic();
-        if (heuristic) {
-            SELECTORS = { ...heuristic, _heuristic: true, _siteName: hostname,
-                _originalConfig: { tile: '', price: '', title: '', link: '', domains: [hostname] } };
-            console.log('🔍 эвристика нашла карточки:', heuristic.tile);
-        } else {
-            // Карточки могут ещё не загрузиться — ставим пустой конфиг,
-            // scheduleBreakCheck запустит эвристику повторно через 3с
-            SELECTORS = { tile: '', price: '', title: '', link: '', _broken: true,
-                _siteName: hostname, _originalConfig: { tile: '', price: '', title: '', link: '', domains: [hostname] } };
-        }
+        // 3. Незнакомый сайт — ставим пустой конфиг, scheduleBreakCheck предложит эвристику
+        console.warn('⚠️ сайт не распознан:', hostname);
+        SELECTORS = { tile: '', price: '', title: '', link: '', _broken: true,
+            _siteName: hostname, _originalConfig: { tile: '', price: '', title: '', link: '', domains: [hostname] } };
         scheduleBreakCheck();
 
     } catch (e) {
@@ -367,23 +357,80 @@ function findCommonChildSelector(cards, predicate) {
     return bestSel;
 }
 
+// Ожидает подтверждения пользователя перед применением
+let _pendingHeuristic = null;
+
 function tryHeuristicSelectors(brokenConfig) {
     const heuristic = detectTilesHeuristic();
-    if (heuristic) {
-        SELECTORS = {
+    if (!heuristic) return;
+    console.log('🔍 эвристика нашла кандидатов:', heuristic.tile);
+    _pendingHeuristic = {
+        heuristic,
+        resolvedConfig: {
             ...brokenConfig,
-            tile: heuristic.tile,
+            tile:  heuristic.tile,
             price: heuristic.price || brokenConfig.price,
             title: heuristic.title || brokenConfig.title,
-            link: heuristic.link || brokenConfig.link,
+            link:  heuristic.link  || brokenConfig.link,
             _heuristic: true,
             _broken: true,
-            // Сохраняем оригинальный конфиг чтобы перепроверка использовала его, а не эвристику
             _originalConfig: brokenConfig._originalConfig || brokenConfig,
-        };
-        console.log('🔍 восстановлено эвристикой:', SELECTORS.tile);
-    }
+        },
+    };
+    showHeuristicBanner();
 }
+
+function showHeuristicBanner() {
+    if (!_pendingHeuristic) return;
+    const popup = document.getElementById('products-sorted-popup');
+    if (!popup) return; // попап не открыт — покажем при открытии
+    popup.querySelector('#ss-heuristic-banner')?.remove();
+    const h = _pendingHeuristic.heuristic;
+    const count = (() => {
+        try { return document.querySelectorAll(h.tile).length; } catch { return 0; }
+    })();
+    if (count === 0) return;
+    const banner = document.createElement('div');
+    banner.id = 'ss-heuristic-banner';
+    banner.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);'
+        + 'background:#fff;border:1px solid #ffb74d;border-radius:10px;'
+        + 'padding:14px 20px;box-shadow:0 4px 20px rgba(0,0,0,0.18);'
+        + 'z-index:2147483646;font-family:sans-serif;font-size:13px;'
+        + 'display:flex;flex-direction:column;gap:10px;max-width:420px;width:90%;';
+    const msg = document.createElement('div');
+    msg.style.cssText = 'color:#555;line-height:1.5;';
+    msg.innerHTML = '🔍 <b>Эвристика нашла ~' + count
+        + ' карточек</b> на этой странице.<br>'
+        + '<span style="font-size:11px;color:#888;">Селектор: <code>' + h.tile + '</code></span>';
+    const btns = document.createElement('div');
+    btns.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;';
+    const applyBtn = document.createElement('button');
+    applyBtn.textContent = '✅ Показать в поиске';
+    applyBtn.style.cssText = 'padding:6px 14px;border:1px solid #4CAF50;border-radius:6px;cursor:pointer;'
+        + 'background:#e8f5e9;color:#2e7d32;font-weight:bold;font-size:12px;';
+    applyBtn.onclick = () => { applyHeuristicSelectors(); banner.remove(); };
+    const dismissBtn = document.createElement('button');
+    dismissBtn.textContent = 'Не сейчас';
+    dismissBtn.style.cssText = 'padding:6px 12px;border:1px solid #ccc;border-radius:6px;cursor:pointer;'
+        + 'background:#f9f9f9;color:#666;font-size:12px;';
+    dismissBtn.onclick = () => { _pendingHeuristic = null; banner.remove(); };
+    btns.appendChild(applyBtn);
+    btns.appendChild(dismissBtn);
+    banner.appendChild(msg);
+    banner.appendChild(btns);
+    document.body.appendChild(banner);
+    setTimeout(() => banner.remove(), 20000);
+}
+
+function applyHeuristicSelectors() {
+    if (!_pendingHeuristic) return;
+    SELECTORS = _pendingHeuristic.resolvedConfig;
+    _pendingHeuristic = null;
+    console.log('🔍 эвристика применена:', SELECTORS.tile);
+    collectTiles();
+    window._ssRefreshSearch?.();
+}
+
 
 // Через 3с после загрузки проверяем нашли ли карточки
 function checkSelectorWorks(sel, context) {
@@ -3083,17 +3130,32 @@ function createSortedProductsPopup(mode = 'asc') {
         // показываем диалог выбора папок
         const existingFolders = getAllFoldersGlobal ? await getAllFoldersGlobal() : [];
         showSaveFolderDialog(saveSelectedBtn, existingFolders, async (chosenFolders) => {
-            const toSave = await Promise.all(tilesToSave.map(async tile => {
-                const key = getTileKey(tile);
+            const total = tilesToSave.length;
+            const progress = total > 3 ? createProgressBar(
+                '⏳ Подготовка: 0 / ' + total + ' карточек...'
+            ) : null;
+
+            // Собираем HTML карточек с прогрессом
+            const toSave = [];
+            for (let i = 0; i < tilesToSave.length; i++) {
+                const tile = tilesToSave[i];
+                const key   = getTileKey(tile);
                 const title = getTileTitle(tile);
                 const price = getPrice(tile);
-                const html = await buildNormalizedTileHtml(tile);
-                return { key, title, price, html, site: window.location.hostname, savedAt: Date.now(), folders: chosenFolders };
-            }));
+                const html  = await buildNormalizedTileHtml(tile);
+                toSave.push({ key, title, price, html, site: window.location.hostname, savedAt: Date.now(), folders: chosenFolders });
+                if (progress) {
+                    const pct = Math.round((i + 1) / total * 60);
+                    progress.update(pct, '⏳ Подготовка: ' + (i + 1) + ' / ' + total + ' карточек...');
+                }
+            }
+
+            if (progress) progress.update(65, '⏳ Сохранение в базу...');
 
             let added = 0;
             try {
                 added = await addToSaved(toSave);
+                if (progress) progress.update(85, '⏳ Обновление папок...');
                 // если уже сохранены — добавим папки к существующим
                 if (chosenFolders.length > 0) {
                     const all = await getSavedTiles();
@@ -3111,21 +3173,32 @@ function createSortedProductsPopup(mode = 'asc') {
                     if (changed) await saveTiles(all);
                 }
             } catch (e) {
+                progress?.remove();
                 showNotification(`❌ Ошибка сохранения: ${e?.message || e}`, 'error');
                 return;
             }
+
             selectedKeys.clear();
             updateSelectionPanel();
             renderTiles(currentTiles);
+
             const folderStr = chosenFolders.length ? ` → 📁 ${chosenFolders.join(', ')}` : '';
+            let msg;
             if (added === 0 && chosenFolders.length === 0) {
-                showNotification(`⚠️ Все выбранные товары уже сохранены`, 'warning');
+                msg = '⚠️ Все выбранные товары уже сохранены';
             } else if (added === 0) {
-                showNotification(`📁 Папки обновлены для ${toSave.length} товаров${folderStr}`);
+                msg = '📁 Папки обновлены для ' + toSave.length + ' товаров' + folderStr;
             } else if (added < toSave.length) {
-                showNotification(`🔖 Сохранено: ${added} из ${toSave.length}${folderStr}`, 'warning');
+                msg = '🔖 Сохранено: ' + added + ' из ' + toSave.length + folderStr;
             } else {
-                showNotification(`🔖 Сохранено: ${added} товаров${folderStr}`);
+                msg = '🔖 Сохранено: ' + added + ' товаров' + folderStr;
+            }
+
+            if (progress) {
+                progress.update(100, msg);
+                setTimeout(() => progress.remove(), 2000);
+            } else {
+                showNotification(msg, added === 0 && chosenFolders.length === 0 ? 'warning' : 'info');
             }
         });
     });
@@ -4437,77 +4510,109 @@ function createSortedProductsPopup(mode = 'asc') {
 
     // Кастомный тултип для названий карточек
     const tileTooltip = document.createElement('div');
-    tileTooltip.style.cssText = `
-    display: none; position: fixed; z-index: 100001;
-    background: rgba(0,0,0,0.85); color: white;
-    padding: 6px 10px; border-radius: 6px;
-    font-size: 12px; line-height: 1.4; max-width: 300px;
-    pointer-events: none; white-space: normal;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-`;
+    tileTooltip.style.cssText = 'display:none;position:fixed;z-index:100001;'
+        + 'background:rgba(0,0,0,0.85);color:white;'
+        + 'padding:6px 10px;border-radius:6px;'
+        + 'font-size:12px;line-height:1.4;max-width:300px;'
+        + 'pointer-events:none;white-space:normal;'
+        + 'box-shadow:0 2px 8px rgba(0,0,0,0.3);'
+        + 'will-change:transform;'; // подсказка GPU что элемент будет двигаться
+    // Используем transform вместо left/top — не вызывает layout reflow
+    tileTooltip.style.top = '0';
+    tileTooltip.style.left = '0';
     document.body.appendChild(tileTooltip);
 
-    let tooltipTimer = null;
+    // Кешируем DOM-узлы тултипа чтобы не пересоздавать innerHTML
+    const _ttTitle  = document.createElement('div');
+    _ttTitle.style.marginBottom = '4px';
+    const _ttStatus = document.createElement('span');
+    tileTooltip.appendChild(_ttTitle);
+    tileTooltip.appendChild(_ttStatus);
 
+    let tooltipTimer = null;
+    let _ttCurrentEl = null; // элемент над которым сейчас тултип
+    let _ttMouseX = 0, _ttMouseY = 0; // последние координаты мыши
+    let _ttRafId = null; // requestAnimationFrame id для позиционирования
+
+    function _ttPosition() {
+        // transform не вызывает reflow — в отличие от left/top
+        const x = _ttMouseX + 14;
+        const y = _ttMouseY + 14;
+        // не выходим за правый/нижний край экрана
+        const maxX = window.innerWidth  - tileTooltip.offsetWidth  - 4;
+        const maxY = window.innerHeight - tileTooltip.offsetHeight - 4;
+        tileTooltip.style.transform = `translate(${Math.min(x, maxX)}px, ${Math.min(y, maxY)}px)`;
+        _ttRafId = null;
+    }
+
+    function _ttShow(el, title, statusHtml) {
+        _ttTitle.style.display = title ? '' : 'none';
+        if (title) _ttTitle.textContent = title;
+        _ttStatus.innerHTML = statusHtml;
+        tileTooltip.style.display = 'block';
+        // Позиционируем сразу (offsetWidth нужен после display:block)
+        requestAnimationFrame(_ttPosition);
+    }
+
+    function _ttHide() {
+        clearTimeout(tooltipTimer);
+        tooltipTimer = null;
+        _ttCurrentEl = null;
+        tileTooltip.style.display = 'none';
+    }
+
+    // Единый mousemove-обработчик через rAF — не дёргаем DOM на каждый пиксель
+    function _onMouseMove(e) {
+        _ttMouseX = e.clientX;
+        _ttMouseY = e.clientY;
+        if (tileTooltip.style.display !== 'none' && !_ttRafId) {
+            _ttRafId = requestAnimationFrame(_ttPosition);
+        }
+    }
+
+    // Проверка "сохранён ли" только по key — O(1) через Set, без итерации
+    function _isSaved(key) { return key ? savedKeysCache.has(key) : false; }
+    function _isInSearch(key) { return key ? seenTiles.has(key) : false; }
+
+    // productsContainer — делегирование через mouseover + mouseleave
     productsContainer.addEventListener('mouseover', (e) => {
         const tooltipEl = e.target.closest('[data-tooltip]');
+        if (tooltipEl === _ttCurrentEl) return; // уже над этим элементом — ничего не делаем
+        _ttHide();
         if (!tooltipEl) return;
-        clearTimeout(tooltipTimer);
+        _ttCurrentEl = tooltipEl;
         tooltipTimer = setTimeout(() => {
-            const title = tooltipEl.getAttribute('data-tooltip') || '';
-            const key = tooltipEl.dataset.tileKey;
-            const url = tooltipEl.dataset.tileUrl;
-            // сравниваем по ключу и по URL
-            const isSaved = (key && savedKeysCache.has(key)) ||
-                (url && [...savedKeysCache].some(k => k === url || k.includes(url) || url.includes(k)));
-            const statusLine = isSaved ? '<span style="color:#81c784">🔖 Сохранён</span>' : '<span style="color:#ef9a9a">🔖 Не сохранён</span>';
-            tileTooltip.innerHTML = (title ? `<div style="margin-bottom:4px">${title}</div>` : '') + statusLine;
-            tileTooltip.style.display = 'block';
-        }, 100);
+            const title  = tooltipEl.getAttribute('data-tooltip') || '';
+            const key    = tooltipEl.dataset.tileKey;
+            const status = _isSaved(key)
+                ? '<span style="color:#81c784">🔖 Сохранён</span>'
+                : '<span style="color:#ef9a9a">🔖 Не сохранён</span>';
+            _ttShow(tooltipEl, title, status);
+        }, 300); // увеличили задержку с 100 до 300мс — меньше лишних показов при быстром движении
     });
 
-    productsContainer.addEventListener('mousemove', (e) => {
-        tileTooltip.style.left = (e.clientX + 12) + 'px';
-        tileTooltip.style.top = (e.clientY + 12) + 'px';
-    });
+    productsContainer.addEventListener('mouseleave', () => { _ttHide(); }, true);
+    productsContainer.addEventListener('mousemove', _onMouseMove);
 
-    productsContainer.addEventListener('mouseleave', (e) => {
-        const wrap = e.target.closest('[data-tooltip]');
-        if (!wrap) return;
-        clearTimeout(tooltipTimer);
-        tileTooltip.style.display = 'none';
-    }, true);
-
+    // savedContainer — аналогично
     savedContainer.addEventListener('mouseover', (e) => {
         const tooltipEl = e.target.closest('[data-tooltip]');
+        if (tooltipEl === _ttCurrentEl) return;
+        _ttHide();
         if (!tooltipEl) return;
-        clearTimeout(tooltipTimer);
+        _ttCurrentEl = tooltipEl;
         tooltipTimer = setTimeout(() => {
-            const title = tooltipEl.getAttribute('data-tooltip') || '';
-            const key = tooltipEl.dataset.savedKey;
-            const url = tooltipEl.dataset.tileUrl;
-            // сравниваем по ключу и по URL
-            const isInSearch = (key && seenTiles.has(key)) ||
-                (url && [...seenTiles.keys()].some(k => k === url || k.includes(url) || url.includes(k)));
-            const statusLine = isInSearch
+            const title    = tooltipEl.getAttribute('data-tooltip') || '';
+            const key      = tooltipEl.dataset.savedKey;
+            const status   = _isInSearch(key)
                 ? '<span style="color:#81c784">🔍 Есть в поиске</span>'
                 : '<span style="color:#ef9a9a">🔍 Нет в поиске</span>';
-            tileTooltip.innerHTML = (title ? `<div style="margin-bottom:4px">${title}</div>` : '') + statusLine;
-            tileTooltip.style.display = 'block';
-        }, 100);
+            _ttShow(tooltipEl, title, status);
+        }, 300);
     });
 
-    savedContainer.addEventListener('mousemove', (e) => {
-        tileTooltip.style.left = (e.clientX + 12) + 'px';
-        tileTooltip.style.top = (e.clientY + 12) + 'px';
-    });
-
-    savedContainer.addEventListener('mouseleave', (e) => {
-        const wrap = e.target.closest('[data-tooltip]');
-        if (!wrap) return;
-        clearTimeout(tooltipTimer);
-        tileTooltip.style.display = 'none';
-    }, true);
+    savedContainer.addEventListener('mouseleave', () => { _ttHide(); }, true);
+    savedContainer.addEventListener('mousemove', _onMouseMove);
 
     // ─── Фильтрация и сортировка ───────────────────────────────────────────────
     function getFilteredAndSorted(searchQuery, sourceTiles = null) {
@@ -4991,6 +5096,11 @@ function createSortedProductsPopup(mode = 'asc') {
     }
 
     renderTiles(getFilteredAndSorted(''));
+
+    // Callback для внешнего обновления поиска (используется в applyHeuristicSelectors)
+    window._ssRefreshSearch = () => { collectTiles(); applyFilters(); };
+    // Показываем баннер если эвристика уже нашла что-то до открытия попапа
+    showHeuristicBanner();
 
     // Диагностика: подсвечиваем кнопку если есть проблемы (не открываем автоматически)
     setTimeout(() => {

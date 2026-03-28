@@ -143,10 +143,11 @@ function makeFallbackRow(value, placeholder) {
     del.className = 'btn-icon'; del.title = 'Удалить вариант'; del.textContent = '✕'; del.type = 'button';
     del.addEventListener('click', e => {
         e.stopPropagation();
-        const siblings = row.parentElement?.querySelectorAll('.fallback-item');
-        if (siblings?.length <= 1) { inp.value = ''; return; }
+        const list = row.parentElement; // сохраняем до remove()
+        const siblings = list?.querySelectorAll('.fallback-item');
+        if (siblings?.length <= 1) { inp.value = ''; inp.dispatchEvent(new Event('input', { bubbles: true })); return; }
         row.remove();
-        row.parentElement?.closest('.site-body')?.dispatchEvent(new Event('input', { bubbles: true }));
+        list?.closest('.site-body')?.dispatchEvent(new Event('input', { bubbles: true }));
     });
     row.appendChild(inp); row.appendChild(del);
     return row;
