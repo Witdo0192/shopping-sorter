@@ -4416,21 +4416,28 @@ function createSortedProductsPopup(mode = 'asc') {
         savedContainer._imgObserver = null;
 
         const IMG_BATCH = 30;
-        const pendingImgKeys = new Map();
+        const pendingImgKeys = new Map(); // key → { wrap, tileEl }
 
         savedContainer.querySelectorAll('.ss-tile').forEach(tileEl => {
             const key = tileEl.dataset.ssKey;
             if (!key) return;
             const wrap = tileEl.querySelector('.ss-tile__img-wrap');
-            if (wrap) pendingImgKeys.set(key, { wrap, tileEl });
+            // Не добавляем если картинка уже загружена (есть тег img с src)
+            if (wrap && !wrap.querySelector('img[src]')) {
+                pendingImgKeys.set(key, { wrap, tileEl });
+            }
         });
 
         if (!pendingImgKeys.size) return;
 
+        // Применяем загруженные картинки.
+        // Итерируем по images (не по pendingImgKeys) чтобы избежать
+        // изменения Map во время итерации по ней.
         function applyImages(images) {
-            for (const [key, { wrap, tileEl }] of pendingImgKeys) {
-                const imgData = images[key];
-                if (!imgData) continue;
+            for (const [key, imgData] of Object.entries(images)) {
+                const entry = pendingImgKeys.get(key);
+                if (!entry || !imgData?.dataUrl) continue;
+                const { wrap, tileEl } = entry;
                 wrap.classList.remove('ss-tile__img-loading');
                 wrap.innerHTML = `<img src="${imgData.dataUrl}" alt="" loading="lazy">`;
                 pendingImgKeys.delete(key);
@@ -4445,44 +4452,66 @@ function createSortedProductsPopup(mode = 'asc') {
             }
         }
 
-        // Если есть предзагруженные данные — применяем сразу, остальные через observer
+        // Предзагруженные (из кластеризации) — применяем сразу
         if (preloaded && Object.keys(preloaded).length) {
             applyImages(preloaded);
             if (!pendingImgKeys.size) return;
         }
 
+        // Загружаем батч ключей через background, с повтором при ошибке
         async function loadBatch(keys) {
-            const images = await loadImagesFromBackground(keys);
-            applyImages(images);
+            if (!keys.length) return;
+            try {
+                const images = await loadImagesFromBackground(keys);
+                applyImages(images);
+                // Если часть не вернулась — повторим через секунду (фоновый скрипт мог быть занят)
+                const missed = keys.filter(k => pendingImgKeys.has(k));
+                if (missed.length && missed.length < keys.length) {
+                    // Вернулось хотя бы что-то, значит связь есть — повторяем оставшиеся
+                    setTimeout(() => loadBatch(missed), 1000);
+                }
+            } catch (e) {
+                console.warn('[loadSavedImages] batch error:', e);
+            }
         }
 
-        if (pendingImgKeys.size <= IMG_BATCH * 2) {
-            loadBatch([...pendingImgKeys.keys()]);
-        } else {
-            let observerBatch = [];
-            let batchTimer = null;
-            const imgObserver = new IntersectionObserver((entries) => {
-                for (const entry of entries) {
-                    if (!entry.isIntersecting) continue;
-                    const tileEl = entry.target.closest('.ss-tile');
-                    if (!tileEl) continue;
-                    const key = tileEl.dataset.ssKey;
-                    if (!key || !pendingImgKeys.has(key)) continue;
-                    observerBatch.push(key);
+        // Всегда используем IntersectionObserver — загружаем только видимые карточки.
+        // Порог: если карточек мало (≤ IMG_BATCH) — всё равно через observer,
+        // но с rootMargin 1000px чтобы загрузить сразу все.
+        const isSmall = pendingImgKeys.size <= IMG_BATCH;
+        let observerBatch = [];
+        let batchTimer = null;
+
+        const imgObserver = new IntersectionObserver((entries) => {
+            for (const entry of entries) {
+                if (!entry.isIntersecting) continue;
+                // img-wrap наблюдается напрямую, key ищем у родительского .ss-tile
+                const tileEl = entry.target.closest('.ss-tile');
+                if (!tileEl) continue;
+                const key = tileEl.dataset.ssKey;
+                if (!key || !pendingImgKeys.has(key)) {
                     imgObserver.unobserve(entry.target);
-                    if (observerBatch.length >= IMG_BATCH) {
-                        loadBatch(observerBatch.splice(0, IMG_BATCH));
-                    } else {
-                        clearTimeout(batchTimer);
-                        batchTimer = setTimeout(() => {
-                            if (observerBatch.length) loadBatch(observerBatch.splice(0));
-                        }, 150);
-                    }
+                    continue;
                 }
-            }, { rootMargin: '200px' });
-            savedContainer.querySelectorAll('.ss-tile__img-wrap').forEach(w => imgObserver.observe(w));
-            savedContainer._imgObserver = imgObserver;
-        }
+                observerBatch.push(key);
+                imgObserver.unobserve(entry.target);
+                if (observerBatch.length >= IMG_BATCH) {
+                    loadBatch(observerBatch.splice(0, IMG_BATCH));
+                } else {
+                    clearTimeout(batchTimer);
+                    batchTimer = setTimeout(() => {
+                        if (observerBatch.length) loadBatch(observerBatch.splice(0));
+                    }, 80);
+                }
+            }
+        }, { rootMargin: isSmall ? '2000px' : '300px' });
+
+        savedContainer.querySelectorAll('.ss-tile__img-wrap').forEach(w => {
+            // Наблюдаем только если карточка ещё в pendingImgKeys
+            const key = w.closest('.ss-tile')?.dataset?.ssKey;
+            if (key && pendingImgKeys.has(key)) imgObserver.observe(w);
+        });
+        savedContainer._imgObserver = imgObserver;
     }
 
     // Удалить выбранные
