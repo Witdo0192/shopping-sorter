@@ -2334,10 +2334,20 @@ function createSortedProductsPopup(mode = 'asc') {
 
     // ─── Выделение карточек ────────────────────────────────────────────────────────
     const selectedKeys = new Set();
-    let lastSelectedIndex = -1;
+    let lastSelectedIndex = -1; lastSelectedKey = null;
+    let lastSelectedKey = null; // ключ последней выбранной карточки (для shift в режиме похожих)
     let currentTiles = []; // текущий отображаемый список
     let lastSavedSelectedIndex = -1;
     let currentSavedTiles = [];
+
+    // ─── Авто-применение фильтров ──────────────────────────────────────────────
+    let autoFilterEnabled = true; // по умолчанию — авто
+    let _filterDebounceTimer = null;
+    function scheduleApplyFilters() {
+        if (!autoFilterEnabled) return; // ручной режим — ждём кнопку
+        clearTimeout(_filterDebounceTimer);
+        _filterDebounceTimer = setTimeout(() => applyFilters(), 300);
+    }
 
     const sortRow = document.createElement('div');
     sortRow.style.cssText = 'display:flex; gap:8px; align-items:center; flex-wrap:wrap;';
@@ -2743,6 +2753,30 @@ function createSortedProductsPopup(mode = 'asc') {
     });
 
     searchRow.appendChild(searchInput);
+
+    // Кнопка «Применить фильтры» — видна только в ручном режиме
+    const applyFiltersBtn = document.createElement('button');
+    applyFiltersBtn.textContent = '▶ Применить';
+    applyFiltersBtn.title = 'Применить фильтры вручную';
+    applyFiltersBtn.style.cssText = 'padding:6px 12px; border:1px solid #2196F3; border-radius:6px; cursor:pointer; background:#e3f2fd; color:#1565C0; font-size:12px; white-space:nowrap; display:none;';
+    applyFiltersBtn.addEventListener('click', () => applyFilters());
+    searchRow.appendChild(applyFiltersBtn);
+
+    // Галочка авто-применения
+    const autoFilterLabel = document.createElement('label');
+    autoFilterLabel.title = 'Если выключено — фильтры применяются только по кнопке «Применить». Помогает при большом количестве товаров.';
+    autoFilterLabel.style.cssText = 'display:flex; align-items:center; gap:4px; font-size:11px; color:#888; cursor:pointer; white-space:nowrap; flex-shrink:0;';
+    const autoFilterChk = document.createElement('input');
+    autoFilterChk.type = 'checkbox';
+    autoFilterChk.checked = true;
+    autoFilterChk.style.cursor = 'pointer';
+    autoFilterChk.addEventListener('change', () => {
+        autoFilterEnabled = autoFilterChk.checked;
+        applyFiltersBtn.style.display = autoFilterEnabled ? 'none' : '';
+    });
+    autoFilterLabel.appendChild(autoFilterChk);
+    autoFilterLabel.appendChild(document.createTextNode('авто'));
+    searchRow.appendChild(autoFilterLabel);
     searchRow.appendChild(clearBtn);
     searchRow.appendChild(hint);
 
@@ -2893,7 +2927,7 @@ function createSortedProductsPopup(mode = 'asc') {
     priceRow.appendChild(priceUnitMax);
 
     [priceMin, priceMax, priceUnitMin, priceUnitMax].forEach(input => {
-        input.addEventListener('input', () => applyFilters());
+        input.addEventListener('input', () => scheduleApplyFilters());
     });
 
     function updatePricePlaceholders(tiles) {
@@ -3028,14 +3062,14 @@ function createSortedProductsPopup(mode = 'asc') {
             const k = getTileKey(tile);
             if (k) selectedKeys.add(k);
         });
-        lastSelectedIndex = -1;
+        lastSelectedIndex = -1; lastSelectedKey = null;
         updateSelectionPanel();
         renderTiles(currentTiles);
     });
 
     deselectBtn.addEventListener('click', () => {
         selectedKeys.clear();
-        lastSelectedIndex = -1;
+        lastSelectedIndex = -1; lastSelectedKey = null;
         updateSelectionPanel();
         renderTiles(currentTiles);
     });
@@ -3213,25 +3247,38 @@ function createSortedProductsPopup(mode = 'asc') {
         URL.revokeObjectURL(url);
     }
 
+    // Экспорт с картинками: подгружает dataUrl из IndexedDB и вшивает в JSON
+    async function exportWithImages(tiles, suffix = '') {
+        const keys = tiles.map(t => t.key).filter(Boolean);
+        showNotification('⏳ Подготовка экспорта...', 'info');
+        const images = await loadImagesFromBackground(keys);
+        const withImages = tiles.map(t => ({
+            ...t,
+            imageDataUrl: images[t.key]?.dataUrl || null,
+        }));
+        downloadJson(withImages, suffix);
+        showNotification(`✅ Экспортировано ${tiles.length} карточек`, 'success');
+    }
+
     const exportBtn = document.createElement('button');
     exportBtn.textContent = '⬆ Экспорт всех';
-    exportBtn.title = 'Сохранить все карточки в JSON-файл';
+    exportBtn.title = 'Сохранить все карточки в JSON-файл (с изображениями)';
     exportBtn.style.cssText = 'padding:6px 12px; background:transparent; color:#555; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px;';
     exportBtn.addEventListener('click', async () => {
         const saved = await getSavedTiles();
         if (!saved.length) { showNotification('⚠️ Нет сохранённых товаров', 'warning'); return; }
-        downloadJson(saved);
+        await exportWithImages(saved);
     });
 
     const exportSelectedBtn = document.createElement('button');
     exportSelectedBtn.textContent = '⬆ Экспорт выбранных';
-    exportSelectedBtn.title = 'Сохранить выбранные карточки в JSON-файл';
+    exportSelectedBtn.title = 'Сохранить выбранные карточки в JSON-файл (с изображениями)';
     exportSelectedBtn.style.cssText = 'padding:6px 12px; background:transparent; color:#555; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px; display:none;';
     exportSelectedBtn.addEventListener('click', async () => {
         if (!savedSelectedKeys.size) { showNotification('⚠️ Ничего не выбрано', 'warning'); return; }
         const saved = await getSavedTiles();
         const selected = saved.filter(t => savedSelectedKeys.has(t.key));
-        downloadJson(selected, '-selected');
+        await exportWithImages(selected, '-selected');
     });
 
     const importInput = document.createElement('input');
@@ -3249,6 +3296,12 @@ function createSortedProductsPopup(mode = 'asc') {
             const valid = items.filter(t => t.key && t.html);
             if (!valid.length) throw new Error('Нет валидных карточек');
             const added = await addToSaved(valid);
+            // Восстанавливаем картинки из imageDataUrl если они были в экспорте
+            for (const item of valid) {
+                if (item.imageDataUrl) {
+                    chrome.runtime.sendMessage({ action: 'setImage', key: item.key, dataUrl: item.imageDataUrl, force: false });
+                }
+            }
 
             // сначала переключаем вкладку и рендерим (без картинок)
             switchTab('saved');
@@ -3413,6 +3466,7 @@ function createSortedProductsPopup(mode = 'asc') {
             cb.addEventListener('change', () => {
                 if (cb.checked) selectedFolders.add(f); else selectedFolders.delete(f);
                 deleteSelBtn.style.display = selectedFolders.size > 0 ? 'block' : 'none';
+                mergeSelBtn.style.display = selectedFolders.size >= 2 ? 'block' : 'none';
             });
 
             const nameSpan = document.createElement('span');
@@ -3458,10 +3512,39 @@ function createSortedProductsPopup(mode = 'asc') {
             menu.appendChild(row);
         });
 
+        // кнопка «Объединить выбранные в одну»
+        const mergeSelBtn = document.createElement('button');
+        mergeSelBtn.textContent = '🗂 Объединить выбранные...';
+        mergeSelBtn.style.cssText = 'display:none; width:100%; margin-top:8px; padding:6px; border:1px solid #b3e5fc; border-radius:4px; cursor:pointer; background:#e1f5fe; color:#01579B; font-size:12px;';
+        mergeSelBtn.addEventListener('click', async () => {
+            if (selectedFolders.size < 2) { alert('Выберите хотя бы 2 папки для объединения'); return; }
+            const folderList = [...selectedFolders].join(', ');
+            const targetName = prompt(`Объединить папки:\n${folderList}\n\nНазвание итоговой папки:`, [...selectedFolders][0]);
+            if (!targetName?.trim()) return;
+            const target = targetName.trim();
+            const deleteSource = confirm(`Удалить исходные папки после объединения?\n(Карточки перейдут в «${target}»)`);
+            const tiles = await getSavedTiles();
+            const updated = tiles.map(t => {
+                const oldFolders = t.folders || [];
+                const inSelected = oldFolders.some(f => selectedFolders.has(f));
+                if (!inSelected) return t;
+                let newFolders = deleteSource
+                    ? oldFolders.filter(f => !selectedFolders.has(f))
+                    : [...oldFolders];
+                if (!newFolders.includes(target)) newFolders.push(target);
+                return { ...t, folders: newFolders };
+            });
+            await saveTiles(updated);
+            if (selectedFolders.has(activeFolderFilter)) activeFolderFilter = target;
+            menu.remove();
+            renderSavedTiles();
+        });
+        menu.appendChild(mergeSelBtn);
+
         // кнопка удалить выбранные
         const deleteSelBtn = document.createElement('button');
         deleteSelBtn.textContent = '🗑 Удалить выбранные папки';
-        deleteSelBtn.style.cssText = 'display:none; width:100%; margin-top:8px; padding:6px; border:1px solid #ffcdd2; border-radius:4px; cursor:pointer; background:#fff8f8; color:#c62828; font-size:12px;';
+        deleteSelBtn.style.cssText = 'display:none; width:100%; margin-top:4px; padding:6px; border:1px solid #ffcdd2; border-radius:4px; cursor:pointer; background:#fff8f8; color:#c62828; font-size:12px;';
         deleteSelBtn.addEventListener('click', async () => {
             if (!confirm(`Удалить папки: ${[...selectedFolders].join(', ')}?\nКарточки останутся, только уберутся из этих папок.`)) return;
             const tiles = await getSavedTiles();
@@ -3639,6 +3722,9 @@ function createSortedProductsPopup(mode = 'asc') {
     }
 
     async function renderSavedTiles() {
+        // Отключаем предыдущий observer картинок если есть
+        savedContainer._imgObserver?.disconnect();
+        savedContainer._imgObserver = null;
         savedContainer.innerHTML = '';
         // высота ячейки = картинка + текстовая область (~110px)
         const imgH = Math.round(cardScale * 0.9);
@@ -4063,19 +4149,30 @@ function createSortedProductsPopup(mode = 'asc') {
             renderSavedTilesList(tiles, null);
         }
 
-        // подгружаем картинки из background IndexedDB
-        const keys = tiles.map(t => getTileKey(t)).filter(Boolean);
-        loadImagesFromBackground(keys).then(images => {
-            savedContainer.querySelectorAll('.ss-tile').forEach(tileEl => {
-                const key = tileEl.dataset.ssKey;
+        // подгружаем картинки из background IndexedDB батчами через IntersectionObserver
+        const IMG_BATCH = 30; // не более 30 картинок за раз
+        const pendingImgKeys = new Map(); // key → wrap element
+
+        savedContainer.querySelectorAll('.ss-tile').forEach(tileEl => {
+            const key = tileEl.dataset.ssKey;
+            if (!key) return;
+            const wrap = tileEl.querySelector('.ss-tile__img-wrap');
+            if (wrap) pendingImgKeys.set(key, { wrap, tileEl });
+        });
+
+        // Функция загрузки одного батча ключей
+        async function loadImgBatch(batchKeys) {
+            const images = await loadImagesFromBackground(batchKeys);
+            for (const key of batchKeys) {
+                const entry = pendingImgKeys.get(key);
+                if (!entry) continue;
                 const imgData = images[key];
-                if (!key || !imgData) return;
-                const wrap = tileEl.querySelector('.ss-tile__img-wrap');
-                if (wrap) {
-                    wrap.classList.remove('ss-tile__img-loading');
-                    wrap.innerHTML = `<img src="${imgData.dataUrl}" alt="" loading="lazy">`;
-                }
-                // обновляем debug badge — время синхронизации
+                if (!imgData) continue;
+                const { wrap, tileEl } = entry;
+                wrap.classList.remove('ss-tile__img-loading');
+                wrap.innerHTML = `<img src="${imgData.dataUrl}" alt="" loading="lazy">`;
+                pendingImgKeys.delete(key);
+                // debug badge
                 const debugBadge = tileEl.closest('[style*="position:relative"]')?.querySelector('.ppg-debug');
                 if (debugBadge && imgData.syncedAt) {
                     const d = new Date(imgData.syncedAt);
@@ -4084,8 +4181,50 @@ function createSortedProductsPopup(mode = 'asc') {
                     if (syncLine) syncLine.textContent = `🔄 ${ts}`;
                     else debugBadge.innerHTML += `\n<span class="sync-line" style="font-size:9px;opacity:0.8">🔄 ${ts}</span>`;
                 }
+            }
+        }
+
+        if (pendingImgKeys.size <= IMG_BATCH * 2) {
+            // Мало карточек — грузим всё сразу
+            loadImgBatch([...pendingImgKeys.keys()]);
+        } else {
+            // Много карточек — ленивая загрузка через IntersectionObserver
+            let observerBatch = [];
+            let batchTimer = null;
+
+            const imgObserver = new IntersectionObserver((entries) => {
+                for (const entry of entries) {
+                    if (!entry.isIntersecting) continue;
+                    const tileEl = entry.target.closest('.ss-tile');
+                    if (!tileEl) continue;
+                    const key = tileEl.dataset.ssKey;
+                    if (!key || !pendingImgKeys.has(key)) continue;
+                    observerBatch.push(key);
+                    imgObserver.unobserve(entry.target);
+                    if (observerBatch.length >= IMG_BATCH) {
+                        const batch = observerBatch.splice(0, IMG_BATCH);
+                        loadImgBatch(batch);
+                    } else {
+                        clearTimeout(batchTimer);
+                        batchTimer = setTimeout(() => {
+                            if (observerBatch.length) {
+                                const batch = observerBatch.splice(0);
+                                loadImgBatch(batch);
+                            }
+                        }, 150);
+                    }
+                }
+            }, { rootMargin: '200px' });
+
+            // Наблюдаем за img-wrap каждой карточки
+            savedContainer.querySelectorAll('.ss-tile__img-wrap').forEach(wrap => {
+                imgObserver.observe(wrap);
             });
-        });
+
+            // Сохраняем observer чтобы отключить при следующем рендере
+            savedContainer._imgObserver?.disconnect();
+            savedContainer._imgObserver = imgObserver;
+        }
     }
 
     // Удалить выбранные
@@ -4558,13 +4697,18 @@ function createSortedProductsPopup(mode = 'asc') {
                 e.preventDefault();
                 e.stopPropagation();
 
-                if (e.shiftKey && lastSelectedIndex !== -1) {
-                    // Выделить диапазон
-                    const from = Math.min(lastSelectedIndex, tileIndex);
-                    const to = Math.max(lastSelectedIndex, tileIndex);
-                    for (let i = from; i <= to; i++) {
-                        const k = getTileKey(currentTiles[i]);
-                        if (k) selectedKeys.add(k);
+                if (e.shiftKey && lastSelectedKey) {
+                    // Диапазон по реальному порядку DOM — работает и в режиме похожих
+                    const allWraps = [...productsContainer.querySelectorAll('[data-tile-key]')];
+                    const allKeys = allWraps.map(w => w.dataset.tileKey);
+                    const fromIdx = allKeys.indexOf(lastSelectedKey);
+                    const toIdx   = allKeys.indexOf(tileKey);
+                    if (fromIdx !== -1 && toIdx !== -1) {
+                        const lo = Math.min(fromIdx, toIdx);
+                        const hi = Math.max(fromIdx, toIdx);
+                        for (let i = lo; i <= hi; i++) {
+                            if (allKeys[i]) selectedKeys.add(allKeys[i]);
+                        }
                     }
                 } else {
                     // Ctrl+клик или клик по чекбоксу — toggle
@@ -4573,7 +4717,8 @@ function createSortedProductsPopup(mode = 'asc') {
                     } else {
                         selectedKeys.add(tileKey);
                     }
-                    lastSelectedIndex = tileIndex;
+                    lastSelectedKey = tileKey;
+                    lastSelectedIndex = tileIndex; // для обратной совместимости
                 }
 
                 updateSelectionPanel();
@@ -4654,9 +4799,12 @@ function createSortedProductsPopup(mode = 'asc') {
 
     searchInput.addEventListener('input', () => {
         if (activeTab === 'search') {
-            applyFilters();
+            scheduleApplyFilters();
         } else {
-            renderSavedTiles();
+            if (autoFilterEnabled) {
+                clearTimeout(_filterDebounceTimer);
+                _filterDebounceTimer = setTimeout(() => renderSavedTiles(), 300);
+            }
         }
     });
 
