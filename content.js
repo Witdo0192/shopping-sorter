@@ -4231,21 +4231,81 @@ function createSortedProductsPopup(mode = 'asc') {
             if (_savedGroupCache) {
                 renderSavedClusters(_savedGroupCache);
             } else {
-                // грузим картинки из IndexedDB, потом группируем
-                savedContainer.innerHTML = '<div style="padding:20px; text-align:center; color:#999; font-size:13px; grid-column:1/-1">🔍 Загружаю изображения для анализа...</div>';
+                // Батчевая загрузка картинок с прогрессом и кнопкой отмены
+                let cancelled = false;
                 const allKeys = tiles.map(t => getTileKey(t)).filter(Boolean);
-                loadImagesFromBackground(allKeys).then(images => {
-                    // создаём временные img с data-url для анализа
+                const total = allKeys.length;
+                const IMG_BATCH = 50;
+
+                // Прогресс-блок внутри savedContainer
+                savedContainer.innerHTML = '';
+                const progressWrap = document.createElement('div');
+                progressWrap.style.cssText = 'grid-column:1/-1; padding:30px 20px; display:flex; flex-direction:column; align-items:center; gap:14px;';
+
+                const progressLabel = document.createElement('div');
+                progressLabel.style.cssText = 'font-size:13px; color:#555;';
+                progressLabel.textContent = `🔍 Загружаю картинки для анализа: 0 / ${total}`;
+
+                const progressTrack = document.createElement('div');
+                progressTrack.style.cssText = 'width:280px; height:6px; background:#eee; border-radius:3px; overflow:hidden;';
+                const progressFill = document.createElement('div');
+                progressFill.style.cssText = 'height:100%; width:0%; background:#2196F3; border-radius:3px; transition:width 0.2s;';
+                progressTrack.appendChild(progressFill);
+
+                const cancelBtn = document.createElement('button');
+                cancelBtn.textContent = '✕ Отмена';
+                cancelBtn.style.cssText = 'padding:5px 16px; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px; background:#f9f9f9; color:#555;';
+                cancelBtn.onclick = () => {
+                    cancelled = true;
+                    // Выключаем режим похожих и возвращаемся к обычному виду
+                    groupingActive = false;
+                    groupBtn.style.background = '#fff';
+                    groupBtn.style.color = '#555';
+                    groupBtn.style.borderColor = '#ccc';
+                    renderSavedTiles();
+                };
+
+                progressWrap.appendChild(progressLabel);
+                progressWrap.appendChild(progressTrack);
+                progressWrap.appendChild(cancelBtn);
+                savedContainer.appendChild(progressWrap);
+
+                // Батчевая загрузка
+                const allImages = {};
+                (async () => {
+                    for (let i = 0; i < allKeys.length; i += IMG_BATCH) {
+                        if (cancelled) return;
+                        const batch = allKeys.slice(i, i + IMG_BATCH);
+                        const images = await new Promise(resolve => {
+                            chrome.runtime.sendMessage({ action: 'getImages', keys: batch }, resp => {
+                                resolve(resp?.result || {});
+                            });
+                        });
+                        Object.assign(allImages, images);
+                        const loaded = Math.min(i + IMG_BATCH, total);
+                        progressFill.style.width = Math.round(loaded / total * 70) + '%';
+                        progressLabel.textContent = `🔍 Загружаю картинки: ${loaded} / ${total}`;
+                        await new Promise(r => setTimeout(r, 0)); // уступаем поток UI
+                    }
+                    if (cancelled) return;
+
+                    progressLabel.textContent = '🔍 Анализирую похожие...';
+                    progressFill.style.width = '80%';
+                    await new Promise(r => setTimeout(r, 0));
+
                     const getImgSrc = tile => {
                         const key = getTileKey(tile);
-                        return images[key]?.dataUrl || tile.querySelector('img[src]')?.src || '';
+                        return allImages[key]?.dataUrl || tile.querySelector('img[src]')?.src || '';
                     };
-                    savedContainer.innerHTML = '';
+
+                    if (cancelled) return;
                     groupTilesByVisualSimilarity(tiles, getImgSrc).then(clusters => {
+                        if (cancelled) return;
+                        progressFill.style.width = '100%';
                         _savedGroupCache = clusters;
                         renderSavedClusters(clusters);
                     });
-                });
+                })();
             }
         } else {
             renderSavedTilesList(tiles, null);
@@ -4681,11 +4741,29 @@ function createSortedProductsPopup(mode = 'asc') {
                 return;
             }
 
-            productsContainer.innerHTML = '<div style="padding:20px; text-align:center; color:#999; font-size:13px;">🔍 Анализирую изображения...</div>';
+            productsContainer.innerHTML = '';
+            const searchGroupProgress = document.createElement('div');
+            searchGroupProgress.style.cssText = 'padding:20px; text-align:center; color:#999; font-size:13px; display:flex; flex-direction:column; align-items:center; gap:10px;';
+            searchGroupProgress.innerHTML = '<div>🔍 Анализирую изображения...</div>';
+            const searchCancelBtn = document.createElement('button');
+            searchCancelBtn.textContent = '✕ Отмена';
+            searchCancelBtn.style.cssText = 'padding:4px 14px; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px; background:#f9f9f9; color:#555;';
+            let searchGroupCancelled = false;
+            searchCancelBtn.onclick = () => {
+                searchGroupCancelled = true;
+                groupingActive = false;
+                groupBtn.style.background = '#fff';
+                groupBtn.style.color = '#555';
+                groupBtn.style.borderColor = '#ccc';
+                applyFilters();
+            };
+            searchGroupProgress.appendChild(searchCancelBtn);
+            productsContainer.appendChild(searchGroupProgress);
             // снапшот seenTiles на момент начала анализа — не захватываем saved-тайлы
             const allTiles = [...seenTiles.values()].filter(t => !t.dataset?.savedKey);
             const getImgSrc = tile => tile.querySelector('img[src]')?.src || '';
             groupTilesByVisualSimilarity(allTiles, getImgSrc).then(clusters => {
+                if (searchGroupCancelled) return;
                 _searchGroupCache = clusters;
                 renderClusters(clusters);
             });
