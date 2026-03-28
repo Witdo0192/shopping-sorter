@@ -4170,8 +4170,12 @@ function createSortedProductsPopup(mode = 'asc') {
                 return card;
             }
 
-            function renderSavedClusters(clusters) {
+            function renderSavedClusters(clusters, preloadedImages) {
                 const isFlow = groupLayout === 'flow';
+                // Очищаем контейнер (убираем прогресс-блок и старые карточки)
+                savedContainer._imgObserver?.disconnect();
+                savedContainer._imgObserver = null;
+                savedContainer.innerHTML = '';
                 savedContainer.style.gridAutoRows = '';
                 savedContainer.style.display = '';
                 savedContainer.style.flexWrap = '';
@@ -4232,11 +4236,13 @@ function createSortedProductsPopup(mode = 'asc') {
                     }
                     renderSavedTilesList(soloTiles, null, `Разные ${soloTiles.length}/${totalSolo}`);
                 }
+                // Загружаем картинки — передаём уже полученные из IndexedDB если есть
+                loadSavedImages(preloadedImages);
             }
 
             // используем кэш если есть
             if (_savedGroupCache) {
-                renderSavedClusters(_savedGroupCache);
+                renderSavedClusters(_savedGroupCache, null);
             } else {
                 // Батчевая загрузка картинок с прогрессом и кнопкой отмены
                 let cancelled = false;
@@ -4310,17 +4316,25 @@ function createSortedProductsPopup(mode = 'asc') {
                         if (cancelled) return;
                         progressFill.style.width = '100%';
                         _savedGroupCache = clusters;
-                        renderSavedClusters(clusters);
+                        // Передаём уже загруженные картинки чтобы не грузить повторно
+                        renderSavedClusters(clusters, allImages);
                     });
                 })();
             }
         } else {
             renderSavedTilesList(tiles, null);
+            loadSavedImages();
         }
+    }
 
-        // подгружаем картинки из background IndexedDB батчами через IntersectionObserver
-        const IMG_BATCH = 30; // не более 30 картинок за раз
-        const pendingImgKeys = new Map(); // key → wrap element
+    // Загружает картинки для карточек в savedContainer.
+    // preloaded — уже полученные из IndexedDB данные (чтобы не грузить дважды).
+    function loadSavedImages(preloaded) {
+        savedContainer._imgObserver?.disconnect();
+        savedContainer._imgObserver = null;
+
+        const IMG_BATCH = 30;
+        const pendingImgKeys = new Map();
 
         savedContainer.querySelectorAll('.ss-tile').forEach(tileEl => {
             const key = tileEl.dataset.ssKey;
@@ -4329,19 +4343,15 @@ function createSortedProductsPopup(mode = 'asc') {
             if (wrap) pendingImgKeys.set(key, { wrap, tileEl });
         });
 
-        // Функция загрузки одного батча ключей
-        async function loadImgBatch(batchKeys) {
-            const images = await loadImagesFromBackground(batchKeys);
-            for (const key of batchKeys) {
-                const entry = pendingImgKeys.get(key);
-                if (!entry) continue;
+        if (!pendingImgKeys.size) return;
+
+        function applyImages(images) {
+            for (const [key, { wrap, tileEl }] of pendingImgKeys) {
                 const imgData = images[key];
                 if (!imgData) continue;
-                const { wrap, tileEl } = entry;
                 wrap.classList.remove('ss-tile__img-loading');
                 wrap.innerHTML = `<img src="${imgData.dataUrl}" alt="" loading="lazy">`;
                 pendingImgKeys.delete(key);
-                // debug badge
                 const debugBadge = tileEl.closest('[style*="position:relative"]')?.querySelector('.ppg-debug');
                 if (debugBadge && imgData.syncedAt) {
                     const d = new Date(imgData.syncedAt);
@@ -4353,14 +4363,22 @@ function createSortedProductsPopup(mode = 'asc') {
             }
         }
 
+        // Если есть предзагруженные данные — применяем сразу, остальные через observer
+        if (preloaded && Object.keys(preloaded).length) {
+            applyImages(preloaded);
+            if (!pendingImgKeys.size) return;
+        }
+
+        async function loadBatch(keys) {
+            const images = await loadImagesFromBackground(keys);
+            applyImages(images);
+        }
+
         if (pendingImgKeys.size <= IMG_BATCH * 2) {
-            // Мало карточек — грузим всё сразу
-            loadImgBatch([...pendingImgKeys.keys()]);
+            loadBatch([...pendingImgKeys.keys()]);
         } else {
-            // Много карточек — ленивая загрузка через IntersectionObserver
             let observerBatch = [];
             let batchTimer = null;
-
             const imgObserver = new IntersectionObserver((entries) => {
                 for (const entry of entries) {
                     if (!entry.isIntersecting) continue;
@@ -4371,27 +4389,16 @@ function createSortedProductsPopup(mode = 'asc') {
                     observerBatch.push(key);
                     imgObserver.unobserve(entry.target);
                     if (observerBatch.length >= IMG_BATCH) {
-                        const batch = observerBatch.splice(0, IMG_BATCH);
-                        loadImgBatch(batch);
+                        loadBatch(observerBatch.splice(0, IMG_BATCH));
                     } else {
                         clearTimeout(batchTimer);
                         batchTimer = setTimeout(() => {
-                            if (observerBatch.length) {
-                                const batch = observerBatch.splice(0);
-                                loadImgBatch(batch);
-                            }
+                            if (observerBatch.length) loadBatch(observerBatch.splice(0));
                         }, 150);
                     }
                 }
             }, { rootMargin: '200px' });
-
-            // Наблюдаем за img-wrap каждой карточки
-            savedContainer.querySelectorAll('.ss-tile__img-wrap').forEach(wrap => {
-                imgObserver.observe(wrap);
-            });
-
-            // Сохраняем observer чтобы отключить при следующем рендере
-            savedContainer._imgObserver?.disconnect();
+            savedContainer.querySelectorAll('.ss-tile__img-wrap').forEach(w => imgObserver.observe(w));
             savedContainer._imgObserver = imgObserver;
         }
     }
