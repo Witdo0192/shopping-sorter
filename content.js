@@ -2338,6 +2338,7 @@ function createSortedProductsPopup(mode = 'asc') {
     let lastSelectedKey = null; // ключ последней выбранной карточки (для shift в режиме похожих)
     let currentTiles = []; // текущий отображаемый список
     let lastSavedSelectedIndex = -1;
+    let lastSavedSelectedKey = null; // для shift по DOM-порядку в режиме похожих
     let currentSavedTiles = [];
 
     // ─── Авто-применение фильтров ──────────────────────────────────────────────
@@ -3453,6 +3454,7 @@ function createSortedProductsPopup(mode = 'asc') {
     deselectSavedBtn.style.cssText = 'padding:5px 10px; background:transparent; color:#666; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px; display:none;';
     deselectSavedBtn.addEventListener('click', () => {
         savedSelectedKeys.clear();
+        lastSavedSelectedKey = null; lastSavedSelectedIndex = -1;
         savedContainer.querySelectorAll('[data-saved-key]').forEach(w => {
             const cb = w.querySelector('.saved-checkbox');
             if (cb) { cb.style.display = 'none'; cb.textContent = ''; cb.style.background = 'rgba(255,255,255,0.9)'; cb.style.borderColor = '#ccc'; }
@@ -3985,12 +3987,18 @@ function createSortedProductsPopup(mode = 'asc') {
                 if (!e.ctrlKey && !e.shiftKey && e.target !== checkbox) return;
                 e.preventDefault();
 
-                if (e.shiftKey && lastSavedSelectedIndex !== -1) {
-                    const from = Math.min(lastSavedSelectedIndex, tileIndex);
-                    const to = Math.max(lastSavedSelectedIndex, tileIndex);
-                    for (let i = from; i <= to; i++) {
-                        const k = getTileKey(currentSavedTiles[i]);
-                        if (k) savedSelectedKeys.add(k);
+                if (e.shiftKey && lastSavedSelectedKey) {
+                    // Диапазон по реальному DOM-порядку — работает и в режиме похожих
+                    const allWraps = [...savedContainer.querySelectorAll('[data-saved-key]')];
+                    const allKeys = allWraps.map(w => w.dataset.savedKey);
+                    const fromIdx = allKeys.indexOf(lastSavedSelectedKey);
+                    const toIdx   = allKeys.indexOf(tileKey);
+                    if (fromIdx !== -1 && toIdx !== -1) {
+                        const lo = Math.min(fromIdx, toIdx);
+                        const hi = Math.max(fromIdx, toIdx);
+                        for (let i = lo; i <= hi; i++) {
+                            if (allKeys[i]) savedSelectedKeys.add(allKeys[i]);
+                        }
                     }
                 } else {
                     if (savedSelectedKeys.has(tileKey)) {
@@ -3999,6 +4007,7 @@ function createSortedProductsPopup(mode = 'asc') {
                         savedSelectedKeys.add(tileKey);
                     }
                     lastSavedSelectedIndex = tileIndex;
+                    lastSavedSelectedKey = tileKey;
                 }
 
                 // обновляем визуал всех затронутых карточек без ребилда DOM
@@ -4406,8 +4415,9 @@ function createSortedProductsPopup(mode = 'asc') {
     // Удалить выбранные
     removeSelectedSavedBtn.addEventListener('click', async () => {
         if (!confirm(`Удалить ${savedSelectedKeys.size} выбранных товаров?`)) return;
-        await removeFromSaved(savedSelectedKeys); // удаляет и метаданные и картинки
+        await removeFromSaved(savedSelectedKeys);
         savedSelectedKeys.clear();
+        lastSavedSelectedKey = null; lastSavedSelectedIndex = -1;
         renderSavedTiles();
     });
 
@@ -4417,6 +4427,7 @@ function createSortedProductsPopup(mode = 'asc') {
         chrome.runtime.sendMessage({ action: 'clearImages' });
         await saveTiles([]);
         savedSelectedKeys.clear();
+        lastSavedSelectedKey = null; lastSavedSelectedIndex = -1;
         renderSavedTiles();
     });
 
