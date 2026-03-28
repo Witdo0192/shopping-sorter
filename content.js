@@ -3369,45 +3369,53 @@ function createSortedProductsPopup(mode = 'asc') {
         const file = importInput.files[0];
         if (!file) return;
         importInput.value = '';
+        let progress = null;
         try {
-            const progress = createProgressBar('⏳ Импорт: чтение файла...');
-            let text;
-            try {
-                text = await file.text();
-            } catch(e) {
-                progress.remove();
-                throw new Error('Не удалось прочитать файл: ' + e.message);
-            }
+            progress = createProgressBar('⏳ Импорт: чтение файла...');
+            const text = await file.text();
+
             progress.update(10, '⏳ Импорт: разбор JSON...');
             await new Promise(r => setTimeout(r, 0));
+
             const items = JSON.parse(text);
-            if (!Array.isArray(items)) throw new Error('Неверный формат');
+            if (!Array.isArray(items)) throw new Error('Неверный формат — ожидается массив');
             const valid = items.filter(t => t.key && t.html);
-            if (!valid.length) throw new Error('Нет валидных карточек');
+            if (!valid.length) throw new Error('Нет валидных карточек (нужны поля key и html)');
+
+            // Отделяем картинки от метаданных —
+            // imageDataUrl НЕ должны попадать в chrome.storage.local (лимит ~5МБ)
+            const withImg = valid.filter(t => t.imageDataUrl);
+            const metaOnly = valid.map(({ imageDataUrl, ...rest }) => rest);
 
             progress.update(20, `⏳ Импорт: сохранение ${valid.length} карточек...`);
             await new Promise(r => setTimeout(r, 0));
-            const added = await addToSaved(valid);
+            const added = await addToSaved(metaOnly);
 
-            // Восстанавливаем картинки из imageDataUrl батчами
-            const withImg = valid.filter(t => t.imageDataUrl);
-            const IMG_BATCH = 20;
-            for (let i = 0; i < withImg.length; i += IMG_BATCH) {
-                const batch = withImg.slice(i, i + IMG_BATCH);
-                for (const item of batch) {
-                    chrome.runtime.sendMessage({ action: 'setImage', key: item.key, dataUrl: item.imageDataUrl, force: false });
+            // Восстанавливаем картинки в IndexedDB батчами с ожиданием ответа
+            if (withImg.length > 0) {
+                const IMG_BATCH = 20;
+                for (let i = 0; i < withImg.length; i += IMG_BATCH) {
+                    const batch = withImg.slice(i, i + IMG_BATCH);
+                    await Promise.all(batch.map(item => new Promise(resolve => {
+                        chrome.runtime.sendMessage(
+                            { action: 'setImage', key: item.key, dataUrl: item.imageDataUrl, force: false },
+                            resp => resolve(resp)
+                        );
+                    })));
+                    const done = Math.min(i + IMG_BATCH, withImg.length);
+                    progress.update(
+                        20 + Math.round(done / withImg.length * 70),
+                        `⏳ Импорт: картинки ${done} / ${withImg.length}...`
+                    );
+                    await new Promise(r => setTimeout(r, 20));
                 }
-                const pct = 20 + Math.round((i + IMG_BATCH) / Math.max(withImg.length, 1) * 70);
-                progress.update(Math.min(pct, 90), `⏳ Импорт: картинки ${Math.min(i + IMG_BATCH, withImg.length)} / ${withImg.length}...`);
-                await new Promise(r => setTimeout(r, 30)); // небольшая пауза чтобы не забить очередь сообщений
             }
+
             progress.update(100, `✅ Импортировано: ${added} новых, ${valid.length - added} уже были`);
             setTimeout(() => progress.remove(), 2500);
-
-            // сначала переключаем вкладку и рендерим (без картинок)
             switchTab('saved');
 
-            // параллельно сохраняем картинки из текущей страницы и обновляем DOM
+            // Подгружаем картинки из текущей страницы для карточек без imageDataUrl
             valid.forEach(async item => {
                 const liveTile = seenTiles.get(item.key);
                 if (!liveTile) return;
@@ -3415,7 +3423,6 @@ function createSortedProductsPopup(mode = 'asc') {
                 const src = imgEl?.src || imgEl?.dataset?.src || '';
                 if (!src) return;
                 await saveImageToBackground(item.key, src, true);
-                // обновляем img прямо в DOM без ребилда
                 const tileEl = savedContainer.querySelector(`.ss-tile[data-ss-key="${CSS.escape(item.key)}"]`);
                 if (!tileEl) return;
                 const imgData = await new Promise(r =>
@@ -3427,10 +3434,10 @@ function createSortedProductsPopup(mode = 'asc') {
                 }
             });
 
-            // уведомление уже в прогресс-баре выше
         } catch (e) {
-            document.querySelector('[style*="bottom:80px"]')?.remove(); // убираем progress если есть
+            progress?.remove();
             showNotification(`❌ Ошибка импорта: ${e.message}`, 'error');
+            console.error('[import]', e);
         }
     });
 
