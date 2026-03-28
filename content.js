@@ -3154,23 +3154,38 @@ function createSortedProductsPopup(mode = 'asc') {
 
             let added = 0;
             try {
-                added = await addToSaved(toSave);
-                if (progress) progress.update(85, '⏳ Обновление папок...');
-                // если уже сохранены — добавим папки к существующим
+                // Читаем один раз — используем для addToSaved и для обновления папок
+                const existingAll = await getSavedTiles();
+                const existingMap = new Map(existingAll.map(t => [t.key, t])); // O(1) lookup
+
+                const saveKeys = new Set(toSave.map(t => t.key));
+                const reallyNew = toSave.filter(t => !existingMap.has(t.key));
+
+                // Добавляем новые карточки
+                const withNew = [...existingAll, ...reallyNew];
+                added = reallyNew.length;
+
+                // Обновляем папки у уже существующих карточек из toSave — за O(n), без find()
+                let folderChanged = false;
                 if (chosenFolders.length > 0) {
-                    const all = await getSavedTiles();
-                    let changed = false;
                     for (const tile of toSave) {
-                        const existing = all.find(t => t.key === tile.key);
-                        if (existing) {
-                            const merged = [...new Set([...(existing.folders || []), ...chosenFolders])];
-                            if (merged.length !== (existing.folders || []).length) {
-                                existing.folders = merged;
-                                changed = true;
-                            }
+                        const existing = existingMap.get(tile.key);
+                        if (!existing) continue; // новая — папки уже проставлены при создании
+                        const merged = [...new Set([...(existing.folders || []), ...chosenFolders])];
+                        if (merged.length !== (existing.folders || []).length) {
+                            existing.folders = merged;
+                            folderChanged = true;
                         }
                     }
-                    if (changed) await saveTiles(all);
+                }
+
+                // Одна запись вместо двух
+                if (added > 0 || folderChanged) {
+                    if (progress) progress.update(80, '⏳ Сохранение...');
+                    await saveTiles(withNew);
+                    reallyNew.forEach(t => savedKeysCache.add(t.key));
+                    refreshSavedKeysCache();
+                    window._invalidateGroupCache?.();
                 }
             } catch (e) {
                 progress?.remove();
