@@ -818,9 +818,18 @@ function getPrice(tile) {
     return 99999999;
 }
 
+function normalizeUnitText(text) {
+    // Такая же нормализация как в search.js — приводим "0 5 кг" → "0.5 кг", "1 95л" → "1.95л"
+    return text
+        .replace(/[，٫·’‘]/g, ',')
+        .replace(/(d)[    ](d)/g, '$1$2')
+        .replace(/(d{1,3}) (d{3})(?!d)/g, '$1$2')
+        .replace(/(d) (d{1,2})(?=D|$)/g, '$1.$2');
+}
+
 function parseUnit(title) {
     if (!title || !UNITS) return null;
-    const t = title.toLowerCase();
+    const t = normalizeUnitText(title.toLowerCase());
 
     // Строим объединённый список всех единиц с их категорией и множителем
     const allUnits = [];
