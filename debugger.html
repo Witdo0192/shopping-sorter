@@ -222,17 +222,23 @@ function isExtension() {
 }
 
 function refreshFromExt() {
-  if (!isExtension()) { document.getElementById('ext-hint').textContent = 'Откройте через расширение (кнопка 🔬 в попапе)'; return; }
+  if (!isExtension()) {
+    document.getElementById('ext-hint').textContent = 'Откройте через расширение (кнопка 🔬 в попапе)';
+    return;
+  }
   chrome.storage.local.get(['_debuggerCards'], r => {
     const cards = r._debuggerCards || [];
-    extCards = cards;
-    renderCardList(cards);
-    if (cards.length > 0) {
-      document.getElementById('ext-badge').style.display = 'inline';
-      document.getElementById('ext-hint').textContent = `Получено ${cards.length} карточек`;
-      selectCard(0);
-    }
+    if (cards.length > 0) applyExtCards(cards);
   });
+}
+
+function applyExtCards(cards) {
+  extCards = cards;
+  renderCardList(cards);
+  document.getElementById('ext-badge').style.display = 'inline';
+  document.getElementById('ext-hint').textContent = 'Получено ' + cards.length + ' карточек из расширения';
+  // Автоматически выбираем первую карточку и заполняем поля
+  selectCard(0);
 }
 
 function renderCardList(cards) {
@@ -443,7 +449,15 @@ function switchInputTab(tab) {
 renderHistory();
 if (isExtension()) {
   document.getElementById('ext-hint').textContent = '🔬 Нажмите кнопку в расширении чтобы отправить карточки';
-  refreshFromExt(); // Загрузим если уже что-то есть
+  // Сначала пробуем загрузить уже существующие карточки
+  refreshFromExt();
+  // Слушаем изменения storage — карточки могут прийти после открытия вкладки
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes._debuggerCards) {
+      const cards = changes._debuggerCards.newValue || [];
+      if (cards.length > 0) applyExtCards(cards);
+    }
+  });
 }
 
 document.getElementById('search-query').addEventListener('keydown', e => { if(e.key==='Enter') analyze(); });
