@@ -2372,9 +2372,44 @@ function createSortedProductsPopup(mode = 'asc') {
     // Группа служебных кнопок — всегда занимает одинаковое место, не двигает counter
     const toolBtnGroup = document.createElement('div');
     toolBtnGroup.style.cssText = 'display:flex; align-items:center; gap:2px; flex-shrink:0;';
+    // Кнопка открытия дебаггера карточек
+    const debuggerBtn = document.createElement('button');
+    debuggerBtn.textContent = '🔬';
+    debuggerBtn.title = 'Дебаггер: отправить выбранные карточки в дебаггер для анализа';
+    debuggerBtn.style.cssText = `
+        padding: 6px 10px; border: 1px solid #ddd; border-radius: 6px;
+        cursor: pointer; font-size: 13px; background: transparent; color: #999;
+        transition: all 0.15s;
+    `;
+    debuggerBtn.addEventListener('click', () => {
+        const tiles = activeTab === 'search'
+            ? [...seenTiles.values()].filter(t => selectedKeys.size > 0 ? selectedKeys.has(getTileKey(t)) : true)
+            : currentSavedTiles.filter(t => savedSelectedKeys.size > 0 ? savedSelectedKeys.has(t.key) : true);
+
+        const cards = tiles.slice(0, 50).map(tile => {
+            const isSaved = tile.dataset?.ssKey !== undefined;
+            return {
+                key:   isSaved ? tile.dataset.ssKey   : getTileKey(tile),
+                title: isSaved ? tile.dataset.ssTitle  : getTileTitle(tile),
+                price: isSaved ? tile.dataset.ssPrice  : String(getPrice(tile)),
+                html:  isSaved ? tile.outerHTML        : tile.outerHTML,
+                site:  window.location.hostname,
+            };
+        });
+
+        if (cards.length === 0) {
+            showNotification('⚠️ Нет карточек. Выделите нужные или откройте попап.', 'warning');
+            return;
+        }
+
+        chrome.runtime.sendMessage({ action: 'openDebugger', cards });
+        showNotification('🔬 Отправлено ' + cards.length + ' карточек в дебаггер');
+    });
+
     toolBtnGroup.appendChild(refreshSearchImgBtn);
     toolBtnGroup.appendChild(refreshSavedImgBtn);
     toolBtnGroup.appendChild(diagBtn);
+    toolBtnGroup.appendChild(debuggerBtn);
     toolBtnGroup.appendChild(debugBtn);
 
     topRow.appendChild(tabsRow);

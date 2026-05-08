@@ -85,6 +85,12 @@ async function clearImages() {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.action === 'openSettings') {
         chrome.tabs.create({ url: chrome.runtime.getURL('settings.html') });
+    }
+    if (msg.action === 'openDebugger') {
+        // Сохраняем карточки для отображения в дебаггере
+        chrome.storage.local.set({ _debuggerCards: msg.cards || [] }, () => {
+            chrome.tabs.create({ url: chrome.runtime.getURL('debugger.html') });
+        });
         sendResponse({ ok: true });
         return true;
     }

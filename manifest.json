@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Shopping Sorter",
-  "version": "17.5",
+  "version": "17.6",
   "description": "Сортирует товары в Магазинах по цене",
   "incognito": "spanning",
   "background": {
@@ -21,7 +21,8 @@
     {
       "resources": [
         "sites.json",
-        "units.json"
+        "units.json",
+        "debugger.html"
       ],
       "matches": [
         "*://*/*"
