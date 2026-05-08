@@ -4057,9 +4057,9 @@ function createSortedProductsPopup(mode = 'asc') {
                 const result = parseUnit(getTileTitle(tile));
                 const weightLabel = result
                     ? `${result.value >= 1000 && ppg.base === 'г'
-                        ? (result.value / 1000).toFixed(1) + ' кг'
+                        ? fmtUnit(result.value / 1000) + ' кг'
                         : result.value >= 1000 && ppg.base === 'мл'
-                            ? (result.value / 1000).toFixed(1) + ' л'
+                            ? fmtUnit(result.value / 1000) + ' л'
                             : result.value + ' ' + ppg.base}`
                     : '';
                 badge.innerHTML = `${ppg.value.toFixed(2)} ${priceLabel}${weightLabel ? `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">${weightLabel}</span>` : ''}`;
@@ -5007,9 +5007,9 @@ function createSortedProductsPopup(mode = 'asc') {
                 const result = parseUnit(getTileTitle(tile));
                 const weightLabel = result
                     ? `${result.value >= 1000 && ppg.base === 'г'
-                        ? (result.value / 1000).toFixed(1) + ' кг'
+                        ? fmtUnit(result.value / 1000) + ' кг'
                         : result.value >= 1000 && ppg.base === 'мл'
-                            ? (result.value / 1000).toFixed(1) + ' л'
+                            ? fmtUnit(result.value / 1000) + ' л'
                             : result.value + ' ' + ppg.base}`
                     : '';
                 badge.innerHTML = `${ppg.value.toFixed(2)} ${priceLabel}${weightLabel ? `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">${weightLabel}</span>` : ''}`;
@@ -5040,9 +5040,9 @@ function createSortedProductsPopup(mode = 'asc') {
 
                 if (result && typeof result.value === 'number') {
                     if (result.value >= 1000 && base === 'г') {
-                        weightLabel = (result.value / 1000).toFixed(1) + ' кг';
+                        weightLabel = fmtUnit(result.value / 1000) + ' кг';
                     } else if (result.value >= 1000 && base === 'мл') {
-                        weightLabel = (result.value / 1000).toFixed(1) + ' л';
+                        weightLabel = fmtUnit(result.value / 1000) + ' л';
                     } else {
                         weightLabel = result.value + ' ' + base;
                     }
