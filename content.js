@@ -819,12 +819,11 @@ function getPrice(tile) {
 }
 
 function normalizeUnitText(text) {
-    // Такая же нормализация как в search.js — приводим "0 5 кг" → "0.5 кг", "1 95л" → "1.95л"
     return text
-        .replace(/[，٫·’‘]/g, ',')
-        .replace(/(d)[    ](d)/g, '$1$2')
-        .replace(/(d{1,3}) (d{3})(?!d)/g, '$1$2')
-        .replace(/(d) (d{1,2})(?=D|$)/g, '$1.$2');
+        .replace(/[\uFF0C\u066B\u00B7\u2019\u2018]/g, ',')
+        .replace(/(\d)[\u00A0\u202F\u2009\u2007](\d)/g, '$1$2')
+        .replace(/(\d{1,3}) (\d{3})(?!\d)/g, '$1$2')
+        .replace(/(\d) (\d{1,2})(?=\D|$)/g, '$1.$2');
 }
 
 function parseUnit(title) {

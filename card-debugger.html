@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Shopping Sorter — Дебаггер карточек</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #222538;
+    --border: #2d3150;
+    --accent: #5b6bff;
+    --accent2: #ff6b6b;
+    --green: #43e97b;
+    --yellow: #ffd166;
+    --text: #e8eaf6;
+    --muted: #6b7280;
+    --mono: 'JetBrains Mono', 'Fira Code', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+    font-size: 14px;
+    min-height: 100vh;
+  }
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 24px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  header h1 { font-size: 16px; font-weight: 600; letter-spacing: 0.5px; }
+  header .badge {
+    background: var(--accent);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 20px;
+    letter-spacing: 1px;
+  }
+  .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 0; height: calc(100vh - 57px); }
+  .panel { overflow-y: auto; padding: 20px; border-right: 1px solid var(--border); }
+  .panel:last-child { border-right: none; }
+  .section { margin-bottom: 20px; }
+  label { display: block; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 6px; }
+  textarea, input[type=text] {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 10px 12px;
+    resize: vertical;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  textarea:focus, input:focus { border-color: var(--accent); }
+  #html-input { height: 140px; }
+  #title-override { height: 40px; }
+  #error-desc { height: 60px; }
+  #search-query { height: 40px; resize: none; }
+  .btn-row { display: flex; gap: 8px; margin-top: 10px; }
+  button {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 7px;
+    padding: 8px 18px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+  button:hover { opacity: 0.85; }
+  button.secondary {
+    background: var(--surface2);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  button.danger { background: var(--accent2); }
+
+  /* Results */
+  .result-block {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 14px;
+  }
+  .result-block h3 {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .row { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; font-size: 13px; }
+  .row .key { color: var(--muted); min-width: 120px; flex-shrink: 0; font-family: var(--mono); font-size: 11px; }
+  .row .val { font-family: var(--mono); font-size: 12px; }
+  .ok { color: var(--green); }
+  .bad { color: var(--accent2); }
+  .warn { color: var(--yellow); }
+  .neutral { color: var(--text); }
+
+  .step { margin-bottom: 4px; padding: 6px 10px; border-radius: 6px; font-family: var(--mono); font-size: 11px; border-left: 3px solid var(--border); }
+  .step.changed { border-left-color: var(--yellow); background: rgba(255,209,102,0.06); }
+  .step.same { border-left-color: var(--border); opacity: 0.5; }
+  .step-label { color: var(--muted); display: inline-block; width: 220px; }
+
+  .match-row { display: flex; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+  .match-row:last-child { border-bottom: none; }
+  .match-token { font-family: var(--mono); background: var(--surface); padding: 2px 8px; border-radius: 4px; font-size: 11px; }
+
+  .report-area {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.7;
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 300px;
+    overflow-y: auto;
+  }
+  .copy-btn { float: right; font-size: 11px; padding: 4px 10px; }
+
+  /* History */
+  .history-item {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  .history-item:hover { border-color: var(--accent); }
+  .history-item .hi-title { font-size: 12px; font-weight: 600; margin-bottom: 3px; }
+  .history-item .hi-meta { font-size: 11px; color: var(--muted); }
+  .history-item .hi-error { font-size: 11px; color: var(--accent2); margin-top: 3px; }
+
+  .tabs { display: flex; gap: 2px; margin-bottom: 16px; background: var(--surface2); border-radius: 8px; padding: 3px; }
+  .tab { flex: 1; text-align: center; padding: 6px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted); transition: all 0.15s; }
+  .tab.active { background: var(--accent); color: #fff; }
+
+  #no-results { color: var(--muted); font-size: 13px; text-align: center; padding: 40px 0; }
+</style>
+</head>
+<body>
+<header>
+  <span>🛒</span>
+  <h1>Shopping Sorter — Дебаггер карточек</h1>
+  <span class="badge">DEV</span>
+</header>
+
+<div class="layout">
+  <!-- Left: Input -->
+  <div class="panel">
+    <div class="tabs">
+      <div class="tab active" onclick="switchTab('input')">Ввод</div>
+      <div class="tab" onclick="switchTab('history')">История (<span id="hist-count">0</span>)</div>
+    </div>
+
+    <div id="tab-input">
+      <div class="section">
+        <label>HTML карточки</label>
+        <textarea id="html-input" placeholder="Вставьте HTML элемента карточки сюда..."></textarea>
+      </div>
+
+      <div class="section">
+        <label>Название вручную (если не берётся из HTML)</label>
+        <textarea id="title-override" placeholder="Гель для стирки Lamm Color 1 95л"></textarea>
+      </div>
+
+      <div class="section">
+        <label>Поисковый запрос для проверки</label>
+        <input type="text" id="search-query" placeholder="Пример: {1..2} или 1.95 или стирки">
+      </div>
+
+      <div class="section">
+        <label>Описание ошибки</label>
+        <textarea id="error-desc" placeholder="Например: считает вес 95л вместо 1.95л при сортировке по объёму"></textarea>
+      </div>
+
+      <div class="btn-row">
+        <button onclick="analyze()">▶ Анализировать</button>
+        <button class="secondary" onclick="saveToHistory()">💾 Сохранить в историю</button>
+        <button class="secondary danger" onclick="clearAll()">✕ Очистить</button>
+      </div>
+    </div>
+
+    <div id="tab-history" style="display:none">
+      <div id="history-list"><div style="color:var(--muted);text-align:center;padding:30px 0;font-size:13px;">Нет сохранённых карточек</div></div>
+    </div>
+  </div>
+
+  <!-- Right: Results -->
+  <div class="panel" id="results-panel">
+    <div id="no-results">Вставьте HTML карточки и нажмите «Анализировать»</div>
+    <div id="results" style="display:none"></div>
+  </div>
+</div>
+
+<script>
+// ─── Встроенные функции из search.js / content.js ────────────────────────────
+
+const UNITS = {"weight":{"label":"По весу","base":"г","units":{"кг":1000,"г":1,"гр":1,"грамм":1,"g":1}},"volume":{"label":"По объёму","base":"мл","units":{"л":1000,"мл":1,"литр":1000,"литра":1000,"литров":1000}},"pieces":{"label":"Штучные","base":"шт","units":{"шт":1,"штук":1,"штуки":1,"таблеток":1,"таблетки":1,"табл":1,"капсул":1,"капсулы":1,"саше":1,"пакетик":1,"пакетиков":1,"порций":1,"порции":1,"упаковок":1,"упаковки":1,"уп":1}},"length":{"label":"По длине","base":"мм","units":{"м":1000,"см":10,"мм":1}}};
+
+function normalizeNumberText(text) {
+  return text
+    .replace(/[\uFF0C\u066B\u00B7\u2019\u2018]/g, ',')
+    .replace(/(\d)[\u00A0\u202F\u2009\u2007](\d)/g, '$1$2')
+    .replace(/(\d{1,3}) (\d{3})(?!\d)/g, '$1$2')
+    .replace(/(\d) (\d{1,2})(?=\D|$)/g, '$1.$2');
+}
+
+function normalizeUnitText(text) {
+  return text
+    .replace(/[\uFF0C\u066B\u00B7\u2019\u2018]/g, ',')
+    .replace(/(\d)[\u00A0\u202F\u2009\u2007](\d)/g, '$1$2')
+    .replace(/(\d{1,3}) (\d{3})(?!\d)/g, '$1$2')
+    .replace(/(\d) (\d{1,2})(?=\D|$)/g, '$1.$2');
+}
+
+function textContainsNumberInRange(text, min, max) {
+  const normalized = normalizeNumberText(text);
+  const numRe = /(?<![A-WYZa-wyzА-Яа-яЁё\d.,])(\d+(?:[.,]\d+)*)(?![.,\d])/g;
+  let match;
+  while ((match = numRe.exec(normalized)) !== null) {
+    const v = parseFloat(match[1].replace(',', '.'));
+    if (v >= min && v <= max) return true;
+  }
+  return false;
+}
+
+function wordToRegex(word) {
+  let pattern = '', i = 0;
+  while (i < word.length) {
+    const ch = word[i];
+    if (ch === '[') {
+      const end = word.indexOf(']', i + 1);
+      if (end !== -1) {
+        pattern += '[' + word.slice(i+1,end).replace(/[.+^${}()|\\]/g, '\\$&') + ']';
+        i = end + 1; continue;
+      }
+    }
+    if (ch === '*') { pattern += '.*'; i++; continue; }
+    if (ch === '?') { pattern += '.'; i++; continue; }
+    pattern += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+    i++;
+  }
+  return { regex: new RegExp(pattern, 'i') };
+}
+
+function parseSearchQuery(q) {
+  const tokens = [], s = q.trim(); let i = 0;
+  while (i < s.length) {
+    if (s[i] === ' ') { i++; continue; }
+    const exclude = s[i] === '!'; if (exclude) i++;
+    if (s[i] === '{') {
+      const end = s.indexOf('}', i);
+      if (end !== -1) {
+        const inner = s.slice(i+1,end).trim();
+        const m = inner.match(/^(\d+(?:[.,]\d+)?)\s*(?:\.{2,3}|[–-]|до)\s*(\d+(?:[.,]\d+)?)$/);
+        if (m) { tokens.push({type:'range',min:parseFloat(m[1].replace(',','.')),max:parseFloat(m[2].replace(',','.')),exclude}); i=end+1; continue; }
+      }
+    }
+    if (s[i] === '"') {
+      const end = s.indexOf('"', i+1);
+      if (end !== -1) { tokens.push({type:'phrase',value:s.slice(i+1,end).toLowerCase(),exclude}); i=end+1; continue; }
+    }
+    const sp = s.indexOf(' ', i), word = sp===-1?s.slice(i):s.slice(i,sp);
+    const pr = wordToRegex(word);
+    tokens.push({type:'word',regex:pr.regex,exclude});
+    i = sp===-1?s.length:sp;
+  }
+  return tokens;
+}
+
+function matchesToken(text, token) {
+  const t = normalizeNumberText(text);
+  if (token.type === 'phrase') return t.includes(token.value);
+  if (token.type === 'word') return token.regex.test(t);
+  if (token.type === 'range') return textContainsNumberInRange(t, token.min, token.max);
+  if (token.type === 'or-group') return token.variants.some(v => matchesToken(t, v));
+  return true;
+}
+
+function parseUnit(title) {
+  if (!title) return null;
+  const t = normalizeUnitText(title.toLowerCase());
+  const allUnits = [];
+  for (const [category, config] of Object.entries(UNITS)) {
+    for (const [unit, multiplier] of Object.entries(config.units)) {
+      allUnits.push({ unit, multiplier, category, base: config.base });
+    }
+  }
+  allUnits.sort((a,b) => b.unit.length - a.unit.length);
+  const unitsPattern = allUnits.map(u=>u.unit).join('|');
+
+  const bracketPattern = new RegExp(`\\([^)]*\\d+[\\.,]?\\d*\\s*(${unitsPattern})[^)]*\\)`, 'g');
+  const rangePattern = new RegExp(`\\d+\\s*[-–]\\s*\\d+[\\.,]?\\d*\\s*(${unitsPattern})`, 'g');
+  const upToPattern = new RegExp(`до\\s*\\d+[\\.,]?\\d*\\s*(${unitsPattern})`, 'g');
+  const plusCharPattern = new RegExp(`\\d+[\\.,]?\\d*\\s*\\+\\s*(${unitsPattern})`, 'g');
+  const clean = t.replace(bracketPattern,'').replace(rangePattern,'').replace(upToPattern,'').replace(plusCharPattern,'');
+
+  function findUnit(str) {
+    for (const u of allUnits) {
+      const re = new RegExp(`(\\d+[\\.,]?\\d*)\\s*${u.unit}(?![а-яёa-z])`, 'i');
+      const m = str.match(re);
+      if (m) return { value: parseFloat(m[1].replace(',','.')), ...u };
+    }
+    return null;
+  }
+
+  const plusMatch = t.match(new RegExp(`\\(([\\d\\s\\+\\.,]+)\\s*(${unitsPattern})\\)`));
+  if (plusMatch) {
+    const found = allUnits.find(u=>u.unit===plusMatch[2]);
+    if (found) {
+      const total = plusMatch[1].split('+').reduce((s,p)=>s+parseFloat(p.replace(',','.').trim()),0);
+      return { value: total*found.multiplier, category:found.category, base:found.base };
+    }
+  }
+  const bracketMulti = t.match(/\(\s*(\d+)\s*(?:уп\.?|шт\.?|штук|пак\.?)\s*[xх×]\s*(\d+[\.,]?\d*)\s*(кг|г|гр|грамм|мл|л)\.?\s*\)/);
+  if (bracketMulti) {
+    const mul = bracketMulti[3]==='кг'||bracketMulti[3]==='л'?1000:1;
+    const cat = ['кг','г','гр','грамм'].includes(bracketMulti[3])?'weight':'volume';
+    return { value: parseFloat(bracketMulti[1])*parseFloat(bracketMulti[2].replace(',','.'))*mul, category:cat, base:cat==='weight'?'г':'мл' };
+  }
+  const weightXCount = clean.match(new RegExp(`(\\d+[\\.,]?\\d*)\\s*(${unitsPattern})\\s*[xх×]\\s*(\\d+)\\s*шт`));
+  if (weightXCount) {
+    const found = allUnits.find(u=>u.unit===weightXCount[2]);
+    if (found) return { value: parseFloat(weightXCount[1].replace(',','.'))*found.multiplier*parseFloat(weightXCount[3]), category:found.category, base:found.base };
+  }
+  const multiMatch = clean.match(new RegExp(`(\\d+)\\s*(?:шт(?:ук)?\.?\\s*)?(?:[xх]|по)\\s*(\\d+[\\.,]?\\d*)\\s*(${unitsPattern})`));
+  if (multiMatch) {
+    const found = allUnits.find(u=>u.unit===multiMatch[3]);
+    if (found) return { value: parseFloat(multiMatch[1])*parseFloat(multiMatch[2].replace(',','.'))*found.multiplier, category:found.category, base:found.base };
+  }
+  const single = findUnit(clean);
+  if (single) return { value: single.value*single.multiplier, category:single.category, base:single.base };
+  return null;
+}
+
+// ─── Извлечение названия из HTML ─────────────────────────────────────────────
+function extractTitle(html) {
+  const div = document.createElement('div');
+  div.innerHTML = html;
+  // Wildberries
+  const sep = div.querySelector('.product-card__name-separator');
+  if (sep) sep.remove();
+  const wbName = div.querySelector('.product-card__name');
+  if (wbName) return wbName.textContent.trim();
+  // aria-label на ссылке
+  const link = div.querySelector('a[aria-label]');
+  if (link) { const t = link.getAttribute('aria-label').trim(); if (t.length > 3) return t; }
+  // alt у img
+  const img = div.querySelector('img[alt]');
+  if (img) { const t = img.getAttribute('alt').trim(); if (t.length > 3) return t; }
+  // h2, h3
+  for (const tag of ['h2','h3','h1']) {
+    const el = div.querySelector(tag);
+    if (el) return el.textContent.trim();
+  }
+  return div.textContent.replace(/\s+/g,' ').trim().slice(0,120);
+}
+
+function extractPrice(html) {
+  const div = document.createElement('div');
+  div.innerHTML = html;
+  const ins = div.querySelector('ins');
+  if (ins) return ins.textContent.replace(/\s/g,'').replace(',','.').replace(/[₽руб]/g,'').trim();
+  const price = div.querySelector('[class*="price"]');
+  if (price) return price.textContent.replace(/\s/g,'').replace(',','.').replace(/[₽руб]/g,'').trim().slice(0,20);
+  return '—';
+}
+
+// ─── Анализ ───────────────────────────────────────────────────────────────────
+let lastResult = null;
+
+function analyze() {
+  const html = document.getElementById('html-input').value.trim();
+  const titleOverride = document.getElementById('title-override').value.trim();
+  const searchQuery = document.getElementById('search-query').value.trim();
+
+  const rawTitle = titleOverride || (html ? extractTitle(html) : '');
+  const priceRaw = html ? extractPrice(html) : '—';
+
+  if (!rawTitle) {
+    document.getElementById('no-results').style.display = 'block';
+    document.getElementById('results').style.display = 'none';
+    document.getElementById('no-results').textContent = '⚠️ Не удалось извлечь название. Введите вручную.';
+    return;
+  }
+
+  // Шаги нормализации
+  const step1 = rawTitle.toLowerCase();
+  const step2a = step1.replace(/[\uFF0C\u066B\u00B7\u2019\u2018]/g, ',');
+  const step2b = step2a.replace(/(\d)[\u00A0\u202F\u2009\u2007](\d)/g, '$1$2');
+  const step2c = step2b.replace(/(\d{1,3}) (\d{3})(?!\d)/g, '$1$2');
+  const step2d = step2c.replace(/(\d) (\d{1,2})(?=\D|$)/g, '$1.$2');
+  const normalizedForUnit = step2d;
+  const normalizedForSearch = normalizeNumberText(step1);
+
+  // parseUnit
+  const unitResult = parseUnit(rawTitle);
+
+  // matchesToken
+  let searchResults = [];
+  if (searchQuery) {
+    const tokens = parseSearchQuery(searchQuery);
+    const textForSearch = rawTitle.toLowerCase();
+    searchResults = tokens.map(token => {
+      const match = matchesToken(textForSearch, token);
+      return { token, match };
+    });
+  }
+
+  // Результат
+  lastResult = { rawTitle, priceRaw, normalizedForUnit, normalizedForSearch, unitResult, searchResults, searchQuery };
+  renderResults(lastResult);
+}
+
+function renderResults(r) {
+  document.getElementById('no-results').style.display = 'none';
+  const el = document.getElementById('results');
+  el.style.display = 'block';
+
+  const cls = v => v ? 'ok' : 'bad';
+  const fmt = v => v === null || v === undefined ? '<span class="bad">null</span>' : `<span class="neutral">${String(v).replace(/</g,'&lt;')}</span>`;
+
+  const normSteps = [
+    ['1. lowercase',                     r.rawTitle.toLowerCase()],
+    ['2a. unicode-запятые → ,',          r.rawTitle.toLowerCase().replace(/[\uFF0C\u066B\u00B7\u2019\u2018]/g, ',')],
+    ['2b. nbsp между цифрами',           r.rawTitle.toLowerCase().replace(/[\uFF0C\u066B\u00B7\u2019\u2018]/g, ',').replace(/(\d)[\u00A0\u202F\u2009\u2007](\d)/g, '$1$2')],
+    ['2c. тысячи (N NNN → NNNN)',        r.rawTitle.toLowerCase().replace(/[\uFF0C\u066B\u00B7\u2019\u2018]/g, ',').replace(/(\d)[\u00A0\u202F\u2009\u2007](\d)/g, '$1$2').replace(/(\d{1,3}) (\d{3})(?!\d)/g, '$1$2')],
+    ['2d. дробные через пробел → точка', r.normalizedForUnit],
+  ];
+
+  let stepsHtml = '';
+  let prev = r.rawTitle;
+  for (const [label, val] of normSteps) {
+    const changed = val !== prev;
+    stepsHtml += `<div class="step ${changed?'changed':'same'}"><span class="step-label">${label}</span><code>${val.replace(/</g,'&lt;')}</code></div>`;
+    prev = val;
+  }
+
+  const unitHtml = r.unitResult ? `
+    <div class="row"><span class="key">категория</span><span class="val ok">${r.unitResult.category}</span></div>
+    <div class="row"><span class="key">единица (base)</span><span class="val">${r.unitResult.base}</span></div>
+    <div class="row"><span class="key">значение (в ${r.unitResult.base})</span><span class="val ok">${r.unitResult.value.toFixed(2)} ${r.unitResult.base}</span></div>
+    <div class="row"><span class="key">цена за ед. (если цена известна)</span><span class="val neutral">нужна цена из попапа</span></div>
+  ` : '<div class="row"><span class="val bad">Единица измерения не найдена</span></div>';
+
+  let searchHtml = '';
+  if (r.searchResults.length) {
+    for (const { token, match } of r.searchResults) {
+      const desc = token.type === 'range'
+        ? `range {${token.min}..${token.max}}`
+        : token.type === 'phrase'
+          ? `phrase "${token.value}"`
+          : `word /${token.regex?.source}/`;
+      searchHtml += `<div class="match-row">
+        <span class="match-token">${desc}</span>
+        <span class="${cls(match)}">${match ? '✅ матч' : '❌ не матч'}</span>
+        ${token.exclude ? '<span class="warn">(!exclude)</span>' : ''}
+      </div>`;
+    }
+  } else {
+    searchHtml = '<div style="color:var(--muted);font-size:12px;">Введите поисковый запрос слева</div>';
+  }
+
+  // Report text for copying to Claude
+  const report = generateReport(r);
+
+  el.innerHTML = `
+    <div class="result-block">
+      <h3>Извлечённые данные</h3>
+      <div class="row"><span class="key">rawTitle</span><span class="val">${r.rawTitle.replace(/</g,'&lt;')}</span></div>
+      <div class="row"><span class="key">price (raw)</span><span class="val">${r.priceRaw}</span></div>
+    </div>
+
+    <div class="result-block">
+      <h3>Нормализация текста (шаг за шагом)</h3>
+      ${stepsHtml}
+    </div>
+
+    <div class="result-block">
+      <h3>parseUnit — определение единицы измерения</h3>
+      ${unitHtml}
+    </div>
+
+    <div class="result-block">
+      <h3>matchesToken — поиск по запросу: <code style="color:var(--accent)">${(r.searchQuery||'—').replace(/</g,'&lt;')}</code></h3>
+      ${searchHtml}
+    </div>
+
+    <div class="result-block">
+      <h3>Отчёт для отправки разработчику <button class="secondary copy-btn" onclick="copyReport()">📋 Копировать</button></h3>
+      <div class="report-area" id="report-text">${report.replace(/</g,'&lt;')}</div>
+    </div>
+  `;
+}
+
+function generateReport(r) {
+  const lines = [
+    '=== Shopping Sorter Bug Report ===',
+    '',
+    `Название: ${r.rawTitle}`,
+    `Цена: ${r.priceRaw}`,
+    `Ошибка: ${document.getElementById('error-desc').value.trim() || '(не указана)'}`,
+    '',
+    '--- Нормализация ---',
+    `raw:        ${r.rawTitle.toLowerCase()}`,
+    `normalized: ${r.normalizedForUnit}`,
+    '',
+    '--- parseUnit ---',
+    r.unitResult
+      ? `категория: ${r.unitResult.category}, значение: ${r.unitResult.value} ${r.unitResult.base}`
+      : 'null (единица не найдена)',
+    '',
+  ];
+  if (r.searchQuery) {
+    lines.push(`--- matchesToken для "${r.searchQuery}" ---`);
+    for (const { token, match } of r.searchResults) {
+      const desc = token.type === 'range'
+        ? `range {${token.min}..${token.max}}`
+        : token.type === 'phrase' ? `phrase "${token.value}"` : `word /${token.regex?.source}/`;
+      lines.push(`${match ? '✅' : '❌'} ${desc}`);
+    }
+    lines.push('');
+  }
+  const html = document.getElementById('html-input').value.trim();
+  if (html) { lines.push('--- HTML ---'); lines.push(html.slice(0, 800) + (html.length > 800 ? '...' : '')); }
+  return lines.join('\n');
+}
+
+function copyReport() {
+  const text = document.getElementById('report-text')?.textContent || '';
+  navigator.clipboard.writeText(text).then(() => {
+    const btn = document.querySelector('.copy-btn');
+    btn.textContent = '✅ Скопировано';
+    setTimeout(() => btn.textContent = '📋 Копировать', 2000);
+  });
+}
+
+// ─── История ──────────────────────────────────────────────────────────────────
+let history = JSON.parse(localStorage.getItem('ss_debug_history') || '[]');
+
+function saveToHistory() {
+  if (!lastResult) { analyze(); }
+  const entry = {
+    id: Date.now(),
+    title: lastResult?.rawTitle || document.getElementById('title-override').value || '(без названия)',
+    html: document.getElementById('html-input').value,
+    titleOverride: document.getElementById('title-override').value,
+    searchQuery: document.getElementById('search-query').value,
+    errorDesc: document.getElementById('error-desc').value,
+    result: lastResult,
+    date: new Date().toLocaleString('ru-RU'),
+  };
+  history.unshift(entry);
+  if (history.length > 50) history = history.slice(0, 50);
+  localStorage.setItem('ss_debug_history', JSON.stringify(history));
+  renderHistory();
+  document.querySelector('.tab:last-child').textContent = `История (${history.length})`;
+  document.getElementById('hist-count').textContent = history.length;
+}
+
+function renderHistory() {
+  const el = document.getElementById('history-list');
+  if (!history.length) { el.innerHTML = '<div style="color:var(--muted);text-align:center;padding:30px 0;font-size:13px;">Нет сохранённых карточек</div>'; return; }
+  el.innerHTML = history.map(h => `
+    <div class="history-item" onclick="loadHistory(${h.id})">
+      <div class="hi-title">${(h.title||'').slice(0,60).replace(/</g,'&lt;')}</div>
+      <div class="hi-meta">${h.date} · запрос: ${h.searchQuery||'—'}</div>
+      ${h.errorDesc ? `<div class="hi-error">⚠ ${h.errorDesc.slice(0,80).replace(/</g,'&lt;')}</div>` : ''}
+    </div>
+  `).join('');
+}
+
+function loadHistory(id) {
+  const h = history.find(x => x.id === id);
+  if (!h) return;
+  document.getElementById('html-input').value = h.html || '';
+  document.getElementById('title-override').value = h.titleOverride || '';
+  document.getElementById('search-query').value = h.searchQuery || '';
+  document.getElementById('error-desc').value = h.errorDesc || '';
+  switchTab('input');
+  analyze();
+}
+
+function switchTab(tab) {
+  document.getElementById('tab-input').style.display = tab === 'input' ? 'block' : 'none';
+  document.getElementById('tab-history').style.display = tab === 'history' ? 'block' : 'none';
+  document.querySelectorAll('.tab').forEach((t,i) => t.classList.toggle('active', (i===0) === (tab==='input')));
+}
+
+function clearAll() {
+  document.getElementById('html-input').value = '';
+  document.getElementById('title-override').value = '';
+  document.getElementById('search-query').value = '';
+  document.getElementById('error-desc').value = '';
+  document.getElementById('no-results').style.display = 'block';
+  document.getElementById('no-results').textContent = 'Вставьте HTML карточки и нажмите «Анализировать»';
+  document.getElementById('results').style.display = 'none';
+  lastResult = null;
+}
+
+// Init
+renderHistory();
+document.getElementById('hist-count').textContent = history.length;
+
+// Enter в поле поиска → анализ
+document.getElementById('search-query').addEventListener('keydown', e => { if (e.key === 'Enter') analyze(); });
+</script>
+</body>
+</html>
