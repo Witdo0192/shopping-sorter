@@ -32,15 +32,31 @@ function wordToRegex(word) {
     return { regex: new RegExp(pattern, 'i'), exclude: false };
 }
 
+// Нормализует текст: заменяет все варианты десятичных разделителей на '.'
+// и убирает символы-разделители тысяч, чтобы '0，5', '0·5', '0 5' → '0.5'
+function normalizeNumberText(text) {
+    return text
+        // Типографские и unicode варианты запятой/точки как десятичного разделителя
+        .replace(/[\uFF0C\u066B\u00B7\u2019\u2018]/g, ',') // fullwidth comma, arabic decimal, middle dot, quotes
+        // Неразрывные пробелы между цифрами — убираем (разделители тысяч)
+        .replace(/(\d)[\u00A0\u202F\u2009\u2007](\d)/g, '$1$2')
+        // Нормальные пробелы между цифрами тоже могут быть разделителями тысяч
+        // Но только если формат NNN NNN — три цифры (1 000, 10 000)
+        .replace(/(\d{1,3}) (\d{3})(?!\d)/g, '$1$2');
+}
+
 // Проверяет, содержит ли текст число в диапазоне [min, max]
 function textContainsNumberInRange(text, min, max) {
-    // Находим все числа (целые и дробные через . или ,) в тексте
-    const nums = text.match(/\d+(?:[.,]\d+)?/g);
-    if (!nums) return false;
-    return nums.some(n => {
-        const v = parseFloat(n.replace(',', '.'));
-        return v >= min && v <= max;
-    });
+    const normalized = normalizeNumberText(text);
+    // Матчим числа не окружённые буквами (исключаем артикулы типа K0004, A5, B12)
+    // Lookahead/lookbehind: число не должно быть частью слова из букв+цифр
+    const numRe = /(?<![A-Za-zА-Яа-яЁё\d])(\d+(?:[.,]\d+)?)(?![A-Za-zА-Яа-яЁё\d])/g;
+    let match;
+    while ((match = numRe.exec(normalized)) !== null) {
+        const v = parseFloat(match[1].replace(',', '.'));
+        if (v >= min && v <= max) return true;
+    }
+    return false;
 }
 
 function splitByPipe(str) {
