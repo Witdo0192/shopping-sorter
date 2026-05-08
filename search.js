@@ -145,9 +145,12 @@ function parseSearchQuery(searchQuery) {
 }
 
 function matchesToken(text, token) {
-    if (token.type === 'phrase') return text.includes(token.value);
-    if (token.type === 'word') return token.regex.test(text);
-    if (token.type === 'range') return textContainsNumberInRange(text, token.min, token.max);
-    if (token.type === 'or-group') return token.variants.some(v => matchesToken(text, v));
+    // Нормализуем текст — приводим "0 5 кг" → "0.5 кг", "1 95л" → "1.95л"
+    // чтобы поиск работал даже если сайт не использует точку в числах
+    const t = normalizeNumberText(text);
+    if (token.type === 'phrase') return t.includes(token.value);
+    if (token.type === 'word') return token.regex.test(t);
+    if (token.type === 'range') return textContainsNumberInRange(t, token.min, token.max);
+    if (token.type === 'or-group') return token.variants.some(v => matchesToken(t, v));
     return true;
 }
