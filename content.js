@@ -823,7 +823,7 @@ function normalizeUnitText(text) {
         .replace(/[\uFF0C\u066B\u00B7\u2019\u2018]/g, ',')
         .replace(/(\d)[\u00A0\u202F\u2009\u2007](\d)/g, '$1$2')
         .replace(/(\d{1,3}) (\d{3})(?!\d)/g, '$1$2')
-        .replace(/(\d) (\d{1,2})(?=\D|$)/g, '$1.$2');
+        .replace(/(?<![.,])(\d) (\d{1,2})(?=\D|$)/g, '$1.$2');
 }
 
 function parseUnit(title) {
