@@ -285,10 +285,11 @@ function renderHistory() {
   document.getElementById('hist-count').textContent = history.length;
   if (!history.length) { el.innerHTML = '<div class="empty-state"><div class="icon">📋</div>Нет сохранённых записей</div>'; return; }
   el.innerHTML = history.map(h => `
-    <div class="card-item" data-hist-id="${h.id}">
+    <div class="card-item" data-hist-id="${h.id}" style="position:relative;padding-right:32px;">
       <div class="ci-title">${(h.title||'').slice(0,55).replace(/</g,'&lt;')}</div>
       <div class="ci-meta">${h.date} · ${h.searchQuery||'—'}</div>
       ${h.errorDesc?`<div style="font-size:10px;color:var(--accent2);margin-top:2px">${h.errorDesc.slice(0,70).replace(/</g,'&lt;')}</div>`:''}
+      <button class="hist-del-btn" data-del-id="${h.id}" title="Удалить" style="position:absolute;top:50%;right:8px;transform:translateY(-50%);background:none;border:none;color:var(--muted);font-size:14px;cursor:pointer;padding:2px 4px;line-height:1;border-radius:4px;">✕</button>
     </div>`).join('');
 }
 
@@ -300,6 +301,12 @@ function loadHistory(id) {
   document.getElementById('error-desc').value = h.errorDesc||'';
   switchInputTab('card');
   analyze();
+}
+
+function deleteHistory(id) {
+  history = history.filter(h => h.id !== id);
+  localStorage.setItem('ss_debug_history', JSON.stringify(history));
+  renderHistory();
 }
 
 function clearInputs() {
@@ -432,8 +439,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (item) selectCard(parseInt(item.dataset.cardIdx));
     });
 
-    // History list — delegated
+    // History list — delegated (load or delete)
     document.getElementById('history-list').addEventListener('click', e => {
+        // Delete button — stop propagation so it doesn't also load
+        const delBtn = e.target.closest('[data-del-id]');
+        if (delBtn) {
+            e.stopPropagation();
+            deleteHistory(parseInt(delBtn.dataset.delId));
+            return;
+        }
         const item = e.target.closest('[data-hist-id]');
         if (item) loadHistory(parseInt(item.dataset.histId));
     });

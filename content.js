@@ -919,6 +919,11 @@ function parseUnit(title) {
     return null;
 }
 
+// Форматирует значение единицы: убирает лишние нули (1.000→1, 1.040→1.04, 1.500→1.5)
+function fmtUnit(val) {
+    return parseFloat(val.toFixed(3)).toString();
+}
+
 function getPricePerUnit(tile) {
     if (!SELECTORS) return null;
     const price = getPrice(tile);
@@ -4075,8 +4080,8 @@ function createSortedProductsPopup(mode = 'asc') {
                 const result = parseUnit?.(getTileTitle?.(tile));
                 let weightLabel = '';
                 if (result && typeof result.value === 'number') {
-                    if (result.value >= 1000 && base === 'г') weightLabel = (result.value / 1000).toFixed(1) + ' кг';
-                    else if (result.value >= 1000 && base === 'мл') weightLabel = (result.value / 1000).toFixed(1) + ' л';
+                    if (result.value >= 1000 && base === 'г') weightLabel = fmtUnit(result.value / 1000) + ' кг';
+                    else if (result.value >= 1000 && base === 'мл') weightLabel = fmtUnit(result.value / 1000) + ' л';
                     else weightLabel = result.value + ' ' + base;
                 }
                 const syncedStr = savedItem.syncedAt
