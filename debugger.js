@@ -68,6 +68,7 @@ function extractTitle(html) {
 // ─── Карточки из расширения ───────────────────────────────────────────────────
 let extCards = [];
 let activeCardIdx = -1;
+const cardErrorDescs = new Map(); // idx → errorDesc, per-card
 
 function isExtension() {
   return typeof chrome !== 'undefined' && chrome.storage;
@@ -86,9 +87,13 @@ function refreshFromExt() {
 
 function applyExtCards(cards) {
   extCards = cards;
+  cardErrorDescs.clear();
   renderCardList(cards);
   document.getElementById('ext-badge').style.display = 'inline';
   document.getElementById('ext-hint').textContent = 'Получено ' + cards.length + ' карточек из расширения';
+  // Показываем кнопку отчёта по всем если карточек больше одной
+  const btn = document.getElementById('btn-multi-report');
+  if (btn) btn.style.display = cards.length > 1 ? 'inline-block' : 'none';
   // Автоматически выбираем первую карточку и заполняем поля
   selectCard(0);
 }
@@ -111,11 +116,17 @@ function renderCardList(cards) {
 }
 
 function selectCard(idx) {
+  // Save current errorDesc for the card we're leaving
+  if (activeCardIdx >= 0) {
+    cardErrorDescs.set(activeCardIdx, document.getElementById('error-desc').value);
+  }
   activeCardIdx = idx;
   const card = extCards[idx];
   if (!card) return;
   document.getElementById('title-input').value = card.title || '';
   document.getElementById('html-input').value = card.html || '';
+  // Restore per-card errorDesc (or clear if none saved yet)
+  document.getElementById('error-desc').value = cardErrorDescs.get(idx) || '';
   renderCardList(extCards);
   analyze();
 }
@@ -242,17 +253,28 @@ try { history = JSON.parse(localStorage.getItem('ss_debug_history')||'[]'); } ca
 function saveToHistory() {
   if (!lastResult) analyze();
   if (!lastResult) return;
-  const e = {
-    id: Date.now(),
-    title: lastResult.rawTitle,
-    titleInput: document.getElementById('title-input').value,
-    html: document.getElementById('html-input').value,
-    searchQuery: document.getElementById('search-query').value,
-    errorDesc: document.getElementById('error-desc').value,
-    date: new Date().toLocaleString('ru-RU'),
-  };
-  history.unshift(e);
-  if (history.length > 50) history = history.slice(0,50);
+  const titleInput = document.getElementById('title-input').value;
+  const errorDesc  = document.getElementById('error-desc').value;
+  // Deduplicate: update existing entry if same title
+  const existing = history.find(h => h.titleInput === titleInput || h.title === lastResult.rawTitle);
+  if (existing) {
+    existing.errorDesc  = errorDesc;
+    existing.searchQuery = document.getElementById('search-query').value;
+    existing.date = new Date().toLocaleString('ru-RU');
+    // Move to top
+    history = [existing, ...history.filter(h => h !== existing)];
+  } else {
+    history.unshift({
+      id: Date.now(),
+      title: lastResult.rawTitle,
+      titleInput,
+      html: document.getElementById('html-input').value,
+      searchQuery: document.getElementById('search-query').value,
+      errorDesc,
+      date: new Date().toLocaleString('ru-RU'),
+    });
+  }
+  if (history.length > 50) history = history.slice(0, 50);
   localStorage.setItem('ss_debug_history', JSON.stringify(history));
   renderHistory();
   document.getElementById('hist-count').textContent = history.length;
@@ -315,12 +337,89 @@ if (isExtension()) {
 document.getElementById('search-query').addEventListener('keydown', e => { if(e.key==='Enter') analyze(); });
 document.getElementById('title-input').addEventListener('keydown', e => { if(e.key==='Enter') analyze(); });
 
+
+function generateMultiReport() {
+  if (!extCards.length) return '(нет карточек)';
+  const searchQuery = document.getElementById('search-query').value.trim();
+  const lines = [
+    '=== Shopping Sorter — Отчёт по ' + extCards.length + ' карточкам ===',
+    'Поисковый запрос: ' + (searchQuery || '—'),
+    'Сайт: ' + (extCards[0]?.site || '—'),
+    '',
+  ];
+  extCards.forEach((card, i) => {
+    const title = card.title || '';
+    const normalized = normalizeUnitText(title.toLowerCase());
+    const unit = parseUnit(title);
+    const errDesc = cardErrorDescs.get(i) ||
+        (activeCardIdx === i ? document.getElementById('error-desc').value : '');
+    lines.push('--- Карточка ' + (i + 1) + ' ---');
+    lines.push('Название:     ' + title);
+    lines.push('Нормализация: ' + normalized);
+    lines.push('parseUnit:    ' + (unit ? unit.value + ' ' + unit.base + ' (' + unit.category + ')' : 'null'));
+    if (searchQuery) {
+      const tokens = parseSearchQuery(searchQuery);
+      const matchStr = tokens.map(t => {
+        const m = matchesToken(title.toLowerCase(), t);
+        const d = t.type==='range' ? '{' + t.min + '..' + t.max + '}'
+                : t.type==='phrase' ? '"' + t.value + '"' : '/' + t.regex?.source + '/';
+        return (m ? '✅' : '❌') + ' ' + d;
+      }).join('  ');
+      lines.push('matchesToken: ' + matchStr);
+    }
+    if (errDesc) lines.push('Ошибка:       ' + errDesc);
+    lines.push('');
+  });
+  return lines.join('\n');
+}
+
+function showMultiReport() {
+  const text = generateMultiReport();
+  // Show in a modal overlay
+  const existing = document.getElementById('multi-report-modal');
+  if (existing) existing.remove();
+  const modal = document.createElement('div');
+  modal.id = 'multi-report-modal';
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;display:flex;align-items:center;justify-content:center;';
+  const box = document.createElement('div');
+  box.style.cssText = 'background:var(--surface);border:1px solid var(--border);border-radius:12px;width:640px;max-height:80vh;display:flex;flex-direction:column;overflow:hidden;';
+  const head = document.createElement('div');
+  head.style.cssText = 'padding:12px 16px;background:var(--surface2);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;';
+  head.textContent = '📋 Отчёт по ' + extCards.length + ' карточкам';
+  const closeBtn = document.createElement('button');
+  closeBtn.textContent = '✕';
+  closeBtn.style.cssText = 'background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;padding:0 4px;';
+  closeBtn.addEventListener('click', () => modal.remove());
+  head.appendChild(closeBtn);
+  const pre = document.createElement('pre');
+  pre.style.cssText = 'flex:1;overflow:auto;padding:14px 16px;font-family:var(--mono);font-size:11px;line-height:1.7;white-space:pre-wrap;word-break:break-all;margin:0;';
+  pre.textContent = text;
+  const foot = document.createElement('div');
+  foot.style.cssText = 'padding:10px 16px;border-top:1px solid var(--border);display:flex;gap:8px;';
+  const copyBtn = document.createElement('button');
+  copyBtn.textContent = '📋 Копировать всё';
+  copyBtn.style.cssText = 'padding:6px 16px;border:1px solid var(--accent);border-radius:6px;cursor:pointer;background:var(--surface2);color:var(--accent);font-size:12px;font-weight:600;';
+  copyBtn.addEventListener('click', () => {
+    navigator.clipboard.writeText(text).then(() => { copyBtn.textContent = '✅ Скопировано'; setTimeout(() => copyBtn.textContent = '📋 Копировать всё', 2000); });
+  });
+  const cancelBtn = document.createElement('button');
+  cancelBtn.textContent = 'Закрыть';
+  cancelBtn.style.cssText = 'padding:6px 12px;border:1px solid var(--border);border-radius:6px;cursor:pointer;background:none;color:var(--muted);font-size:12px;';
+  cancelBtn.addEventListener('click', () => modal.remove());
+  foot.appendChild(copyBtn); foot.appendChild(cancelBtn);
+  box.appendChild(head); box.appendChild(pre); box.appendChild(foot);
+  modal.appendChild(box);
+  modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+  document.body.appendChild(modal);
+}
+
 // ─── Wire up all static event listeners (replaces inline onclick) ─────────────
 document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btn-refresh-ext')?.addEventListener('click', refreshFromExt);
     document.getElementById('btn-analyze')?.addEventListener('click', analyze);
     document.getElementById('btn-save-history')?.addEventListener('click', saveToHistory);
     document.getElementById('btn-clear')?.addEventListener('click', clearInputs);
+    document.getElementById('btn-multi-report')?.addEventListener('click', showMultiReport);
 
     // Tab switchers via data-tab
     document.querySelectorAll('[data-tab]').forEach(el => {
