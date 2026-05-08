@@ -249,6 +249,8 @@ function copyReport() {
 // ─── История ──────────────────────────────────────────────────────────────────
 let history = [];
 try { history = JSON.parse(localStorage.getItem('ss_debug_history')||'[]'); } catch {}
+const selectedHistIds = new Set();
+let lastHistClickedId = null; // for shift-range
 
 function saveToHistory() {
   if (!lastResult) analyze();
@@ -283,14 +285,30 @@ function saveToHistory() {
 function renderHistory() {
   const el = document.getElementById('history-list');
   document.getElementById('hist-count').textContent = history.length;
-  if (!history.length) { el.innerHTML = '<div class="empty-state"><div class="icon">📋</div>Нет сохранённых записей</div>'; return; }
-  el.innerHTML = history.map(h => `
-    <div class="card-item" data-hist-id="${h.id}" style="position:relative;padding-right:32px;">
+  if (!history.length) {
+    el.innerHTML = '<div class="empty-state"><div class="icon">📋</div>Нет сохранённых записей</div>';
+    updateHistSelBar();
+    return;
+  }
+  el.innerHTML = history.map(h => {
+    const sel = selectedHistIds.has(h.id);
+    return `<div class="card-item" data-hist-id="${h.id}" style="position:relative;padding:10px 36px 10px 36px;cursor:pointer;${sel?'background:var(--surface2);outline:1px solid var(--accent);':''}" >
+      <input type="checkbox" class="hist-chk" data-chk-id="${h.id}" ${sel?'checked':''} style="position:absolute;left:10px;top:50%;transform:translateY(-50%);cursor:pointer;accent-color:var(--accent);">
       <div class="ci-title">${(h.title||'').slice(0,55).replace(/</g,'&lt;')}</div>
       <div class="ci-meta">${h.date} · ${h.searchQuery||'—'}</div>
       ${h.errorDesc?`<div style="font-size:10px;color:var(--accent2);margin-top:2px">${h.errorDesc.slice(0,70).replace(/</g,'&lt;')}</div>`:''}
-      <button class="hist-del-btn" data-del-id="${h.id}" title="Удалить" style="position:absolute;top:50%;right:8px;transform:translateY(-50%);background:none;border:none;color:var(--muted);font-size:14px;cursor:pointer;padding:2px 4px;line-height:1;border-radius:4px;">✕</button>
-    </div>`).join('');
+      <button class="hist-del-btn" data-del-id="${h.id}" title="Удалить запись" style="position:absolute;top:50%;right:8px;transform:translateY(-50%);background:none;border:none;color:var(--muted);font-size:13px;cursor:pointer;padding:2px 5px;border-radius:4px;">✕</button>
+    </div>`;
+  }).join('');
+  updateHistSelBar();
+}
+
+function updateHistSelBar() {
+  const bar = document.getElementById('hist-sel-bar');
+  const n = selectedHistIds.size;
+  bar.style.display = n > 0 ? 'flex' : 'none';
+  const countEl = document.getElementById('hist-sel-count');
+  if (countEl) countEl.textContent = 'Выбрано: ' + n;
 }
 
 function loadHistory(id) {
@@ -305,8 +323,84 @@ function loadHistory(id) {
 
 function deleteHistory(id) {
   history = history.filter(h => h.id !== id);
+  selectedHistIds.delete(id);
   localStorage.setItem('ss_debug_history', JSON.stringify(history));
   renderHistory();
+}
+
+function deleteSelectedHistory() {
+  history = history.filter(h => !selectedHistIds.has(h.id));
+  selectedHistIds.clear();
+  lastHistClickedId = null;
+  localStorage.setItem('ss_debug_history', JSON.stringify(history));
+  renderHistory();
+}
+
+function generateHistoryReport(ids) {
+  const entries = ids.size
+    ? history.filter(h => ids.has(h.id))
+    : history;
+  if (!entries.length) return '(нет записей)';
+  const searchQuery = document.getElementById('search-query').value.trim();
+  const lines = ['=== Shopping Sorter — Отчёт по ' + entries.length + ' карточкам из истории ===', ''];
+  entries.forEach((h, i) => {
+    const title = h.title || '';
+    const normalized = normalizeUnitText(title.toLowerCase());
+    const unit = parseUnit(title);
+    lines.push('--- ' + (i+1) + '. ' + title.slice(0,60) + ' ---');
+    lines.push('Нормализация: ' + normalized);
+    lines.push('parseUnit:    ' + (unit ? unit.value + ' ' + unit.base + ' (' + unit.category + ')' : 'null'));
+    const q = h.searchQuery || searchQuery;
+    if (q) {
+      const tokens = parseSearchQuery(q);
+      const matchStr = tokens.map(t => {
+        const m = matchesToken(title.toLowerCase(), t);
+        const d = t.type==='range'?'{'+t.min+'..'+t.max+'}'
+                : t.type==='phrase'?'"'+t.value+'"':'/'+t.regex?.source+'/';
+        return (m?'✅':'❌')+' '+d;
+      }).join('  ');
+      lines.push('matchesToken: ' + matchStr + ' (запрос: ' + q + ')');
+    }
+    if (h.errorDesc) lines.push('Ошибка:       ' + h.errorDesc);
+    lines.push('');
+  });
+  return lines.join('\n');
+}
+
+function showHistoryReport(ids) {
+  const text = generateHistoryReport(ids);
+  const modal = document.createElement('div');
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;display:flex;align-items:center;justify-content:center;';
+  const box = document.createElement('div');
+  box.style.cssText = 'background:var(--surface);border:1px solid var(--border);border-radius:12px;width:640px;max-height:80vh;display:flex;flex-direction:column;overflow:hidden;';
+  const head = document.createElement('div');
+  head.style.cssText = 'padding:12px 16px;background:var(--surface2);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;';
+  head.textContent = '📋 Отчёт по ' + (ids.size || history.length) + ' карточкам';
+  const closeBtn = document.createElement('button');
+  closeBtn.textContent = '✕';
+  closeBtn.style.cssText = 'background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;';
+  closeBtn.addEventListener('click', () => modal.remove());
+  head.appendChild(closeBtn);
+  const pre = document.createElement('pre');
+  pre.style.cssText = 'flex:1;overflow:auto;padding:14px 16px;font-family:var(--mono);font-size:11px;line-height:1.7;white-space:pre-wrap;word-break:break-all;margin:0;';
+  pre.textContent = text;
+  const foot = document.createElement('div');
+  foot.style.cssText = 'padding:10px 16px;border-top:1px solid var(--border);display:flex;gap:8px;';
+  const copyBtn = document.createElement('button');
+  copyBtn.textContent = '📋 Копировать';
+  copyBtn.style.cssText = 'padding:6px 16px;border:1px solid var(--accent);border-radius:6px;cursor:pointer;background:var(--surface2);color:var(--accent);font-size:12px;font-weight:600;';
+  copyBtn.addEventListener('click', () => {
+    navigator.clipboard.writeText(text).then(() => { copyBtn.textContent = '✅ Скопировано'; setTimeout(() => copyBtn.textContent = '📋 Копировать', 2000); });
+  });
+  const cancelBtn = document.createElement('button');
+  cancelBtn.textContent = 'Закрыть';
+  cancelBtn.style.cssText = 'padding:6px 12px;border:1px solid var(--border);border-radius:6px;cursor:pointer;background:none;color:var(--muted);font-size:12px;';
+  cancelBtn.addEventListener('click', () => modal.remove());
+  foot.appendChild(copyBtn); foot.appendChild(cancelBtn);
+  box.appendChild(head); box.appendChild(pre); box.appendChild(foot);
+  modal.appendChild(box);
+  modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+  document.body.appendChild(modal);
 }
 
 function clearInputs() {
@@ -439,17 +533,62 @@ document.addEventListener('DOMContentLoaded', () => {
         if (item) selectCard(parseInt(item.dataset.cardIdx));
     });
 
-    // History list — delegated (load or delete)
+    // History list — delegated (select/load/delete with Shift+Ctrl support)
     document.getElementById('history-list').addEventListener('click', e => {
-        // Delete button — stop propagation so it doesn't also load
         const delBtn = e.target.closest('[data-del-id]');
         if (delBtn) {
             e.stopPropagation();
             deleteHistory(parseInt(delBtn.dataset.delId));
             return;
         }
+
         const item = e.target.closest('[data-hist-id]');
-        if (item) loadHistory(parseInt(item.dataset.histId));
+        if (!item) return;
+        const id = parseInt(item.dataset.histId);
+        const isChk = e.target.classList.contains('hist-chk');
+
+        // Ctrl/Meta+click или клик по чекбоксу — toggle выбор
+        if (e.ctrlKey || e.metaKey || isChk) {
+            e.preventDefault();
+            if (selectedHistIds.has(id)) selectedHistIds.delete(id);
+            else selectedHistIds.add(id);
+            lastHistClickedId = id;
+            renderHistory();
+            return;
+        }
+
+        // Shift+click — выбрать диапазон
+        if (e.shiftKey && lastHistClickedId !== null) {
+            const ids = history.map(h => h.id);
+            const fromIdx = ids.indexOf(lastHistClickedId);
+            const toIdx   = ids.indexOf(id);
+            if (fromIdx !== -1 && toIdx !== -1) {
+                const lo = Math.min(fromIdx, toIdx);
+                const hi = Math.max(fromIdx, toIdx);
+                for (let i = lo; i <= hi; i++) selectedHistIds.add(ids[i]);
+            }
+            renderHistory();
+            return;
+        }
+
+        // Обычный клик — если ничего не выбрано, загрузить. Если есть выбор — toggle
+        if (selectedHistIds.size > 0) {
+            if (selectedHistIds.has(id)) selectedHistIds.delete(id);
+            else selectedHistIds.add(id);
+            lastHistClickedId = id;
+            renderHistory();
+        } else {
+            loadHistory(id);
+        }
+    });
+
+    // Selection bar buttons
+    document.getElementById('btn-hist-del-sel')?.addEventListener('click', deleteSelectedHistory);
+    document.getElementById('btn-hist-report-sel')?.addEventListener('click', () => showHistoryReport(selectedHistIds));
+    document.getElementById('btn-hist-desel')?.addEventListener('click', () => {
+        selectedHistIds.clear();
+        lastHistClickedId = null;
+        renderHistory();
     });
 
     // Copy report button — delegated (rendered dynamically in results)
