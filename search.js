@@ -48,9 +48,13 @@ function normalizeNumberText(text) {
 // Проверяет, содержит ли текст число в диапазоне [min, max]
 function textContainsNumberInRange(text, min, max) {
     const normalized = normalizeNumberText(text);
-    // Матчим числа не окружённые буквами (исключаем артикулы типа K0004, A5, B12)
-    // Lookahead/lookbehind: число не должно быть частью слова из букв+цифр
-    const numRe = /(?<![A-Za-zА-Яа-яЁё\d])(\d+(?:[.,]\d+)?)(?![A-Za-zА-Яа-яЁё\d])/g;
+    // Матчим автономные числа:
+    // Lookbehind: не должно быть буквы, цифры или разделителя (.,) перед числом
+    //   → блокирует артикулы (K0004), версии (v2.0), слитные слова (iPhone15)
+    //   → X/x не блокирует — чтобы размеры "50x30" парсились как [50, 30]
+    // Lookahead: не должно быть разделителя или цифры после
+    //   → число может заканчиваться буквой-единицей (1.95л, 0.5кг) — это ОК
+    const numRe = /(?<![A-WYZa-wyzА-Яа-яЁё\d.,])(\d+(?:[.,]\d+)*)(?![.,\d])/g;
     let match;
     while ((match = numRe.exec(normalized)) !== null) {
         const v = parseFloat(match[1].replace(',', '.'));
