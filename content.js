@@ -20,7 +20,7 @@ async function loadSelectors() {
         function tryConfig(config) {
             const tiles = Array.isArray(config.tile) ? config.tile : [config.tile];
             for (const tileSel of tiles) {
-                try { if (document.querySelector(tileSel)) return { ...config, tile: tileSel }; } catch {}
+                try { if (document.querySelector(tileSel)) return { ...config, tile: tileSel }; } catch { }
             }
             return null;
         }
@@ -56,8 +56,10 @@ async function loadSelectors() {
 
         // 3. Незнакомый сайт — ставим пустой конфиг, scheduleBreakCheck предложит эвристику
         console.warn('⚠️ сайт не распознан:', hostname);
-        SELECTORS = { tile: '', price: '', title: '', link: '', _broken: true,
-            _siteName: hostname, _originalConfig: { tile: '', price: '', title: '', link: '', domains: [hostname] } };
+        SELECTORS = {
+            tile: '', price: '', title: '', link: '', _broken: true,
+            _siteName: hostname, _originalConfig: { tile: '', price: '', title: '', link: '', domains: [hostname] }
+        };
         scheduleBreakCheck();
 
     } catch (e) {
@@ -89,7 +91,7 @@ function detectTilesHeuristic() {
         let steps = 0;
         while (cur && cur.tagName !== 'BODY' && steps < 15) {
             const hasLink = !!cur.querySelector('a[href]');
-            const hasImg  = !!cur.querySelector('img');
+            const hasImg = !!cur.querySelector('img');
             // Достаточный признак карточки: есть ссылка + картинка, или ссылка + много детей
             if (hasLink && (hasImg || cur.children.length >= 3)) return cur;
             cur = cur.parentElement;
@@ -141,9 +143,9 @@ function detectTilesHeuristic() {
         try { found = [...document.querySelectorAll(sel)]; } catch { continue; }
         if (found.length < 2) continue;
         // Большинство карточек должны содержать ссылку и цену
-        const withLink  = found.filter(c => c.querySelector('a[href]')).length;
+        const withLink = found.filter(c => c.querySelector('a[href]')).length;
         const withPrice = found.filter(c => PRICE_RE.test(c.textContent)).length;
-        if (withLink  < found.length * 0.5) continue;
+        if (withLink < found.length * 0.5) continue;
         if (withPrice < found.length * 0.4) continue;
         tileSel = sel;
         tileCards = found;
@@ -184,10 +186,10 @@ function detectTilesHeuristic() {
                 if (liftedAll.length >= 2 &&
                     liftedAll.filter(c => c.querySelector('a[href]')).length >= liftedAll.length * 0.5 &&
                     liftedAll.filter(c => PRICE_RE.test(c.textContent)).length >= liftedAll.length * 0.4) {
-                    tileSel   = liftedSel;
+                    tileSel = liftedSel;
                     tileCards = liftedAll;
                 }
-            } catch {}
+            } catch { }
         }
     }
 
@@ -277,7 +279,7 @@ function detectTilesHeuristic() {
         if (PRICE_RE.test(t)) return false;
         if (RATING_RE.test(t)) return false;
         // Не должен быть кнопкой или интерактивным элементом
-        if (['BUTTON','INPUT','SELECT','TEXTAREA'].includes(el.tagName)) return false;
+        if (['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName)) return false;
         return true;
     });
 
@@ -315,10 +317,10 @@ function detectTilesHeuristic() {
     console.log('🔍 Эвристика результат:', { tileSel, priceSel, titleSel, linkSel, found: tileCards.length });
 
     return {
-        tile:  tileSel,
+        tile: tileSel,
         price: priceSel || '[class*="price"]',
         title: titleSel || '[class*="title"]',
-        link:  linkSel  || 'a[href]',
+        link: linkSel || 'a[href]',
     };
 }
 
@@ -368,10 +370,10 @@ function tryHeuristicSelectors(brokenConfig) {
         heuristic,
         resolvedConfig: {
             ...brokenConfig,
-            tile:  heuristic.tile,
+            tile: heuristic.tile,
             price: heuristic.price || brokenConfig.price,
             title: heuristic.title || brokenConfig.title,
-            link:  heuristic.link  || brokenConfig.link,
+            link: heuristic.link || brokenConfig.link,
             _heuristic: true,
             _broken: true,
             _originalConfig: brokenConfig._originalConfig || brokenConfig,
@@ -449,7 +451,7 @@ function scheduleBreakCheck() {
         const tileSels = Array.isArray(SELECTORS.tile) ? SELECTORS.tile : [SELECTORS.tile].filter(Boolean);
         const priceSels = Array.isArray(SELECTORS.price) ? SELECTORS.price : [SELECTORS.price].filter(Boolean);
         const titleSels = Array.isArray(SELECTORS.title) ? SELECTORS.title : [SELECTORS.title].filter(Boolean);
-        const linkSels  = Array.isArray(SELECTORS.link)  ? SELECTORS.link  : [SELECTORS.link].filter(Boolean);
+        const linkSels = Array.isArray(SELECTORS.link) ? SELECTORS.link : [SELECTORS.link].filter(Boolean);
 
         // Ищем первый работающий tile-селектор из массива
         let workingTileSel = null;
@@ -458,7 +460,7 @@ function scheduleBreakCheck() {
             try {
                 const n = document.querySelectorAll(s).length;
                 if (n > 0) { workingTileSel = s; found = n; break; }
-            } catch {}
+            } catch { }
         }
         const checkTileEl = workingTileSel ? document.querySelector(workingTileSel) : null;
 
@@ -508,10 +510,10 @@ function scheduleBreakCheck() {
             console.log('🔍 эвристика (anyBroken):', heuristic);
             if (heuristic) {
                 heuristicSuggestions = {};
-                if (selectorStatus.tile  !== 'ok' && heuristic.tile)  heuristicSuggestions.tile  = heuristic.tile;
+                if (selectorStatus.tile !== 'ok' && heuristic.tile) heuristicSuggestions.tile = heuristic.tile;
                 if (selectorStatus.price !== 'ok' && heuristic.price) heuristicSuggestions.price = heuristic.price;
                 if (selectorStatus.title !== 'ok' && heuristic.title) heuristicSuggestions.title = heuristic.title;
-                if (selectorStatus.link  !== 'ok' && heuristic.link)  heuristicSuggestions.link  = heuristic.link;
+                if (selectorStatus.link !== 'ok' && heuristic.link) heuristicSuggestions.link = heuristic.link;
             }
         }
 
@@ -526,10 +528,10 @@ function scheduleBreakCheck() {
             anyBroken,
             heuristicSuggestions,
             selectors: {
-                tile:  toArr(orig.tile),
+                tile: toArr(orig.tile),
                 price: toArr(orig.price),
                 title: toArr(orig.title),
-                link:  toArr(orig.link),
+                link: toArr(orig.link),
                 domains: toArr(orig.domains),
             },
             fullConfig: orig,
@@ -660,31 +662,31 @@ let _refreshCacheTimer = null;
 function refreshSavedKeysCache() {
     clearTimeout(_refreshCacheTimer);
     _refreshCacheTimer = setTimeout(() => {
-    getSavedTiles().then(saved => {
-        savedKeysCache.clear();
-        saved.forEach(s => savedKeysCache.add(s.key));
-        // обновляем значки «сохранено» в поиске без перерендера
-        const popup = document.getElementById('products-sorted-popup');
-        if (!popup) return;
-        popup.querySelectorAll('.products-grid:not(.saved-grid) > div').forEach(wrap => {
-            const key = wrap.dataset.tileKey || wrap.querySelector('[data-ss-key]')?.dataset.ssKey;
-            if (!key) return;
-            let badgeWrap = wrap.querySelector('.ss-saved-indicator-wrap');
-            if (savedKeysCache.has(key) && !badgeWrap) {
-                badgeWrap = document.createElement('div');
-                badgeWrap.className = 'ss-saved-indicator-wrap';
-                badgeWrap.style.cssText = 'position:absolute; top:6px; right:6px; z-index:25; pointer-events:none;';
-                const badge = document.createElement('div');
-                badge.className = 'ss-saved-indicator';
-                badge.style.cssText = 'background:#4CAF50; color:white; border-radius:50%; width:22px; height:22px; display:flex; align-items:center; justify-content:center; font-size:13px; box-shadow:0 1px 4px rgba(0,0,0,0.3);';
-                badge.textContent = '\u{1F516}';
-                badgeWrap.appendChild(badge);
-                wrap.appendChild(badgeWrap);
-            } else if (!savedKeysCache.has(key) && badgeWrap) {
-                badgeWrap.remove();
-            }
+        getSavedTiles().then(saved => {
+            savedKeysCache.clear();
+            saved.forEach(s => savedKeysCache.add(s.key));
+            // обновляем значки «сохранено» в поиске без перерендера
+            const popup = document.getElementById('products-sorted-popup');
+            if (!popup) return;
+            popup.querySelectorAll('.products-grid:not(.saved-grid) > div').forEach(wrap => {
+                const key = wrap.dataset.tileKey || wrap.querySelector('[data-ss-key]')?.dataset.ssKey;
+                if (!key) return;
+                let badgeWrap = wrap.querySelector('.ss-saved-indicator-wrap');
+                if (savedKeysCache.has(key) && !badgeWrap) {
+                    badgeWrap = document.createElement('div');
+                    badgeWrap.className = 'ss-saved-indicator-wrap';
+                    badgeWrap.style.cssText = 'position:absolute; top:6px; right:6px; z-index:25; pointer-events:none;';
+                    const badge = document.createElement('div');
+                    badge.className = 'ss-saved-indicator';
+                    badge.style.cssText = 'background:#4CAF50; color:white; border-radius:50%; width:22px; height:22px; display:flex; align-items:center; justify-content:center; font-size:13px; box-shadow:0 1px 4px rgba(0,0,0,0.3);';
+                    badge.textContent = '\u{1F516}';
+                    badgeWrap.appendChild(badge);
+                    wrap.appendChild(badgeWrap);
+                } else if (!savedKeysCache.has(key) && badgeWrap) {
+                    badgeWrap.remove();
+                }
+            });
         });
-    });
     }, 50); // debounce — предотвращает дублирование при двойном вызове
 }
 refreshSavedKeysCache();
@@ -829,8 +831,11 @@ function getReviewsCount(tile) {
         if (!el) continue;
         const raw = (el.textContent || '').trim();
         const cleaned = raw.replace(/[\s\u00A0\u202F]/g, '');
+        // const cleaned = raw.replace(/\D/g, '');
         const match = cleaned.match(/\d+/);
+        // if (cleaned) return parseInt(cleaned, 10);
         if (match) return parseInt(match[0], 10);
+
     }
     return null;
 }
@@ -906,6 +911,76 @@ function getDeliveryDate(tile) {
         if (parsed !== null) return parsed;
     }
     return null;
+}
+
+/**
+ * Парсит строку "ДД.ММ.ГГГГ" или "ДД.ММ.ГГ" в **timestamp** (ms)
+ * @param {string} str 
+ * @returns {number|null}
+ */
+function parseStringDate(str) {
+    if (!str) return null;
+    const match = str.trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/);
+    if (!match) return null;
+
+    const day = parseInt(match[1], 10);
+    const month = parseInt(match[2], 10) - 1; // В JS месяцы идут от 0 до 11
+    let year = parseInt(match[3], 10);
+
+    // Если год указан двумя цифрами (например, 26 превратится в 2026)
+    if (year < 100) year += 2000;
+
+    return new Date(year, month, day).getTime();
+}
+
+/**
+ * Надежный парсер даты из инпута, который сбрасывает время на начало или конец дня 
+ * независимо от формата ("ГГГГ-ММ-ДД" или "ДД.ММ.ГГГГ")
+ */
+function parseStrictDate(valueStr, type = 'start') {
+    let day, month, year;
+    
+    // Если инпут вернул стандартный HTML5 формат "ГГГГ-ММ-ДД"
+    if (valueStr.includes('-')) {
+        const parts = valueStr.split('-');
+        year = parseInt(parts[0], 10);
+        month = parseInt(parts[1], 10) - 1;
+        day = parseInt(parts[2], 10);
+    } 
+    // Если инпут текстовый и вернул формат "ДД.ММ.ГГГГ"
+    else if (valueStr.includes('.')) {
+        const parts = valueStr.split('.');
+        day = parseInt(parts[0], 10);
+        month = parseInt(parts[1], 10) - 1;
+        year = parseInt(parts[2], 10);
+    } else {
+        return NaN;
+    }
+
+    if (type === 'start') {
+        // Начало дня: 20.08.2026 00:00:00.000 (по вашему местному времени)
+        return new Date(year, month, day, 0, 0, 0, 0).getTime();
+    } else {
+        // Конец дня: 20.08.2026 23:59:59.999 (чтобы захватить весь день целиком)
+        return new Date(year, month, day, 23, 59, 59, 999).getTime();
+    }
+}
+
+/**
+ * Превращает **Date** или **timestamp** обратно в строку "ДД.ММ.ГГГГ"
+ * @param {Date|number} dateOrTimestamp 
+ * @returns {string}
+ */
+function formatDateToString(dateOrTimestamp) {
+    if (!dateOrTimestamp) return '';
+    const d = new Date(dateOrTimestamp);
+
+    // Добавляем ведущие нули, если число меньше 10
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = String(d.getMonth() + 1).padStart(2, '0'); // Сдвигаем месяц обратно на +1
+    const year = d.getFullYear();
+
+    return `${day}.${month}.${year}`;
 }
 
 function normalizeUnitText(text) {
@@ -1079,7 +1154,7 @@ async function imgToBase64(src) {
                 reader.readAsDataURL(blob);
             });
         }
-    } catch {}
+    } catch { }
     // Fallback через background (обходит CORS)
     return new Promise(resolve => {
         chrome.runtime.sendMessage({ action: 'fetchImageAsBase64', url: src }, resp => {
@@ -1289,7 +1364,7 @@ function computePHash(imageData) {
             for (let dr = 0; dr < 4; dr++) {
                 for (let dc = 0; dc < 4; dc++) {
                     const px = ((r * 4 + dr) * 32 + (c * 4 + dc)) * 4;
-                    sum += 0.299 * data[px] + 0.587 * data[px+1] + 0.114 * data[px+2];
+                    sum += 0.299 * data[px] + 0.587 * data[px + 1] + 0.114 * data[px + 2];
                 }
             }
             gray[r * 8 + c] = sum / 16;
@@ -1310,9 +1385,9 @@ function computeColorHistogram(imageData) {
     let count = 0;
     for (let i = 0; i < data.length; i += 4) {
         if (data[i + 3] < 128) continue;
-        hist[Math.floor(data[i]   / 16)]      += 1;
-        hist[16 + Math.floor(data[i+1] / 16)] += 1;
-        hist[32 + Math.floor(data[i+2] / 16)] += 1;
+        hist[Math.floor(data[i] / 16)] += 1;
+        hist[16 + Math.floor(data[i + 1] / 16)] += 1;
+        hist[32 + Math.floor(data[i + 2] / 16)] += 1;
         count++;
     }
     if (count > 0) for (let i = 0; i < 48; i++) hist[i] /= count;
@@ -1685,9 +1760,9 @@ function createSortedProductsPopup(mode = 'asc') {
         if (pickerOverlay.contains(el) || popup.contains(el) || el === pickerHighlight) return;
         const rect = el.getBoundingClientRect();
         pickerHighlight.style.display = 'block';
-        pickerHighlight.style.left   = rect.left   + 'px';
-        pickerHighlight.style.top    = rect.top    + 'px';
-        pickerHighlight.style.width  = rect.width  + 'px';
+        pickerHighlight.style.left = rect.left + 'px';
+        pickerHighlight.style.top = rect.top + 'px';
+        pickerHighlight.style.width = rect.width + 'px';
         pickerHighlight.style.height = rect.height + 'px';
     }
 
@@ -1718,10 +1793,10 @@ function createSortedProductsPopup(mode = 'asc') {
         pickerActive = false;
         _pickerOnPicked = null;
         document.removeEventListener('mouseover', _pickerMouseOver, true);
-        document.removeEventListener('click',     _pickerClick,     true);
-        document.removeEventListener('keydown',   _pickerKeyDown,   true);
+        document.removeEventListener('click', _pickerClick, true);
+        document.removeEventListener('keydown', _pickerKeyDown, true);
         if (pickerHighlight) { pickerHighlight.remove(); pickerHighlight = null; }
-        if (pickerOverlay)   { pickerOverlay.remove();   pickerOverlay = null; }
+        if (pickerOverlay) { pickerOverlay.remove(); pickerOverlay = null; }
         restorePopup();
     }
 
@@ -1760,8 +1835,8 @@ function createSortedProductsPopup(mode = 'asc') {
         minimizePopup();
 
         document.addEventListener('mouseover', _pickerMouseOver, true);
-        document.addEventListener('click',     _pickerClick,     true);
-        document.addEventListener('keydown',   _pickerKeyDown,   true);
+        document.addEventListener('click', _pickerClick, true);
+        document.addEventListener('keydown', _pickerKeyDown, true);
     }
 
     // Анализирует кликнутый элемент как потенциальную карточку и показывает превью
@@ -1814,7 +1889,7 @@ function createSortedProductsPopup(mode = 'asc') {
         const liftedCard = liftToContainerP(card);
         const tileSel = buildSel(liftedCard) || rawTileSel;
         let allCards = [];
-        try { allCards = [...document.querySelectorAll(tileSel)]; } catch {}
+        try { allCards = [...document.querySelectorAll(tileSel)]; } catch { }
 
         // Ищем дочерние селекторы
         function findChild(cards, pred) {
@@ -1850,7 +1925,7 @@ function createSortedProductsPopup(mode = 'asc') {
         const RATING_RE_P = /^\d[\d.,]*$|оцен|отзыв|рейтинг|\bзвезд|\bstar/i;
         const titleSel = findChild(allCards.length >= 2 ? allCards : [card], el => {
             if (el.children.length > 2) return false;
-            if (['BUTTON','INPUT','SELECT'].includes(el.tagName)) return false;
+            if (['BUTTON', 'INPUT', 'SELECT'].includes(el.tagName)) return false;
             const t = el.textContent.trim();
             return t.length > 10 && t.length < 300 && !PRICE_RE.test(t) && !RATING_RE_P.test(t);
         });
@@ -1866,10 +1941,10 @@ function createSortedProductsPopup(mode = 'asc') {
             }
         }
         const linkThreshold = Math.max(2, cards4link.length * 0.4);
-        const linkCandidates = [...linkScore.entries()].filter(([,h]) => h >= linkThreshold).sort((a,b) => b[1]-a[1]);
+        const linkCandidates = [...linkScore.entries()].filter(([, h]) => h >= linkThreshold).sort((a, b) => b[1] - a[1]);
         let linkSel = null;
         for (const [sel] of linkCandidates) {
-            const hrefs = cards4link.slice(0,5).map(c => { try { return c.querySelector(sel)?.getAttribute('href'); } catch { return null; } }).filter(Boolean);
+            const hrefs = cards4link.slice(0, 5).map(c => { try { return c.querySelector(sel)?.getAttribute('href'); } catch { return null; } }).filter(Boolean);
             if (new Set(hrefs).size >= Math.min(3, hrefs.length)) { linkSel = sel; break; }
         }
         linkSel = linkSel || linkCandidates[0]?.[0] || null;
@@ -1959,7 +2034,7 @@ function createSortedProductsPopup(mode = 'asc') {
         // Переключатели режима
         function setMode(mode) {
             activeMode = mode;
-            ['price','title'].forEach(m => {
+            ['price', 'title'].forEach(m => {
                 const btn = legend.querySelector('#zm-mode-' + m);
                 if (m === mode) {
                     btn.style.border = '2px solid ' + modeColors[m];
@@ -2004,7 +2079,7 @@ function createSortedProductsPopup(mode = 'asc') {
                 let cur = target;
                 while (cur && cur !== root) {
                     const tag = cur.tagName.toLowerCase();
-                    const cls = [...(cur.classList||[])].filter(cc =>
+                    const cls = [...(cur.classList || [])].filter(cc =>
                         cc.length > 2 && !/\d{3,}/.test(cc) && !/^[_\d]/.test(cc) && !/^j-/.test(cc)
                     );
                     const noMod = cls.filter(cc => !cc.includes('--'));
@@ -2034,15 +2109,15 @@ function createSortedProductsPopup(mode = 'asc') {
         selTableWrap.style.cssText = 'padding:10px 16px; border-top:1px solid #eee; font-size:11px; background:#fafafa;';
         function updateSelTable() {
             const rows = [
-                ['tile',  suggestion.tile,  '#555'],
+                ['tile', suggestion.tile, '#555'],
                 ['price', suggestion.price, '#4CAF50'],
                 ['title', suggestion.title, '#2196F3'],
-                ['link',  suggestion.link,  '#9C27B0'],
+                ['link', suggestion.link, '#9C27B0'],
             ];
             selTableWrap.innerHTML = rows.map(([k, v, color]) =>
                 `<span style="margin-right:14px"><b style="color:${color}">${k}:</b> ` +
                 (v ? `<code style="background:#f5f5f5;padding:1px 5px;border-radius:3px;user-select:all">${v}</code>`
-                   : `<i style="color:#aaa">не найден</i>`) +
+                    : `<i style="color:#aaa">не найден</i>`) +
                 `</span>`
             ).join('');
         }
@@ -2135,15 +2210,15 @@ function createSortedProductsPopup(mode = 'asc') {
         const selTable = document.createElement('div');
         selTable.style.cssText = 'flex:1; font-size:11px; line-height:2;';
         const rows = [
-            ['tile',  suggestion.tile,  '#555'],
+            ['tile', suggestion.tile, '#555'],
             ['price', suggestion.price, '#4CAF50'],
             ['title', suggestion.title, '#2196F3'],
-            ['link',  suggestion.link,  '#9C27B0'],
+            ['link', suggestion.link, '#9C27B0'],
         ];
         selTable.innerHTML = rows.map(([k, v, color]) =>
             `<div><b style="color:${color}">${k}:</b> ` +
             (v ? `<code style="background:#f5f5f5;padding:1px 5px;border-radius:3px;user-select:all">${v}</code>`
-               : `<i style="color:#aaa">не найден</i>`) +
+                : `<i style="color:#aaa">не найден</i>`) +
             `</div>`
         ).join('');
 
@@ -2160,21 +2235,24 @@ function createSortedProductsPopup(mode = 'asc') {
         applyBtn.style.cssText = 'font-size:11px;padding:5px 12px;border:1px solid #4CAF50;border-radius:5px;cursor:pointer;background:#e8f5e9;color:#2e7d32;font-weight:bold;';
         applyBtn.addEventListener('click', () => {
             const siteName = window._tileCheckResult?.siteName || location.hostname;
-            const domain   = location.hostname;
-            const r        = window._tileCheckResult || {};
-            const orig     = r.fullConfig || {};
-            const strip    = obj => { const cc={...obj}; ['_broken','_heuristic','_siteName','_originalConfig'].forEach(k=>delete cc[k]); return cc; };
-            const currentConfig   = strip(orig);
-            const suggestedConfig = { ...currentConfig,
-                tile:  suggestion.tile,
+            const domain = location.hostname;
+            const r = window._tileCheckResult || {};
+            const orig = r.fullConfig || {};
+            const strip = obj => { const cc = { ...obj };['_broken', '_heuristic', '_siteName', '_originalConfig'].forEach(k => delete cc[k]); return cc; };
+            const currentConfig = strip(orig);
+            const suggestedConfig = {
+                ...currentConfig,
+                tile: suggestion.tile,
                 price: suggestion.price || currentConfig.price,
                 title: suggestion.title || currentConfig.title,
-                link:  suggestion.link  || currentConfig.link,
+                link: suggestion.link || currentConfig.link,
             };
-            chrome.storage.local.set({ _selectorDiffPending: {
-                siteName, domain, currentConfig, suggestedConfig,
-                selectorStatus: { tile:'broken', price:'broken', title:'broken', link:'broken' },
-            }}, () => chrome.runtime.sendMessage({ action: 'openSettings' }));
+            chrome.storage.local.set({
+                _selectorDiffPending: {
+                    siteName, domain, currentConfig, suggestedConfig,
+                    selectorStatus: { tile: 'broken', price: 'broken', title: 'broken', link: 'broken' },
+                }
+            }, () => chrome.runtime.sendMessage({ action: 'openSettings' }));
         });
 
         const againBtn = document.createElement('button');
@@ -2223,7 +2301,7 @@ function createSortedProductsPopup(mode = 'asc') {
         // Таблица селекторов
         const table = document.createElement('div');
         table.style.cssText = 'display:grid; grid-template-columns:auto 1fr; gap:2px 10px; align-items:baseline; margin-bottom:8px;';
-        for (const k of ['tile','price','title','link']) {
+        for (const k of ['tile', 'price', 'title', 'link']) {
             const val = Array.isArray(sel[k]) ? sel[k].join(', ') : (sel[k] || '');
             const st = status[k];
             const icon = st === 'ok' ? '✅' : st === 'broken' ? '❌' : (st === 'missing' ? '⬜' : '❓');
@@ -2242,7 +2320,7 @@ function createSortedProductsPopup(mode = 'asc') {
         // Эвристика
         if (r.heuristic || r.heuristicSuggestions) {
             const hints = r.heuristicSuggestions || {};
-            const hintLines = Object.entries(hints).filter(([,v]) => v).map(([k,v]) =>
+            const hintLines = Object.entries(hints).filter(([, v]) => v).map(([k, v]) =>
                 `<b>${k}:</b> <code style="background:#fff3cd;padding:1px 5px;border-radius:3px;border:1px solid #ffe082;font-size:11px">${v}</code>`
             ).join('<br>');
             if (hintLines) {
@@ -2260,7 +2338,7 @@ function createSortedProductsPopup(mode = 'asc') {
         const copyBtn = document.createElement('button');
         copyBtn.textContent = '📋 Скопировать JSON';
         copyBtn.style.cssText = 'font-size:11px;padding:4px 10px;border:1px solid #ccc;border-radius:5px;cursor:pointer;background:#f9f9f9';
-        copyBtn.addEventListener('click', function() {
+        copyBtn.addEventListener('click', function () {
             const json = JSON.stringify({
                 [siteName]: {
                     domains: [domain],
@@ -2281,11 +2359,11 @@ function createSortedProductsPopup(mode = 'asc') {
         diffBtn.style.cssText = 'font-size:11px;padding:4px 10px;border:1px solid #2196F3;border-radius:5px;cursor:pointer;background:#e3f2fd;color:#1565C0';
         diffBtn.addEventListener('click', () => {
             const fullCfg = r.fullConfig || {};
-            const strip = obj => { const c={...obj}; ['_broken','_heuristic','_siteName','_originalConfig'].forEach(k=>delete c[k]); return c; };
+            const strip = obj => { const c = { ...obj };['_broken', '_heuristic', '_siteName', '_originalConfig'].forEach(k => delete c[k]); return c; };
             const currentConfig = strip(fullCfg);
             // Для незнакомых сайтов currentConfig пустой — строим suggested с нуля
             const suggestedConfig = { ...currentConfig };
-            for (const [k,v] of Object.entries(r.heuristicSuggestions || {})) { if (v) suggestedConfig[k] = v; }
+            for (const [k, v] of Object.entries(r.heuristicSuggestions || {})) { if (v) suggestedConfig[k] = v; }
             // Гарантируем что домен прописан
             if (!suggestedConfig.domains?.length) suggestedConfig.domains = [domain];
             chrome.storage.local.set({ _selectorDiffPending: { siteName, domain, currentConfig, suggestedConfig, selectorStatus: status } },
@@ -2533,11 +2611,11 @@ function createSortedProductsPopup(mode = 'asc') {
         const cards = tiles.slice(0, 50).map(tile => {
             const isSaved = tile.dataset?.ssKey !== undefined;
             return {
-                key:   isSaved ? tile.dataset.ssKey   : getTileKey(tile),
-                title: isSaved ? tile.dataset.ssTitle  : getTileTitle(tile),
-                price: isSaved ? tile.dataset.ssPrice  : String(getPrice(tile)),
-                html:  isSaved ? tile.outerHTML        : tile.outerHTML,
-                site:  window.location.hostname,
+                key: isSaved ? tile.dataset.ssKey : getTileKey(tile),
+                title: isSaved ? tile.dataset.ssTitle : getTileTitle(tile),
+                price: isSaved ? tile.dataset.ssPrice : String(getPrice(tile)),
+                html: isSaved ? tile.outerHTML : tile.outerHTML,
+                site: window.location.hostname,
             };
         });
 
@@ -2617,15 +2695,15 @@ function createSortedProductsPopup(mode = 'asc') {
     }
 
     const sortBtnDefs = [
-        ['asc',           '💰 Цена ↑',        'Сортировать по цене от меньшей к большей'],
-        ['desc',          '💰 Цена ↓',        'Сортировать по цене от большей к меньшей'],
-        ['per-gram-asc',  '⚖️ Цена/вел. ↑', 'Сортировать по цене за единицу (г/мл/шт…) от меньшей к большей\nТовары без величины — в конце'],
+        ['asc', '💰 Цена ↑', 'Сортировать по цене от меньшей к большей'],
+        ['desc', '💰 Цена ↓', 'Сортировать по цене от большей к меньшей'],
+        ['per-gram-asc', '⚖️ Цена/вел. ↑', 'Сортировать по цене за единицу (г/мл/шт…) от меньшей к большей\nТовары без величины — в конце'],
         ['per-gram-desc', '⚖️ Цена/вел. ↓', 'Сортировать по цене за единицу (г/мл/шт…) от большей к меньшей\nТовары без величины — в конце'],
-        ['reviews-desc',  '💬 Отзывы ↓', 'Сортировать по количеству отзывов от большего к меньшему\nТовары без данных — в конце'],
-        ['reviews-asc',   '💬 Отзывы ↑', 'Сортировать по количеству отзывов от меньшего к большему\nТовары без данных — в конце'],
-        ['rating-desc',   '⭐ Рейтинг ↓', 'Сортировать по рейтингу от большего к меньшему\nТовары без данных — в конце'],
-        ['rating-asc',    '⭐ Рейтинг ↑', 'Сортировать по рейтингу от меньшего к большему\nТовары без данных — в конце'],
-        ['delivery-asc',  '🚚 Доставка ↑', 'Сортировать по дате доставки — сначала ближайшие\nТовары без данных — в конце'],
+        ['reviews-desc', '💬 Отзывы ↓', 'Сортировать по количеству отзывов от большего к меньшему\nТовары без данных — в конце'],
+        ['reviews-asc', '💬 Отзывы ↑', 'Сортировать по количеству отзывов от меньшего к большему\nТовары без данных — в конце'],
+        ['rating-desc', '⭐ Рейтинг ↓', 'Сортировать по рейтингу от большего к меньшему\nТовары без данных — в конце'],
+        ['rating-asc', '⭐ Рейтинг ↑', 'Сортировать по рейтингу от меньшего к большему\nТовары без данных — в конце'],
+        ['delivery-asc', '🚚 Доставка ↑', 'Сортировать по дате доставки — сначала ближайшие\nТовары без данных — в конце'],
         ['delivery-desc', '🚚 Доставка ↓', 'Сортировать по дате доставки — сначала самые поздние\nТовары без данных — в конце'],
     ];
     const sortBtns = sortBtnDefs.map(([m, label, tip]) => {
@@ -2801,7 +2879,7 @@ function createSortedProductsPopup(mode = 'asc') {
         // Позиционируем под кнопкой
         const btnRect = imgSearchBtn.getBoundingClientRect();
         const popupRect = popup.getBoundingClientRect();
-        imgPickerPopup.style.top  = (btnRect.bottom - popupRect.top + 6) + 'px';
+        imgPickerPopup.style.top = (btnRect.bottom - popupRect.top + 6) + 'px';
         imgPickerPopup.style.left = (btnRect.left - popupRect.left) + 'px';
 
         // Заголовок
@@ -2855,7 +2933,7 @@ function createSortedProductsPopup(mode = 'asc') {
                     const resp = await fetch(url);
                     const blob = await resp.blob();
                     if (blob.type.startsWith('image/')) { await processReferenceImage(blob); return; }
-                } catch(_) {}
+                } catch (_) { }
             }
             showNotification('⚠️ Не удалось получить изображение из перетащенного объекта.');
         });
@@ -3212,6 +3290,49 @@ function createSortedProductsPopup(mode = 'asc') {
     reviewsMax.type = 'number';
     reviewsMax.style.cssText = 'width:70px; padding:5px 8px; border:1px solid #D1C4E9; border-radius:6px; font-size:13px;';
 
+    const rangeDelivery2 = document.createElement('span');
+    rangeDivider2.textContent = '│';
+    rangeDivider2.style.cssText = 'color:#ddd; font-size:16px;';
+
+    const deliveryLabel = document.createElement('span');
+    deliveryLabel.textContent = '🚚 Доставка:';
+    deliveryLabel.title = 'Фильтр по дате доставки';
+    deliveryLabel.style.cssText = 'font-size:13px; color:#7E57C2; font-weight:bold; white-space:nowrap;';
+
+    const deliveryMin = document.createElement('input');
+    deliveryMin.type = 'dattexte';
+    // deliveryMin.type = 'date';
+    deliveryMin.style.cssText = 'width:120px; padding:5px 8px; border:1px solid #D1C4E9; border-radius:6px; font-size:13px;';
+    // При фокусе превращаем в календарь
+    deliveryMin.addEventListener('focus', () => {
+        deliveryMin.type = 'date';
+    });
+    // При потере фокуса возвращаем текст, только если поле осталось пустым
+    deliveryMin.addEventListener('blur', () => {
+        if (!deliveryMin.value) {
+            deliveryMin.type = 'text';
+        }
+    });
+
+    const deliverySep = document.createElement('span');
+    deliverySep.textContent = '—';
+    deliverySep.style.cssText = 'color:#999;';
+
+    const deliveryMax = document.createElement('input');
+    deliveryMax.type = 'text'; // Начинаем как текст
+    // deliveryMax.type = 'date';
+    deliveryMax.style.cssText = 'width:120px; padding:5px 8px; border:1px solid #D1C4E9; border-radius:6px; font-size:13px;';
+    // При фокусе превращаем в календарь
+    deliveryMax.addEventListener('focus', () => {
+        deliveryMax.type = 'date';
+    });
+    // При потере фокуса возвращаем текст, только если поле осталось пустым
+    deliveryMax.addEventListener('blur', () => {
+        if (!deliveryMax.value) {
+            deliveryMax.type = 'text';
+        }
+    });
+
     rangeRow2.appendChild(ratingLabel);
     rangeRow2.appendChild(ratingMin);
     rangeRow2.appendChild(ratingSep);
@@ -3221,8 +3342,13 @@ function createSortedProductsPopup(mode = 'asc') {
     rangeRow2.appendChild(reviewsMin);
     rangeRow2.appendChild(reviewsSep);
     rangeRow2.appendChild(reviewsMax);
+    rangeRow2.appendChild(rangeDelivery2);
+    rangeRow2.appendChild(deliveryLabel);
+    rangeRow2.appendChild(deliveryMin);
+    rangeRow2.appendChild(deliverySep);
+    rangeRow2.appendChild(deliveryMax);
 
-    [priceMin, priceMax, priceUnitMin, priceUnitMax, ratingMin, ratingMax, reviewsMin, reviewsMax].forEach(input => {
+    [priceMin, priceMax, priceUnitMin, priceUnitMax, ratingMin, ratingMax, reviewsMin, reviewsMax, deliveryMin, deliveryMax].forEach(input => {
         input.addEventListener('input', () => scheduleApplyFilters());
     });
 
@@ -3251,6 +3377,12 @@ function createSortedProductsPopup(mode = 'asc') {
         if (reviewsVals.length > 0) {
             reviewsMin.placeholder = Math.min(...reviewsVals).toString();
             reviewsMax.placeholder = Math.max(...reviewsVals).toString();
+        }
+        // Дата доставки
+        const deliveryVals = tiles.map(t => getDeliveryDate(t)).filter(v => v != null);
+        if (deliveryVals.length > 0) {
+            deliveryMin.placeholder = formatDateToString(Math.min(...deliveryVals));
+            deliveryMax.placeholder = formatDateToString(Math.max(...deliveryVals));
         }
     }
 
@@ -3299,6 +3431,8 @@ function createSortedProductsPopup(mode = 'asc') {
         ratingMax.value = '';
         reviewsMin.value = '';
         reviewsMax.value = '';
+        deliveryMin.value = '';
+        deliveryMax.value = '';
         // Сброс строки поиска
         searchInput.value = '';
         // Сброс кэша групп
@@ -3314,6 +3448,7 @@ function createSortedProductsPopup(mode = 'asc') {
     header.appendChild(typeRow);
     header.appendChild(priceRow);
     header.appendChild(rangeRow2);
+    header.appendChild(rangeDelivery2);
 
     const productsContainer = document.createElement('div');
     productsContainer.className = 'products-grid';
@@ -3404,10 +3539,10 @@ function createSortedProductsPopup(mode = 'asc') {
             const toSave = [];
             for (let i = 0; i < tilesToSave.length; i++) {
                 const tile = tilesToSave[i];
-                const key   = getTileKey(tile);
+                const key = getTileKey(tile);
                 const title = getTileTitle(tile);
                 const price = getPrice(tile);
-                const html  = await buildNormalizedTileHtml(tile);
+                const html = await buildNormalizedTileHtml(tile);
                 toSave.push({ key, title, price, html, site: window.location.hostname, savedAt: Date.now(), folders: chosenFolders });
                 if (progress) {
                     const pct = Math.round((i + 1) / total * 60);
@@ -3530,7 +3665,7 @@ function createSortedProductsPopup(mode = 'asc') {
                 imgMb = (resp.bytes / 1024 / 1024).toFixed(1);
                 imgCount = ` (${resp.count} шт.)`;
             }
-        } catch {}
+        } catch { }
 
         const color = localPct > 80 ? '#e53935' : localPct > 50 ? '#f57f17' : '#999';
         storageIndicator.style.color = color;
@@ -3596,7 +3731,7 @@ function createSortedProductsPopup(mode = 'asc') {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `shopping-sorter${suffix}-${new Date().toISOString().slice(0,10)}.json`;
+        a.download = `shopping-sorter${suffix}-${new Date().toISOString().slice(0, 10)}.json`;
         a.click();
         URL.revokeObjectURL(url);
     }
@@ -3682,7 +3817,7 @@ function createSortedProductsPopup(mode = 'asc') {
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `shopping-sorter${suffix}-${new Date().toISOString().slice(0,10)}.json`;
+            a.download = `shopping-sorter${suffix}-${new Date().toISOString().slice(0, 10)}.json`;
             a.click();
             setTimeout(() => URL.revokeObjectURL(url), 10000);
 
@@ -4247,79 +4382,81 @@ function createSortedProductsPopup(mode = 'asc') {
 
         currentSavedTiles = tiles;
 
-        const palette = ['#E3F2FD','#F3E5F5','#E8F5E9','#FFF3E0','#FCE4EC','#E0F7FA','#F9FBE7','#EDE7F6'];
+        const palette = ['#E3F2FD', '#F3E5F5', '#E8F5E9', '#FFF3E0', '#FCE4EC', '#E0F7FA', '#F9FBE7', '#EDE7F6'];
 
         async function renderSavedTilesList(orderedTiles, groupColorMap, groupLabel) {
             const tileH = groupingActive ? `${Math.round(cardScale * 0.9) + 110}px` : '100%';
             orderedTiles.forEach((tile, tileIndex) => {
                 const groupColor = groupColorMap?.get(getTileKey(tile)) || null;
-            const tileKey = getTileKey(tile);
-            const savedItem = visibleSaved.find(s => s.key === tileKey) || saved.find(s => s.key === tileKey) || {};
-            const wrap = document.createElement('div');
-            wrap.style.cssText = `position:relative; display:flex; flex-direction:column; height:${tileH};`;
-            wrap.dataset.savedKey = tileKey;
-            const tileUrl = tile.dataset?.ssUrl || savedItem.url || '';
-            wrap.dataset.tileUrl = tileUrl;
+                const tileKey = getTileKey(tile);
+                const savedItem = visibleSaved.find(s => s.key === tileKey) || saved.find(s => s.key === tileKey) || {};
+                const wrap = document.createElement('div');
+                wrap.style.cssText = `position:relative; display:flex; flex-direction:column; height:${tileH};`;
+                wrap.dataset.savedKey = tileKey;
+                const tileUrl = tile.dataset?.ssUrl || savedItem.url || '';
+                wrap.dataset.tileUrl = tileUrl;
 
 
-            const clone = tile.cloneNode(true);
+                const clone = tile.cloneNode(true);
 
-            // ppg-badge
-            const ppg = getPricePerUnit(tile);
-            if (ppg !== null) {
-                const currency = detectCurrency();
-                const badge = document.createElement('div');
-                badge.className = 'ppg-badge';
-                const priceLabel = `${currency}/${ppg.base}`;
-                const result = parseUnit(getTileTitle(tile));
-                const weightLabel = result
-                    ? `${result.value >= 1000 && ppg.base === 'г'
-                        ? fmtUnit(result.value / 1000) + ' кг'
-                        : result.value >= 1000 && ppg.base === 'мл'
-                            ? fmtUnit(result.value / 1000) + ' л'
-                            : result.value + ' ' + ppg.base}`
-                    : '';
-                badge.innerHTML = `${ppg.value.toFixed(2)} ${priceLabel}${weightLabel ? `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">${weightLabel}</span>` : ''}`;
-                badge.style.whiteSpace = 'pre';
-                wrap.appendChild(badge);
-            }
-
-            // ppg-debug
-            {
-                const debugBadge = document.createElement('div');
-                debugBadge.className = 'ppg-debug';
-                const safePpg = (ppg && typeof ppg === 'object') ? ppg : { value: null, category: '???', base: '???' };
-                const currency = detectCurrency?.() ?? '';
-                const price = getPrice?.(tile) ?? '';
-                const base = safePpg.base ?? '???';
-                const value = typeof safePpg.value === 'number' ? safePpg.value.toFixed(2) : '';
-                const priceLabel = base ? `${currency}/${base}` : '';
-                const result = parseUnit?.(getTileTitle?.(tile));
-                let weightLabel = '';
-                if (result && typeof result.value === 'number') {
-                    if (result.value >= 1000 && base === 'г') weightLabel = fmtUnit(result.value / 1000) + ' кг';
-                    else if (result.value >= 1000 && base === 'мл') weightLabel = fmtUnit(result.value / 1000) + ' л';
-                    else weightLabel = result.value + ' ' + base;
+                // ppg-badge
+                const ppg = getPricePerUnit(tile);
+                if (ppg !== null) {
+                    const currency = detectCurrency();
+                    const badge = document.createElement('div');
+                    badge.className = 'ppg-badge';
+                    const priceLabel = `${currency}/${ppg.base}`;
+                    const result = parseUnit(getTileTitle(tile));
+                    const weightLabel = result
+                        ? `${result.value >= 1000 && ppg.base === 'г'
+                            ? fmtUnit(result.value / 1000) + ' кг'
+                            : result.value >= 1000 && ppg.base === 'мл'
+                                ? fmtUnit(result.value / 1000) + ' л'
+                                : result.value + ' ' + ppg.base}`
+                        : '';
+                    badge.innerHTML = `${ppg.value.toFixed(2)} ${priceLabel}${weightLabel ? `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">${weightLabel}</span>` : ''}`;
+                    badge.style.whiteSpace = 'pre';
+                    wrap.appendChild(badge);
                 }
-                const syncedStr = savedItem.syncedAt
-                    ? (() => { const d = new Date(savedItem.syncedAt); return `🔄 ${d.toLocaleDateString('ru-RU')} ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`; })()
-                    : '';
-                const reviewsCount = getReviewsCount(tile);
-                const ratingVal = getRating(tile);
-                debugBadge.innerHTML =
-                    `цена1: ${value} ${priceLabel}` +
-                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">вес: ${weightLabel ?? '???'}</span>` +
-                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">цена2: ${price}&nbsp;</span>` +
-                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">отзывы: ${reviewsCount ?? '—'}</span>` +
-                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">рейтинг: ${ratingVal ?? '—'}</span>` +
-                    (syncedStr ? `\n<span class="sync-line" style="font-size:9px;opacity:0.8">${syncedStr}</span>` : '');
-                debugBadge.style.whiteSpace = 'pre';
-                wrap.appendChild(debugBadge);
-            }
 
-            const checkbox = document.createElement('div');
-            checkbox.className = 'saved-checkbox';
-            checkbox.style.cssText = `
+                // ppg-debug
+                {
+                    const debugBadge = document.createElement('div');
+                    debugBadge.className = 'ppg-debug';
+                    const safePpg = (ppg && typeof ppg === 'object') ? ppg : { value: null, category: '???', base: '???' };
+                    const currency = detectCurrency?.() ?? '';
+                    const price = getPrice?.(tile) ?? '';
+                    const base = safePpg.base ?? '???';
+                    const value = typeof safePpg.value === 'number' ? safePpg.value.toFixed(2) : '';
+                    const priceLabel = base ? `${currency}/${base}` : '';
+                    const result = parseUnit?.(getTileTitle?.(tile));
+                    let weightLabel = '';
+                    if (result && typeof result.value === 'number') {
+                        if (result.value >= 1000 && base === 'г') weightLabel = fmtUnit(result.value / 1000) + ' кг';
+                        else if (result.value >= 1000 && base === 'мл') weightLabel = fmtUnit(result.value / 1000) + ' л';
+                        else weightLabel = result.value + ' ' + base;
+                    }
+                    const syncedStr = savedItem.syncedAt
+                        ? (() => { const d = new Date(savedItem.syncedAt); return `🔄 ${d.toLocaleDateString('ru-RU')} ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`; })()
+                        : '';
+                    const reviewsCount = getReviewsCount(tile);
+                    const ratingVal = getRating(tile);
+                    const deliveryDate = formatDateToString(getDeliveryDate(tile));
+                    debugBadge.innerHTML =
+                        `цена1: ${value} ${priceLabel}` +
+                        `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">вес: ${weightLabel ?? '???'}</span>` +
+                        `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">цена2: ${price}&nbsp;</span>` +
+                        `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">отзывы: ${reviewsCount ?? '—'}</span>` +
+                        `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">рейтинг: ${ratingVal ?? '—'}</span>` +
+                        `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">доставка: ${deliveryDate ?? '—'}</span>` +
+                        (syncedStr ? `\n<span class="sync-line" style="font-size:9px;opacity:0.8">${syncedStr}</span>` : '');
+                    debugBadge.style.whiteSpace = 'pre';
+                    wrap.appendChild(debugBadge);
+                }
+
+                const checkbox = document.createElement('div');
+                checkbox.className = 'saved-checkbox';
+                checkbox.style.cssText = `
             position: absolute; bottom: 8px; right: 8px; z-index: 20;
             width: 20px; height: 20px; border-radius: 4px; cursor: pointer;
             background: ${savedSelectedKeys.has(tileKey) ? '#ff5722' : 'rgba(255,255,255,0.9)'};
@@ -4328,142 +4465,142 @@ function createSortedProductsPopup(mode = 'asc') {
             font-size: 12px; color: white; font-weight: bold; transition: all 0.15s;
             display: ${savedSelectedKeys.has(tileKey) ? 'flex' : 'none'};
         `;
-            checkbox.textContent = savedSelectedKeys.has(tileKey) ? '✓' : '';
+                checkbox.textContent = savedSelectedKeys.has(tileKey) ? '✓' : '';
 
-            if (savedSelectedKeys.has(tileKey)) {
-                wrap.style.outline = '2px solid #ff5722';
-                wrap.style.borderRadius = '8px';
-            }
-
-            wrap.addEventListener('mouseenter', () => { checkbox.style.display = 'flex'; });
-            wrap.addEventListener('mouseleave', () => {
-                if (!savedSelectedKeys.has(tileKey)) checkbox.style.display = 'none';
-            });
-            wrap.addEventListener('click', (e) => {
-                if (e.target.closest('a')) return; // не перехватываем клики по ссылкам
-                if (!e.ctrlKey && !e.shiftKey && e.target !== checkbox) return;
-                e.preventDefault();
-
-                if (e.shiftKey && lastSavedSelectedKey) {
-                    // Диапазон по реальному DOM-порядку — работает и в режиме похожих
-                    const allWraps = [...savedContainer.querySelectorAll('[data-saved-key]')];
-                    const allKeys = allWraps.map(w => w.dataset.savedKey);
-                    const fromIdx = allKeys.indexOf(lastSavedSelectedKey);
-                    const toIdx   = allKeys.indexOf(tileKey);
-                    if (fromIdx !== -1 && toIdx !== -1) {
-                        const lo = Math.min(fromIdx, toIdx);
-                        const hi = Math.max(fromIdx, toIdx);
-                        for (let i = lo; i <= hi; i++) {
-                            if (allKeys[i]) savedSelectedKeys.add(allKeys[i]);
-                        }
-                    }
-                } else {
-                    if (savedSelectedKeys.has(tileKey)) {
-                        savedSelectedKeys.delete(tileKey);
-                    } else {
-                        savedSelectedKeys.add(tileKey);
-                    }
-                    lastSavedSelectedIndex = tileIndex;
-                    lastSavedSelectedKey = tileKey;
+                if (savedSelectedKeys.has(tileKey)) {
+                    wrap.style.outline = '2px solid #ff5722';
+                    wrap.style.borderRadius = '8px';
                 }
 
-                // обновляем визуал всех затронутых карточек без ребилда DOM
-                savedContainer.querySelectorAll('[data-saved-key]').forEach(w => {
-                    const k = w.dataset.savedKey;
-                    const selected = savedSelectedKeys.has(k);
-                    const cb = w.querySelector('.saved-checkbox');
-                    if (cb) {
-                        cb.style.display = selected ? 'flex' : 'none';
-                        cb.style.background = selected ? '#ff5722' : 'rgba(255,255,255,0.9)';
-                        cb.style.borderColor = selected ? '#ff5722' : '#ccc';
-                        cb.textContent = selected ? '✓' : '';
+                wrap.addEventListener('mouseenter', () => { checkbox.style.display = 'flex'; });
+                wrap.addEventListener('mouseleave', () => {
+                    if (!savedSelectedKeys.has(tileKey)) checkbox.style.display = 'none';
+                });
+                wrap.addEventListener('click', (e) => {
+                    if (e.target.closest('a')) return; // не перехватываем клики по ссылкам
+                    if (!e.ctrlKey && !e.shiftKey && e.target !== checkbox) return;
+                    e.preventDefault();
+
+                    if (e.shiftKey && lastSavedSelectedKey) {
+                        // Диапазон по реальному DOM-порядку — работает и в режиме похожих
+                        const allWraps = [...savedContainer.querySelectorAll('[data-saved-key]')];
+                        const allKeys = allWraps.map(w => w.dataset.savedKey);
+                        const fromIdx = allKeys.indexOf(lastSavedSelectedKey);
+                        const toIdx = allKeys.indexOf(tileKey);
+                        if (fromIdx !== -1 && toIdx !== -1) {
+                            const lo = Math.min(fromIdx, toIdx);
+                            const hi = Math.max(fromIdx, toIdx);
+                            for (let i = lo; i <= hi; i++) {
+                                if (allKeys[i]) savedSelectedKeys.add(allKeys[i]);
+                            }
+                        }
+                    } else {
+                        if (savedSelectedKeys.has(tileKey)) {
+                            savedSelectedKeys.delete(tileKey);
+                        } else {
+                            savedSelectedKeys.add(tileKey);
+                        }
+                        lastSavedSelectedIndex = tileIndex;
+                        lastSavedSelectedKey = tileKey;
                     }
-                    w.style.outline = selected ? '2px solid #ff5722' : '';
-                    w.style.borderRadius = selected ? '8px' : '';
+
+                    // обновляем визуал всех затронутых карточек без ребилда DOM
+                    savedContainer.querySelectorAll('[data-saved-key]').forEach(w => {
+                        const k = w.dataset.savedKey;
+                        const selected = savedSelectedKeys.has(k);
+                        const cb = w.querySelector('.saved-checkbox');
+                        if (cb) {
+                            cb.style.display = selected ? 'flex' : 'none';
+                            cb.style.background = selected ? '#ff5722' : 'rgba(255,255,255,0.9)';
+                            cb.style.borderColor = selected ? '#ff5722' : '#ccc';
+                            cb.textContent = selected ? '✓' : '';
+                        }
+                        w.style.outline = selected ? '2px solid #ff5722' : '';
+                        w.style.borderRadius = selected ? '8px' : '';
+                    });
+
+                    // обновляем панель кнопок
+                    updateSavedSelectionCounter();
                 });
 
-                // обновляем панель кнопок
-                updateSavedSelectionCounter();
-            });
+                const fullTitle = getTileTitle(tile);
+                if (fullTitle) wrap.setAttribute('data-tooltip', fullTitle);
 
-            const fullTitle = getTileTitle(tile);
-            if (fullTitle) wrap.setAttribute('data-tooltip', fullTitle);
-
-            // кликабельная ссылка на картинку с абсолютным URL
-            const ssUrl = clone.dataset.ssUrl;
-            const imgEl = clone.querySelector('img');
-            if (ssUrl && imgEl) {
-                const a = document.createElement('a');
-                a.href = ssUrl;
-                a.target = '_blank';
-                a.rel = 'noopener';
-                a.style.cssText = 'display:block; pointer-events: auto !important;';
-                imgEl.parentNode.insertBefore(a, imgEl);
-                a.appendChild(imgEl);
-            }
-
-            // ссылка на заголовке
-            if (ssUrl) {
-                const titleEl = clone.querySelector('.ss-tile__title');
-                if (titleEl && !titleEl.querySelector('a')) {
+                // кликабельная ссылка на картинку с абсолютным URL
+                const ssUrl = clone.dataset.ssUrl;
+                const imgEl = clone.querySelector('img');
+                if (ssUrl && imgEl) {
                     const a = document.createElement('a');
                     a.href = ssUrl;
                     a.target = '_blank';
                     a.rel = 'noopener';
-                    a.style.cssText = 'color:inherit; text-decoration:none;';
-                    a.textContent = titleEl.textContent;
-                    titleEl.textContent = '';
-                    titleEl.appendChild(a);
+                    a.style.cssText = 'display:block; pointer-events: auto !important;';
+                    imgEl.parentNode.insertBefore(a, imgEl);
+                    a.appendChild(imgEl);
                 }
-            }
 
-            wrap.appendChild(clone);
+                // ссылка на заголовке
+                if (ssUrl) {
+                    const titleEl = clone.querySelector('.ss-tile__title');
+                    if (titleEl && !titleEl.querySelector('a')) {
+                        const a = document.createElement('a');
+                        a.href = ssUrl;
+                        a.target = '_blank';
+                        a.rel = 'noopener';
+                        a.style.cssText = 'color:inherit; text-decoration:none;';
+                        a.textContent = titleEl.textContent;
+                        titleEl.textContent = '';
+                        titleEl.appendChild(a);
+                    }
+                }
 
-            // значок 🔍 если карточка найдена в текущем поиске — добавляем внутрь ss-tile
-            if (seenTiles.has(tileKey)) {
-                const searchBadge = document.createElement('div');
-                searchBadge.className = 'ss-search-indicator';
-                searchBadge.textContent = '🔍';
-                searchBadge.style.cssText = `
+                wrap.appendChild(clone);
+
+                // значок 🔍 если карточка найдена в текущем поиске — добавляем внутрь ss-tile
+                if (seenTiles.has(tileKey)) {
+                    const searchBadge = document.createElement('div');
+                    searchBadge.className = 'ss-search-indicator';
+                    searchBadge.textContent = '🔍';
+                    searchBadge.style.cssText = `
                     position:absolute; top:6px; right:6px; z-index:25;
                     background:#2196F3; color:white; border-radius:50%;
                     width:22px; height:22px; display:flex; align-items:center;
                     justify-content:center; font-size:12px;
                     box-shadow:0 1px 4px rgba(0,0,0,0.3); pointer-events:none;
                 `;
-                clone.appendChild(searchBadge);
-            } else {
-            }
-            const itemFolders = savedItem.folders || [];
-            const folderBtn = document.createElement('button');
-            folderBtn.textContent = itemFolders.length ? '📁' : '📂';
-            folderBtn.title = itemFolders.length ? `Папки: ${itemFolders.join(', ')}` : 'Добавить в папку';
-            folderBtn.style.cssText = `
+                    clone.appendChild(searchBadge);
+                } else {
+                }
+                const itemFolders = savedItem.folders || [];
+                const folderBtn = document.createElement('button');
+                folderBtn.textContent = itemFolders.length ? '📁' : '📂';
+                folderBtn.title = itemFolders.length ? `Папки: ${itemFolders.join(', ')}` : 'Добавить в папку';
+                folderBtn.style.cssText = `
                 position:absolute; top:8px; left:8px; z-index:20;
                 padding:2px 6px; font-size:13px; border-radius:6px; cursor:pointer;
                 background:rgba(255,255,255,0.9); border:1px solid #ddd;
                 display:none; transition:all 0.15s;
             `;
-            folderBtn.addEventListener('click', async e => {
-                e.stopPropagation();
-                showFolderMenu(folderBtn, tileKey, savedItem, saved);
-            });
-            wrap.addEventListener('mouseenter', () => { folderBtn.style.display = 'block'; });
-            wrap.addEventListener('mouseleave', () => { folderBtn.style.display = 'none'; });
+                folderBtn.addEventListener('click', async e => {
+                    e.stopPropagation();
+                    showFolderMenu(folderBtn, tileKey, savedItem, saved);
+                });
+                wrap.addEventListener('mouseenter', () => { folderBtn.style.display = 'block'; });
+                wrap.addEventListener('mouseleave', () => { folderBtn.style.display = 'none'; });
 
-            wrap.appendChild(checkbox);
-            wrap.appendChild(folderBtn);
-            if (groupColor) wrap.style.outline = `2px solid ${groupColor}`;
-            // Разделитель группы на первой карточке (слева, абсолютный)
-            if (groupingActive && tileIndex === 0 && groupLabel) {
-                const lbl = groupLabel;
-                const gc = groupColor || '#f5f5f5';
-                const isRef = lbl.startsWith('🖼');
-                const isSolo = lbl.startsWith('Разные') || lbl.startsWith('Не распознан');
-                // Зазор слева чтобы разделитель не наслаивался на предыдущую группу
-                wrap.style.marginLeft = '11px';
-                const badge = document.createElement('div');
-                badge.style.cssText = `
+                wrap.appendChild(checkbox);
+                wrap.appendChild(folderBtn);
+                if (groupColor) wrap.style.outline = `2px solid ${groupColor}`;
+                // Разделитель группы на первой карточке (слева, абсолютный)
+                if (groupingActive && tileIndex === 0 && groupLabel) {
+                    const lbl = groupLabel;
+                    const gc = groupColor || '#f5f5f5';
+                    const isRef = lbl.startsWith('🖼');
+                    const isSolo = lbl.startsWith('Разные') || lbl.startsWith('Не распознан');
+                    // Зазор слева чтобы разделитель не наслаивался на предыдущую группу
+                    wrap.style.marginLeft = '11px';
+                    const badge = document.createElement('div');
+                    badge.style.cssText = `
                     position:absolute; left:0; top:0; z-index:10;
                     height:100%; width:22px;
                     display:flex; align-items:center; justify-content:center;
@@ -4477,10 +4614,10 @@ function createSortedProductsPopup(mode = 'asc') {
                     white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
                     pointer-events:none;
                 `;
-                badge.textContent = lbl;
-                wrap.appendChild(badge);
-            }
-            savedContainer.appendChild(wrap);
+                    badge.textContent = lbl;
+                    wrap.appendChild(badge);
+                }
+                savedContainer.appendChild(wrap);
             }); // end orderedTiles.forEach
         } // end renderSavedTilesList
 
@@ -4836,7 +4973,7 @@ function createSortedProductsPopup(mode = 'asc') {
     document.body.appendChild(tileTooltip);
 
     // Кешируем DOM-узлы тултипа чтобы не пересоздавать innerHTML
-    const _ttTitle  = document.createElement('div');
+    const _ttTitle = document.createElement('div');
     _ttTitle.style.marginBottom = '4px';
     const _ttStatus = document.createElement('span');
     tileTooltip.appendChild(_ttTitle);
@@ -4852,7 +4989,7 @@ function createSortedProductsPopup(mode = 'asc') {
         const x = _ttMouseX + 14;
         const y = _ttMouseY + 14;
         // не выходим за правый/нижний край экрана
-        const maxX = window.innerWidth  - tileTooltip.offsetWidth  - 4;
+        const maxX = window.innerWidth - tileTooltip.offsetWidth - 4;
         const maxY = window.innerHeight - tileTooltip.offsetHeight - 4;
         tileTooltip.style.transform = `translate(${Math.min(x, maxX)}px, ${Math.min(y, maxY)}px)`;
         _ttRafId = null;
@@ -4896,8 +5033,8 @@ function createSortedProductsPopup(mode = 'asc') {
         if (!tooltipEl) return;
         _ttCurrentEl = tooltipEl;
         tooltipTimer = setTimeout(() => {
-            const title  = tooltipEl.getAttribute('data-tooltip') || '';
-            const key    = tooltipEl.dataset.tileKey;
+            const title = tooltipEl.getAttribute('data-tooltip') || '';
+            const key = tooltipEl.dataset.tileKey;
             const status = _isSaved(key)
                 ? '<span style="color:#81c784">🔖 Сохранён</span>'
                 : '<span style="color:#ef9a9a">🔖 Не сохранён</span>';
@@ -4917,9 +5054,9 @@ function createSortedProductsPopup(mode = 'asc') {
         if (!tooltipEl) return;
         _ttCurrentEl = tooltipEl;
         tooltipTimer = setTimeout(() => {
-            const title    = tooltipEl.getAttribute('data-tooltip') || '';
-            const key      = tooltipEl.dataset.savedKey;
-            const status   = _isInSearch(key)
+            const title = tooltipEl.getAttribute('data-tooltip') || '';
+            const key = tooltipEl.dataset.savedKey;
+            const status = _isInSearch(key)
                 ? '<span style="color:#81c784">🔍 Есть в поиске</span>'
                 : '<span style="color:#ef9a9a">🔍 Нет в поиске</span>';
             _ttShow(tooltipEl, title, status);
@@ -5049,6 +5186,19 @@ function createSortedProductsPopup(mode = 'asc') {
             });
         }
 
+        // Фильтр по количеству отзывов (независимый)
+        const minDelivery = deliveryMin.value ? parseStrictDate(deliveryMin.value, 'start') : NaN;
+        const maxDelivery = deliveryMax.value ? parseStrictDate(deliveryMax.value, 'end') : NaN;
+        if (!isNaN(minDelivery) || !isNaN(maxDelivery)) {
+            tiles = tiles.filter(tile => {
+                const val = getDeliveryDate(tile);
+                if (val === null) return true; // без данных — пропускаем
+                if (!isNaN(minDelivery) && val < minDelivery) return false;
+                if (!isNaN(maxDelivery) && val > maxDelivery) return false;
+                return true;
+            });
+        }
+
         return tiles;
     }
 
@@ -5102,7 +5252,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
         if (groupingActive) {
             const searchText = searchInput.value.trim().toLowerCase();
-            const palette = ['#E3F2FD','#F3E5F5','#E8F5E9','#FFF3E0','#FCE4EC','#E0F7FA','#F9FBE7','#EDE7F6'];
+            const palette = ['#E3F2FD', '#F3E5F5', '#E8F5E9', '#FFF3E0', '#FCE4EC', '#E0F7FA', '#F9FBE7', '#EDE7F6'];
 
             // фильтр по тексту с поддержкой parseSearchQuery (!, пробел, кавычки)
             const searchTokens = searchInput.value.trim() ? parseSearchQuery(searchInput.value) : null;
@@ -5321,7 +5471,8 @@ function createSortedProductsPopup(mode = 'asc') {
                     `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">вес: ${weightLabel ?? '???'}</span>` +
                     `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">цена2: ${price}&nbsp;</span>` +
                     `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">отзывы: ${getReviewsCount(tile) ?? '—'}</span>` +
-                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">рейтинг: ${getRating(tile) ?? '—'}</span>`;
+                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">рейтинг: ${getRating(tile) ?? '—'}</span>` +
+                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">доставка: ${formatDateToString(getDeliveryDate(tile)) ?? '—'}</span>`;
 
                 debugBadge.style.whiteSpace = 'pre';
                 wrap.appendChild(debugBadge);
@@ -5374,7 +5525,7 @@ function createSortedProductsPopup(mode = 'asc') {
                     const allWraps = [...productsContainer.querySelectorAll('[data-tile-key]')];
                     const allKeys = allWraps.map(w => w.dataset.tileKey);
                     const fromIdx = allKeys.indexOf(lastSelectedKey);
-                    const toIdx   = allKeys.indexOf(tileKey);
+                    const toIdx = allKeys.indexOf(tileKey);
                     if (fromIdx !== -1 && toIdx !== -1) {
                         const lo = Math.min(fromIdx, toIdx);
                         const hi = Math.max(fromIdx, toIdx);
