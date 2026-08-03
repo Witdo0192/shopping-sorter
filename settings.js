@@ -51,12 +51,13 @@ document.querySelectorAll('.tab').forEach(tab => {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const FIELD_META = {
-    tile:    { label: 'Карточка товара', hint: 'Блок одного товара в каталоге', placeholder: 'div.product-card' },
-    price:   { label: 'Цена',            hint: 'Элемент с ценой внутри карточки', placeholder: 'span.price' },
-    title:   { label: 'Название',        hint: 'Элемент с названием товара',     placeholder: 'span.product-name' },
-    link:    { label: 'Ссылка',          hint: 'Ссылка (тег <a>)',               placeholder: 'a[href]' },
-    reviews: { label: 'Кол-во отзывов',  hint: 'Необязательно — для сортировки по отзывам', placeholder: 'span.reviews-count' },
-    rating:  { label: 'Рейтинг',         hint: 'Необязательно — для сортировки по рейтингу', placeholder: 'span.rating' },
+    tile:     { label: 'Карточка товара', hint: 'Блок одного товара в каталоге', placeholder: 'div.product-card' },
+    price:    { label: 'Цена',            hint: 'Элемент с ценой внутри карточки', placeholder: 'span.price' },
+    title:    { label: 'Название',        hint: 'Элемент с названием товара',     placeholder: 'span.product-name' },
+    link:     { label: 'Ссылка',          hint: 'Ссылка (тег <a>)',               placeholder: 'a[href]' },
+    reviews:  { label: 'Кол-во отзывов',  hint: 'Необязательно — для сортировки по отзывам', placeholder: 'span.reviews-count' },
+    rating:   { label: 'Рейтинг',         hint: 'Необязательно — для сортировки по рейтингу', placeholder: 'span.rating' },
+    delivery: { label: 'Дата доставки',   hint: 'Необязательно — для сортировки по дате доставки (напр. «18 августа», «завтра»)', placeholder: 'span.delivery-date' },
 };
 
 function renderSiteList() {
@@ -85,7 +86,7 @@ function makeSiteCard(siteKey, config) {
 
     const fieldRow = document.createElement('div');
     fieldRow.className = 'field-row';
-    ['tile','price','title','link','reviews','rating'].forEach(field => {
+    ['tile','price','title','link','reviews','rating','delivery'].forEach(field => {
         const m = FIELD_META[field];
         const val = config[field];
         const arr = Array.isArray(val) ? val : (val ? [val] : ['']);
@@ -165,7 +166,7 @@ function readCardValues(card, siteKey) {
         const vals = [...list.querySelectorAll('[data-fallback]')].map(i => i.value.trim()).filter(Boolean);
         return vals.length === 1 ? vals[0] : vals;
     }
-    currentSites[siteKey] = { ...currentSites[siteKey], domains, tile: getFallbacks('tile'), price: getFallbacks('price'), title: getFallbacks('title'), link: getFallbacks('link'), reviews: getFallbacks('reviews'), rating: getFallbacks('rating') };
+    currentSites[siteKey] = { ...currentSites[siteKey], domains, tile: getFallbacks('tile'), price: getFallbacks('price'), title: getFallbacks('title'), link: getFallbacks('link'), reviews: getFallbacks('reviews'), rating: getFallbacks('rating'), delivery: getFallbacks('delivery') };
 }
 
 document.getElementById('addSiteBtn').addEventListener('click', () => {
@@ -173,7 +174,7 @@ document.getElementById('addSiteBtn').addEventListener('click', () => {
     if (!name?.trim()) return;
     const key = name.trim().toLowerCase().replace(/\s+/g,'_');
     if (currentSites[key]) { showToast('Сайт уже существует', 'error'); return; }
-    currentSites[key] = { domains: [], tile: '', price: '', title: '', link: 'a[href]', reviews: '', rating: '' };
+    currentSites[key] = { domains: [], tile: '', price: '', title: '', link: 'a[href]', reviews: '', rating: '', delivery: '' };
     renderSiteList(); syncSitesJsonEditor(); markChanged();
     const newCard = document.querySelector(`.site-card[data-key="${key}"]`);
     if (newCard) { newCard.classList.add('open'); newCard.scrollIntoView({ behavior: 'smooth' }); }

@@ -11,7 +11,8 @@
         "tile": "div._gridItem_1l7ym_11",
         "title": "div.x-product-card-description__microdata-wrap > div.x-product-card-description__product-name",
         "reviews": "",
-        "rating": ""
+        "rating": "",
+        "delivery": ""
     },
     "megamarket": {
         "domains": [
@@ -22,7 +23,8 @@
         "tile": "div[data-test=\"product-item\"]",
         "title": "div > a.catalog-item-regular-desktop__title-link",
         "reviews": "",
-        "rating": ""
+        "rating": "",
+        "delivery": ""
     },
     "ozon": {
         "domains": [
@@ -38,7 +40,8 @@
         "tile": "div.tile-root",
         "title": "span.tsBody500Medium",
         "reviews": "",
-        "rating": ""
+        "rating": "",
+        "delivery": ""
     },
     "ozon_kz": {
         "domains": [
@@ -51,8 +54,9 @@
         ],
         "tile": "div.tile-root",
         "title": "span.tsBody500Medium",
-        "reviews": "",
-        "rating": ""
+        "reviews": "span.c7w1_7_3-a0.tsBodyControl300XSmall[style*=\"--textSecondary\"]",
+        "rating": "span.tsBodyControl300XSmall[style*=\"--textPremium\"]",
+        "delivery": "div.b25_9_0-a2.tsBodyControl500Medium"
     },
     "vseinstrumenti": {
         "domains": [
@@ -63,7 +67,8 @@
         "tile": "div._item_2k2ln_8",
         "title": "div.T3uC-8 > a > span._text_5vy1f_54",
         "reviews": "",
-        "rating": ""
+        "rating": "",
+        "delivery": ""
     },
     "wildberries": {
         "domains": [
@@ -76,7 +81,8 @@
         "tile": "article.product-card",
         "title": "span.product-card__name",
         "reviews": "",
-        "rating": ""
+        "rating": "",
+        "delivery": ""
     },
     "yarcheplus": {
         "domains": [
@@ -87,6 +93,7 @@
         "tile": "div.product-card-template_size_big",
         "title": "div.ckn2Ylc1S > div.doFy5xub4",
         "reviews": "",
-        "rating": ""
+        "rating": "",
+        "delivery": ""
     }
 }

@@ -851,6 +851,63 @@ function getRating(tile) {
     return null;
 }
 
+// ─── Дата доставки ──────────────────────────────────────────────────────────
+const RU_MONTHS_GENITIVE = {
+    'января': 0, 'февраля': 1, 'марта': 2, 'апреля': 3, 'мая': 4, 'июня': 5,
+    'июля': 6, 'августа': 7, 'сентября': 8, 'октября': 9, 'ноября': 10, 'декабря': 11,
+};
+
+function parseDeliveryDate(text) {
+    if (!text) return null;
+    const t = text.toLowerCase().trim();
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+    if (/послезавтра/.test(t)) {
+        const d = new Date(startOfToday);
+        d.setDate(d.getDate() + 2);
+        return d.getTime();
+    }
+    if (/завтра/.test(t)) {
+        const d = new Date(startOfToday);
+        d.setDate(d.getDate() + 1);
+        return d.getTime();
+    }
+    if (/сегодня/.test(t)) return startOfToday.getTime();
+
+    const monthPattern = Object.keys(RU_MONTHS_GENITIVE).join('|');
+    const m = t.match(new RegExp(`(\\d{1,2})\\s*(${monthPattern})(?:\\s+(\\d{4}))?`));
+    if (m) {
+        const day = parseInt(m[1], 10);
+        const month = RU_MONTHS_GENITIVE[m[2]];
+        const explicitYear = m[3] ? parseInt(m[3], 10) : null;
+        let year = explicitYear ?? now.getFullYear();
+        let d = new Date(year, month, day);
+        // Без явного года: если дата уже прошла больше чем на пару дней — это, скорее всего, следующий год
+        if (!explicitYear && d.getTime() < startOfToday.getTime() - 2 * 24 * 60 * 60 * 1000) {
+            d = new Date(year + 1, month, day);
+        }
+        return d.getTime();
+    }
+
+    return null;
+}
+
+function getDeliveryDate(tile) {
+    if (!SELECTORS) return null;
+    const selectors = Array.isArray(SELECTORS.delivery)
+        ? SELECTORS.delivery
+        : (SELECTORS.delivery ? [SELECTORS.delivery] : []);
+    for (const sel of selectors) {
+        let el;
+        try { el = tile.querySelector(sel); } catch { continue; }
+        if (!el) continue;
+        const parsed = parseDeliveryDate(el.textContent || '');
+        if (parsed !== null) return parsed;
+    }
+    return null;
+}
+
 function normalizeUnitText(text) {
     return text
         .replace(/[\uFF0C\u066B\u00B7\u2019\u2018]/g, ',')
@@ -978,6 +1035,9 @@ function getSortValue(tile, mode) {
     if (mode === 'rating-asc' || mode === 'rating-desc') {
         return getRating(tile) ?? -Infinity;
     }
+    if (mode === 'delivery-asc' || mode === 'delivery-desc') {
+        return getDeliveryDate(tile) ?? -Infinity;
+    }
     return getPrice(tile);
 }
 
@@ -986,6 +1046,7 @@ function getSortModeLabel(mode) {
     if (mode.startsWith('per-gram')) return '⚖️ цена/г';
     if (mode.startsWith('reviews')) return '💬 отзывы';
     if (mode.startsWith('rating')) return '⭐ рейтинг';
+    if (mode.startsWith('delivery')) return '🚚 доставка';
     return '💰 цена';
 }
 
@@ -1570,6 +1631,23 @@ function createSortedProductsPopup(mode = 'asc') {
             refreshSavedImgBtn.style.display = activeTab === 'saved' ? 'inline-block' : 'none';
         }
     });
+
+    // ── Тултип с названием карточки при наведении (можно отключить — при большом
+    //    количестве карточек может подтормаживать) ──
+    let hoverTooltipEnabled = true;
+    chrome.storage.local.get(['hoverTooltipEnabled'], d => {
+        hoverTooltipEnabled = d.hoverTooltipEnabled !== false; // по умолчанию включено
+        updateHoverBtnStyle();
+    });
+
+    function updateHoverBtnStyle() {
+        hoverBtn.style.background = hoverTooltipEnabled ? '#2196F3' : 'transparent';
+        hoverBtn.style.color = hoverTooltipEnabled ? 'white' : '#999';
+        hoverBtn.style.border = hoverTooltipEnabled ? 'none' : '1px solid #ddd';
+        hoverBtn.title = hoverTooltipEnabled
+            ? 'Подсказка с названием при наведении: включена (нажмите, чтобы отключить — полезно при тормозах на больших списках)'
+            : 'Подсказка с названием при наведении: отключена (нажмите, чтобы включить)';
+    }
 
     function updateDebugVisibility() {
         popup.querySelectorAll('.ppg-debug').forEach(el => {
@@ -2313,6 +2391,20 @@ function createSortedProductsPopup(mode = 'asc') {
         refreshSavedImgBtn.style.display = debugMode && activeTab === 'saved' ? 'inline-block' : 'none';
     });
 
+    const hoverBtn = document.createElement('button');
+    hoverBtn.textContent = '👁';
+    hoverBtn.style.cssText = `
+        padding: 6px 10px; border: 1px solid #ddd; border-radius: 6px;
+        cursor: pointer; font-size: 13px; background: transparent; color: #999;
+        transition: all 0.15s;
+    `;
+    hoverBtn.addEventListener('click', () => {
+        hoverTooltipEnabled = !hoverTooltipEnabled;
+        chrome.storage.local.set({ hoverTooltipEnabled });
+        updateHoverBtnStyle();
+        if (!hoverTooltipEnabled) _ttHide();
+    });
+
     const refreshSearchImgBtn = document.createElement('button');
     refreshSearchImgBtn.textContent = '🖼';
     refreshSearchImgBtn.title = 'Обновить картинки в поиске (сохранить актуальные в IndexedDB)';
@@ -2463,6 +2555,7 @@ function createSortedProductsPopup(mode = 'asc') {
     toolBtnGroup.appendChild(diagBtn);
     toolBtnGroup.appendChild(debuggerBtn);
     toolBtnGroup.appendChild(debugBtn);
+    toolBtnGroup.appendChild(hoverBtn);
 
     topRow.appendChild(tabsRow);
     topRow.appendChild(counter);
@@ -2532,6 +2625,8 @@ function createSortedProductsPopup(mode = 'asc') {
         ['reviews-asc',   '💬 Отзывы ↑', 'Сортировать по количеству отзывов от меньшего к большему\nТовары без данных — в конце'],
         ['rating-desc',   '⭐ Рейтинг ↓', 'Сортировать по рейтингу от большего к меньшему\nТовары без данных — в конце'],
         ['rating-asc',    '⭐ Рейтинг ↑', 'Сортировать по рейтингу от меньшего к большему\nТовары без данных — в конце'],
+        ['delivery-asc',  '🚚 Доставка ↑', 'Сортировать по дате доставки — сначала ближайшие\nТовары без данных — в конце'],
+        ['delivery-desc', '🚚 Доставка ↓', 'Сортировать по дате доставки — сначала самые поздние\nТовары без данных — в конце'],
     ];
     const sortBtns = sortBtnDefs.map(([m, label, tip]) => {
         const btn = createSortBtn(m, label);
@@ -3073,7 +3168,61 @@ function createSortedProductsPopup(mode = 'asc') {
     priceRow.appendChild(priceUnitSep);
     priceRow.appendChild(priceUnitMax);
 
-    [priceMin, priceMax, priceUnitMin, priceUnitMax].forEach(input => {
+    // ── Вторая строка фильтров: рейтинг и отзывы ──
+    const rangeRow2 = document.createElement('div');
+    rangeRow2.style.cssText = 'display:flex; gap:12px; align-items:center; flex-wrap:wrap;';
+
+    const ratingLabel = document.createElement('span');
+    ratingLabel.textContent = '⭐ Рейтинг:';
+    ratingLabel.title = 'Фильтр по рейтингу товара';
+    ratingLabel.style.cssText = 'font-size:13px; color:#FF9800; font-weight:bold; white-space:nowrap;';
+
+    const ratingMin = document.createElement('input');
+    ratingMin.type = 'number';
+    ratingMin.step = '0.1';
+    ratingMin.style.cssText = 'width:70px; padding:5px 8px; border:1px solid #FFCC80; border-radius:6px; font-size:13px;';
+
+    const ratingSep = document.createElement('span');
+    ratingSep.textContent = '—';
+    ratingSep.style.cssText = 'color:#999;';
+
+    const ratingMax = document.createElement('input');
+    ratingMax.type = 'number';
+    ratingMax.step = '0.1';
+    ratingMax.style.cssText = 'width:70px; padding:5px 8px; border:1px solid #FFCC80; border-radius:6px; font-size:13px;';
+
+    const rangeDivider2 = document.createElement('span');
+    rangeDivider2.textContent = '│';
+    rangeDivider2.style.cssText = 'color:#ddd; font-size:16px;';
+
+    const reviewsLabel = document.createElement('span');
+    reviewsLabel.textContent = '💬 Отзывы:';
+    reviewsLabel.title = 'Фильтр по количеству отзывов';
+    reviewsLabel.style.cssText = 'font-size:13px; color:#7E57C2; font-weight:bold; white-space:nowrap;';
+
+    const reviewsMin = document.createElement('input');
+    reviewsMin.type = 'number';
+    reviewsMin.style.cssText = 'width:70px; padding:5px 8px; border:1px solid #D1C4E9; border-radius:6px; font-size:13px;';
+
+    const reviewsSep = document.createElement('span');
+    reviewsSep.textContent = '—';
+    reviewsSep.style.cssText = 'color:#999;';
+
+    const reviewsMax = document.createElement('input');
+    reviewsMax.type = 'number';
+    reviewsMax.style.cssText = 'width:70px; padding:5px 8px; border:1px solid #D1C4E9; border-radius:6px; font-size:13px;';
+
+    rangeRow2.appendChild(ratingLabel);
+    rangeRow2.appendChild(ratingMin);
+    rangeRow2.appendChild(ratingSep);
+    rangeRow2.appendChild(ratingMax);
+    rangeRow2.appendChild(rangeDivider2);
+    rangeRow2.appendChild(reviewsLabel);
+    rangeRow2.appendChild(reviewsMin);
+    rangeRow2.appendChild(reviewsSep);
+    rangeRow2.appendChild(reviewsMax);
+
+    [priceMin, priceMax, priceUnitMin, priceUnitMax, ratingMin, ratingMax, reviewsMin, reviewsMax].forEach(input => {
         input.addEventListener('input', () => scheduleApplyFilters());
     });
 
@@ -3090,6 +3239,18 @@ function createSortedProductsPopup(mode = 'asc') {
         if (unitVals.length > 0) {
             priceUnitMin.placeholder = Math.min(...unitVals).toFixed(2);
             priceUnitMax.placeholder = Math.max(...unitVals).toFixed(2);
+        }
+        // Рейтинг
+        const ratingVals = tiles.map(t => getRating(t)).filter(v => v != null);
+        if (ratingVals.length > 0) {
+            ratingMin.placeholder = Math.min(...ratingVals).toString();
+            ratingMax.placeholder = Math.max(...ratingVals).toString();
+        }
+        // Отзывы
+        const reviewsVals = tiles.map(t => getReviewsCount(t)).filter(v => v != null);
+        if (reviewsVals.length > 0) {
+            reviewsMin.placeholder = Math.min(...reviewsVals).toString();
+            reviewsMax.placeholder = Math.max(...reviewsVals).toString();
         }
     }
 
@@ -3134,6 +3295,10 @@ function createSortedProductsPopup(mode = 'asc') {
         priceMax.value = '';
         priceUnitMin.value = '';
         priceUnitMax.value = '';
+        ratingMin.value = '';
+        ratingMax.value = '';
+        reviewsMin.value = '';
+        reviewsMax.value = '';
         // Сброс строки поиска
         searchInput.value = '';
         // Сброс кэша групп
@@ -3148,6 +3313,7 @@ function createSortedProductsPopup(mode = 'asc') {
     header.appendChild(searchRow);
     header.appendChild(typeRow);
     header.appendChild(priceRow);
+    header.appendChild(rangeRow2);
 
     const productsContainer = document.createElement('div');
     productsContainer.className = 'products-grid';
@@ -4138,10 +4304,14 @@ function createSortedProductsPopup(mode = 'asc') {
                 const syncedStr = savedItem.syncedAt
                     ? (() => { const d = new Date(savedItem.syncedAt); return `🔄 ${d.toLocaleDateString('ru-RU')} ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`; })()
                     : '';
+                const reviewsCount = getReviewsCount(tile);
+                const ratingVal = getRating(tile);
                 debugBadge.innerHTML =
                     `цена1: ${value} ${priceLabel}` +
                     `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">вес: ${weightLabel ?? '???'}</span>` +
                     `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">цена2: ${price}&nbsp;</span>` +
+                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">отзывы: ${reviewsCount ?? '—'}</span>` +
+                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">рейтинг: ${ratingVal ?? '—'}</span>` +
                     (syncedStr ? `\n<span class="sync-line" style="font-size:9px;opacity:0.8">${syncedStr}</span>` : '');
                 debugBadge.style.whiteSpace = 'pre';
                 wrap.appendChild(debugBadge);
@@ -4719,6 +4889,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     // productsContainer — делегирование через mouseover + mouseleave
     productsContainer.addEventListener('mouseover', (e) => {
+        if (!hoverTooltipEnabled) return; // подсказка отключена — не тратим время на closest()/таймер
         const tooltipEl = e.target.closest('[data-tooltip]');
         if (tooltipEl === _ttCurrentEl) return; // уже над этим элементом — ничего не делаем
         _ttHide();
@@ -4739,6 +4910,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     // savedContainer — аналогично
     savedContainer.addEventListener('mouseover', (e) => {
+        if (!hoverTooltipEnabled) return;
         const tooltipEl = e.target.closest('[data-tooltip]');
         if (tooltipEl === _ttCurrentEl) return;
         _ttHide();
@@ -4783,6 +4955,7 @@ function createSortedProductsPopup(mode = 'asc') {
             const isPerUnit = currentMode.includes('per-gram');
             const isReviews = currentMode.startsWith('reviews');
             const isRating = currentMode.startsWith('rating');
+            const isDelivery = currentMode.startsWith('delivery');
             const desc = currentMode.includes('desc');
 
             if (isPerUnit) {
@@ -4802,8 +4975,8 @@ function createSortedProductsPopup(mode = 'asc') {
                 }
             }
 
-            if (isReviews || isRating) {
-                const getVal = isReviews ? getReviewsCount : getRating;
+            if (isReviews || isRating || isDelivery) {
+                const getVal = isReviews ? getReviewsCount : isRating ? getRating : getDeliveryDate;
                 const valA = getVal(a);
                 const valB = getVal(b);
                 const hasA = valA !== null;
@@ -4846,6 +5019,32 @@ function createSortedProductsPopup(mode = 'asc') {
                 const val = ppg.value;
                 if (!isNaN(minUnit) && val < minUnit) return false;
                 if (!isNaN(maxUnit) && val > maxUnit) return false;
+                return true;
+            });
+        }
+
+        // Фильтр по рейтингу (независимый)
+        const minRating = parseFloat(ratingMin.value);
+        const maxRating = parseFloat(ratingMax.value);
+        if (!isNaN(minRating) || !isNaN(maxRating)) {
+            tiles = tiles.filter(tile => {
+                const val = getRating(tile);
+                if (val === null) return true; // без рейтинга — пропускаем
+                if (!isNaN(minRating) && val < minRating) return false;
+                if (!isNaN(maxRating) && val > maxRating) return false;
+                return true;
+            });
+        }
+
+        // Фильтр по количеству отзывов (независимый)
+        const minReviews = parseFloat(reviewsMin.value);
+        const maxReviews = parseFloat(reviewsMax.value);
+        if (!isNaN(minReviews) || !isNaN(maxReviews)) {
+            tiles = tiles.filter(tile => {
+                const val = getReviewsCount(tile);
+                if (val === null) return true; // без данных — пропускаем
+                if (!isNaN(minReviews) && val < minReviews) return false;
+                if (!isNaN(maxReviews) && val > maxReviews) return false;
                 return true;
             });
         }
@@ -5120,7 +5319,9 @@ function createSortedProductsPopup(mode = 'asc') {
                 debugBadge.innerHTML =
                     `цена1: ${value} ${priceLabel}` +
                     `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">вес: ${weightLabel ?? '???'}</span>` +
-                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">цена2: ${price}&nbsp;</span>`;
+                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">цена2: ${price}&nbsp;</span>` +
+                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">отзывы: ${getReviewsCount(tile) ?? '—'}</span>` +
+                    `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">рейтинг: ${getRating(tile) ?? '—'}</span>`;
 
                 debugBadge.style.whiteSpace = 'pre';
                 wrap.appendChild(debugBadge);
