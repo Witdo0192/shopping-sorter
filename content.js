@@ -818,6 +818,39 @@ function getPrice(tile) {
     return 99999999;
 }
 
+function getReviewsCount(tile) {
+    if (!SELECTORS) return null;
+    const selectors = Array.isArray(SELECTORS.reviews)
+        ? SELECTORS.reviews
+        : (SELECTORS.reviews ? [SELECTORS.reviews] : []);
+    for (const sel of selectors) {
+        let el;
+        try { el = tile.querySelector(sel); } catch { continue; }
+        if (!el) continue;
+        const raw = (el.textContent || '').trim();
+        const cleaned = raw.replace(/[\s\u00A0\u202F]/g, '');
+        const match = cleaned.match(/\d+/);
+        if (match) return parseInt(match[0], 10);
+    }
+    return null;
+}
+
+function getRating(tile) {
+    if (!SELECTORS) return null;
+    const selectors = Array.isArray(SELECTORS.rating)
+        ? SELECTORS.rating
+        : (SELECTORS.rating ? [SELECTORS.rating] : []);
+    for (const sel of selectors) {
+        let el;
+        try { el = tile.querySelector(sel); } catch { continue; }
+        if (!el) continue;
+        const raw = (el.textContent || '').trim().replace(',', '.');
+        const match = raw.match(/\d+(\.\d+)?/);
+        if (match) return parseFloat(match[0]);
+    }
+    return null;
+}
+
 function normalizeUnitText(text) {
     return text
         .replace(/[\uFF0C\u066B\u00B7\u2019\u2018]/g, ',')
@@ -939,7 +972,21 @@ function getSortValue(tile, mode) {
         const ppg = getPricePerUnit(tile);
         return ppg?.value ?? Infinity;
     }
+    if (mode === 'reviews-asc' || mode === 'reviews-desc') {
+        return getReviewsCount(tile) ?? -Infinity;
+    }
+    if (mode === 'rating-asc' || mode === 'rating-desc') {
+        return getRating(tile) ?? -Infinity;
+    }
     return getPrice(tile);
+}
+
+// Короткая подпись для текущего режима сортировки (используется в счётчиках)
+function getSortModeLabel(mode) {
+    if (mode.startsWith('per-gram')) return '⚖️ цена/г';
+    if (mode.startsWith('reviews')) return '💬 отзывы';
+    if (mode.startsWith('rating')) return '⭐ рейтинг';
+    return '💰 цена';
 }
 
 // ─── Обработчик сообщений от popup.js ─────────────────────────────────────────
@@ -1472,7 +1519,7 @@ function createSortedProductsPopup(mode = 'asc') {
             tabSaved.style.border = '1px solid #ddd';
             // обновляем счётчик под текущий список поиска
             const arrow = currentMode.includes('desc') ? '↓' : '↑';
-            const label = currentMode.includes('per-gram') ? '⚖️ цена/г' : '💰 цена';
+            const label = getSortModeLabel(currentMode);
             counter.textContent = `${currentTiles.length}/${seenTiles.size} шт. · ${label} ${arrow}`;
             updateTypeCounts();
             updatePricePlaceholders([...seenTiles.values()]);
@@ -2477,10 +2524,14 @@ function createSortedProductsPopup(mode = 'asc') {
     }
 
     const sortBtnDefs = [
-        ['asc',          '💰 Цена ↑',        'Сортировать по цене от меньшей к большей'],
-        ['desc',         '💰 Цена ↓',        'Сортировать по цене от большей к меньшей'],
-        ['per-gram-asc', '⚖️ Цена/вел. ↑', 'Сортировать по цене за единицу (г/мл/шт…) от меньшей к большей\nТовары без величины — в конце'],
-        ['per-gram-desc','⚖️ Цена/вел. ↓', 'Сортировать по цене за единицу (г/мл/шт…) от большей к меньшей\nТовары без величины — в конце'],
+        ['asc',           '💰 Цена ↑',        'Сортировать по цене от меньшей к большей'],
+        ['desc',          '💰 Цена ↓',        'Сортировать по цене от большей к меньшей'],
+        ['per-gram-asc',  '⚖️ Цена/вел. ↑', 'Сортировать по цене за единицу (г/мл/шт…) от меньшей к большей\nТовары без величины — в конце'],
+        ['per-gram-desc', '⚖️ Цена/вел. ↓', 'Сортировать по цене за единицу (г/мл/шт…) от большей к меньшей\nТовары без величины — в конце'],
+        ['reviews-desc',  '💬 Отзывы ↓', 'Сортировать по количеству отзывов от большего к меньшему\nТовары без данных — в конце'],
+        ['reviews-asc',   '💬 Отзывы ↑', 'Сортировать по количеству отзывов от меньшего к большему\nТовары без данных — в конце'],
+        ['rating-desc',   '⭐ Рейтинг ↓', 'Сортировать по рейтингу от большего к меньшему\nТовары без данных — в конце'],
+        ['rating-asc',    '⭐ Рейтинг ↑', 'Сортировать по рейтингу от меньшего к большему\nТовары без данных — в конце'],
     ];
     const sortBtns = sortBtnDefs.map(([m, label, tip]) => {
         const btn = createSortBtn(m, label);
@@ -4025,7 +4076,7 @@ function createSortedProductsPopup(mode = 'asc') {
         updatePricePlaceholders([...savedTileMap.values()]);
         updateDebugVisibility();
         const arrow = currentMode.includes('desc') ? '↓' : '↑';
-        const label = currentMode.includes('per-gram') ? '⚖️ цена/г' : '💰 цена';
+        const label = getSortModeLabel(currentMode);
         counter.textContent = `${tiles.length}/${savedTileMap.size} шт. · ${label} ${arrow}`;
 
         currentSavedTiles = tiles;
@@ -4730,6 +4781,8 @@ function createSortedProductsPopup(mode = 'asc') {
 
         tiles.sort((a, b) => {
             const isPerUnit = currentMode.includes('per-gram');
+            const isReviews = currentMode.startsWith('reviews');
+            const isRating = currentMode.startsWith('rating');
             const desc = currentMode.includes('desc');
 
             if (isPerUnit) {
@@ -4747,6 +4800,22 @@ function createSortedProductsPopup(mode = 'asc') {
                     const diff = getPrice(a) - getPrice(b);
                     return desc ? -diff : diff;
                 }
+            }
+
+            if (isReviews || isRating) {
+                const getVal = isReviews ? getReviewsCount : getRating;
+                const valA = getVal(a);
+                const valB = getVal(b);
+                const hasA = valA !== null;
+                const hasB = valB !== null;
+
+                // Товары без данных (нет селектора/не распарсилось) — в конец
+                if (hasA && !hasB) return -1;
+                if (!hasA && hasB) return 1;
+                if (!hasA && !hasB) return 0;
+
+                const diff = valA - valB;
+                return desc ? -diff : diff;
             }
 
             const valA = getSortValue(a, currentMode);
@@ -4953,7 +5022,7 @@ function createSortedProductsPopup(mode = 'asc') {
                 // Обновляем счётчик — считаем реально отрисованные карточки
                 const visibleCount = productsContainer.querySelectorAll('[data-tile-key]').length;
                 const arrow2 = currentMode.includes('desc') ? '↓' : '↑';
-                const label2 = currentMode.includes('per-gram') ? '⚖️ цена/г' : '💰 цена';
+                const label2 = getSortModeLabel(currentMode);
                 counter.textContent = `${visibleCount}/${seenTiles.size} шт. · ${label2} ${arrow2}`;
             }
 
@@ -5179,7 +5248,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
         refreshSavedKeysCache(); // расставляем значки 🔖 сразу после рендера
         const arrow = currentMode.includes('desc') ? '↓' : '↑';
-        const label = currentMode.includes('per-gram') ? '⚖️ цена/г' : '💰 цена';
+        const label = getSortModeLabel(currentMode);
         counter.textContent = `${tiles.length}/${seenTiles.size} шт. · ${label} ${arrow}`;
 
         updateTypeCounts();

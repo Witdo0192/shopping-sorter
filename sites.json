@@ -9,7 +9,9 @@
             "span.x-product-card-description__price-single.x-product-card-description__price-WEB8507_price_bold"
         ],
         "tile": "div._gridItem_1l7ym_11",
-        "title": "div.x-product-card-description__microdata-wrap > div.x-product-card-description__product-name"
+        "title": "div.x-product-card-description__microdata-wrap > div.x-product-card-description__product-name",
+        "reviews": "",
+        "rating": ""
     },
     "megamarket": {
         "domains": [
@@ -18,7 +20,9 @@
         "link": "div > a.catalog-item-regular-desktop__title-link",
         "price": "div[data-test=\"product-price\"]",
         "tile": "div[data-test=\"product-item\"]",
-        "title": "div > a.catalog-item-regular-desktop__title-link"
+        "title": "div > a.catalog-item-regular-desktop__title-link",
+        "reviews": "",
+        "rating": ""
     },
     "ozon": {
         "domains": [
@@ -32,7 +36,9 @@
             "div > span.c35_3_13-a1.tsHeadline500Medium.c35_3_13-b1.c35_3_13-a6"
         ],
         "tile": "div.tile-root",
-        "title": "span.tsBody500Medium"
+        "title": "span.tsBody500Medium",
+        "reviews": "",
+        "rating": ""
     },
     "ozon_kz": {
         "domains": [
@@ -44,7 +50,9 @@
             " span.tsHeadline500Medium"
         ],
         "tile": "div.tile-root",
-        "title": "span.tsBody500Medium"
+        "title": "span.tsBody500Medium",
+        "reviews": "",
+        "rating": ""
     },
     "vseinstrumenti": {
         "domains": [
@@ -53,7 +61,9 @@
         "link": "div.T3uC-8 > a.Glm7SF",
         "price": "p[data-qa=\"product-price-current\"]",
         "tile": "div._item_2k2ln_8",
-        "title": "div.T3uC-8 > a > span._text_5vy1f_54"
+        "title": "div.T3uC-8 > a > span._text_5vy1f_54",
+        "reviews": "",
+        "rating": ""
     },
     "wildberries": {
         "domains": [
@@ -64,7 +74,9 @@
         "link": "a.product-card__link",
         "price": "ins.price__lower-price",
         "tile": "article.product-card",
-        "title": "span.product-card__name"
+        "title": "span.product-card__name",
+        "reviews": "",
+        "rating": ""
     },
     "yarcheplus": {
         "domains": [
@@ -73,6 +85,8 @@
         "link": "a.lkn2Ylc1S",
         "price": "div.awDg02i5o > div.cwDg02i5o",
         "tile": "div.product-card-template_size_big",
-        "title": "div.ckn2Ylc1S > div.doFy5xub4"
+        "title": "div.ckn2Ylc1S > div.doFy5xub4",
+        "reviews": "",
+        "rating": ""
     }
 }
