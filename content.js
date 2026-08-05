@@ -820,6 +820,42 @@ function getPrice(tile) {
     return 99999999;
 }
 
+function parseReviewsCount(text) {
+    if (!text) return null;
+    const t = text.trim().toLowerCase();
+
+    // Сокращённая запись тысяч: «1,2 тыс.», «3.4k», «5к»
+    const kMatch = t.match(/(\d+(?:[.,]\d+)?)\s*(?:тыс\.?|тысяч[а-я]*|k\b|к\b)/);
+    if (kMatch) {
+        return Math.round(parseFloat(kMatch[1].replace(',', '.')) * 1000);
+    }
+
+    // Склеиваем разряды, разделённые пробелом/неразрывным пробелом: «12 345» → «12345»
+    // (повторяем, пока есть что склеивать — чисел с несколькими группами разрядов)
+    let merged = t;
+    let prev;
+    do {
+        prev = merged;
+        merged = merged.replace(/(\d)[\s\u00A0\u202F\u2009\u2007](\d{3})(?!\d)/g, '$1$2');
+    } while (merged !== prev);
+
+    // Число в скобках рядом с рейтингом — частый паттерн вида «4.8 (1234)»
+    const bracket = merged.match(/\((\d+)\)/);
+    if (bracket) return parseInt(bracket[1], 10);
+
+    // Число рядом со словом «отзыв»/«оцен»/«review» (до или после числа)
+    const keywordAfter = merged.match(/(\d+)\s*(?:отзыв|оцен|review)/);
+    if (keywordAfter) return parseInt(keywordAfter[1], 10);
+    const keywordBefore = merged.match(/(?:отзыв\w*|оцен\w*|reviews?)\D{0,3}(\d+)/);
+    if (keywordBefore) return parseInt(keywordBefore[1], 10);
+
+    // Иначе — берём наибольшее из найденных чисел: рейтинг почти всегда 1–5,
+    // а количество отзывов — заметно больше, если оба присутствуют в одном тексте
+    const numbers = [...merged.matchAll(/\d+/g)].map(m => parseInt(m[0], 10));
+    if (numbers.length === 0) return null;
+    return Math.max(...numbers);
+}
+
 function getReviewsCount(tile) {
     if (!SELECTORS) return null;
     const selectors = Array.isArray(SELECTORS.reviews)
@@ -829,13 +865,8 @@ function getReviewsCount(tile) {
         let el;
         try { el = tile.querySelector(sel); } catch { continue; }
         if (!el) continue;
-        const raw = (el.textContent || '').trim();
-        const cleaned = raw.replace(/[\s\u00A0\u202F]/g, '');
-        // const cleaned = raw.replace(/\D/g, '');
-        const match = cleaned.match(/\d+/);
-        // if (cleaned) return parseInt(cleaned, 10);
-        if (match) return parseInt(match[0], 10);
-
+        const parsed = parseReviewsCount(el.textContent || '');
+        if (parsed !== null) return parsed;
     }
     return null;
 }
@@ -1089,11 +1120,34 @@ function fmtUnit(val) {
     return parseFloat(val.toFixed(3)).toString();
 }
 
+function getWeightFieldText(tile) {
+    if (!SELECTORS) return null;
+    const selectors = Array.isArray(SELECTORS.weight)
+        ? SELECTORS.weight
+        : (SELECTORS.weight ? [SELECTORS.weight] : []);
+    for (const sel of selectors) {
+        let el;
+        try { el = tile.querySelector(sel); } catch { continue; }
+        if (el && el.textContent && el.textContent.trim()) return el.textContent;
+    }
+    return null;
+}
+
+// Величина (вес/объём/штучность) карточки: сперва пробуем отдельное поле «вес»
+// из настроек сайта (если оно указано), иначе — как раньше, ищем в названии.
+function getUnitResult(tile) {
+    const weightText = getWeightFieldText(tile);
+    if (weightText) {
+        const result = parseUnit(weightText);
+        if (result) return result;
+    }
+    return parseUnit(getTileTitle(tile));
+}
+
 function getPricePerUnit(tile) {
     if (!SELECTORS) return null;
     const price = getPrice(tile);
-    const title = getTileTitle(tile);
-    const result = parseUnit(title);
+    const result = getUnitResult(tile);
     if (!result || price === 99999999) return null;
     return { value: price / result.value, category: result.category, base: result.base };
 }
@@ -3291,8 +3345,8 @@ function createSortedProductsPopup(mode = 'asc') {
     reviewsMax.style.cssText = 'width:70px; padding:5px 8px; border:1px solid #D1C4E9; border-radius:6px; font-size:13px;';
 
     const rangeDelivery2 = document.createElement('span');
-    rangeDivider2.textContent = '│';
-    rangeDivider2.style.cssText = 'color:#ddd; font-size:16px;';
+    rangeDelivery2.textContent = '│';
+    rangeDelivery2.style.cssText = 'color:#ddd; font-size:16px;';
 
     const deliveryLabel = document.createElement('span');
     deliveryLabel.textContent = '🚚 Доставка:';
@@ -3300,7 +3354,7 @@ function createSortedProductsPopup(mode = 'asc') {
     deliveryLabel.style.cssText = 'font-size:13px; color:#7E57C2; font-weight:bold; white-space:nowrap;';
 
     const deliveryMin = document.createElement('input');
-    deliveryMin.type = 'dattexte';
+    deliveryMin.type = 'text';
     // deliveryMin.type = 'date';
     deliveryMin.style.cssText = 'width:120px; padding:5px 8px; border:1px solid #D1C4E9; border-radius:6px; font-size:13px;';
     // При фокусе превращаем в календарь
@@ -4406,7 +4460,7 @@ function createSortedProductsPopup(mode = 'asc') {
                     const badge = document.createElement('div');
                     badge.className = 'ppg-badge';
                     const priceLabel = `${currency}/${ppg.base}`;
-                    const result = parseUnit(getTileTitle(tile));
+                    const result = getUnitResult(tile);
                     const weightLabel = result
                         ? `${result.value >= 1000 && ppg.base === 'г'
                             ? fmtUnit(result.value / 1000) + ' кг'
@@ -5083,7 +5137,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
         tiles = tiles.filter(tile => {
             if (getPrice(tile) === 99999999) return typeFilter.noPrice ?? true;
-            const result = parseUnit(getTileTitle(tile));
+            const result = getUnitResult(tile);
             if (!result) return typeFilter.none;
             return typeFilter[result.category] ?? true;
         });
@@ -5096,8 +5150,8 @@ function createSortedProductsPopup(mode = 'asc') {
             const desc = currentMode.includes('desc');
 
             if (isPerUnit) {
-                const unitA = parseUnit(getTileTitle(a));
-                const unitB = parseUnit(getTileTitle(b));
+                const unitA = getUnitResult(a);
+                const unitB = getUnitResult(b);
                 const hasA = !!unitA;
                 const hasB = !!unitB;
 
@@ -5221,7 +5275,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
         allFiltered.forEach(tile => {
             if (getPrice(tile) === 99999999) { counts.noPrice++; return; }
-            const result = parseUnit(getTileTitle(tile));
+            const result = getUnitResult(tile);
             if (!result) counts.none++;
             else counts[result.category] = (counts[result.category] || 0) + 1;
         });
@@ -5422,7 +5476,7 @@ function createSortedProductsPopup(mode = 'asc') {
                 const badge = document.createElement('div');
                 badge.className = 'ppg-badge';
                 const priceLabel = `${currency}/${ppg.base}`;
-                const result = parseUnit(getTileTitle(tile));
+                const result = getUnitResult(tile);
                 const weightLabel = result
                     ? `${result.value >= 1000 && ppg.base === 'г'
                         ? fmtUnit(result.value / 1000) + ' кг'

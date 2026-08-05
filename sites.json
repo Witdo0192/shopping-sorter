@@ -12,7 +12,8 @@
         "title": "div.x-product-card-description__microdata-wrap > div.x-product-card-description__product-name",
         "reviews": "",
         "rating": "",
-        "delivery": ""
+        "delivery": "",
+        "weight": ""
     },
     "megamarket": {
         "domains": [
@@ -24,7 +25,8 @@
         "title": "div > a.catalog-item-regular-desktop__title-link",
         "reviews": "",
         "rating": "",
-        "delivery": ""
+        "delivery": "",
+        "weight": ""
     },
     "ozon": {
         "domains": [
@@ -41,7 +43,8 @@
         "title": "span.tsBody500Medium",
         "reviews": "",
         "rating": "",
-        "delivery": ""
+        "delivery": "",
+        "weight": ""
     },
     "ozon_kz": {
         "domains": [
@@ -54,9 +57,10 @@
         ],
         "tile": "div.tile-root",
         "title": "span.tsBody500Medium",
-        "reviews": "span.c7w1_7_3-a0.tsBodyControl300XSmall[style*=\"--textSecondary\"]",
-        "rating": "span.tsBodyControl300XSmall[style*=\"--textPremium\"]",
-        "delivery": "div.b25_9_0-a2.tsBodyControl500Medium"
+        "reviews": "",
+        "rating": "",
+        "delivery": "",
+        "weight": ""
     },
     "vseinstrumenti": {
         "domains": [
@@ -68,7 +72,8 @@
         "title": "div.T3uC-8 > a > span._text_5vy1f_54",
         "reviews": "",
         "rating": "",
-        "delivery": ""
+        "delivery": "",
+        "weight": ""
     },
     "wildberries": {
         "domains": [
@@ -82,7 +87,8 @@
         "title": "span.product-card__name",
         "reviews": "",
         "rating": "",
-        "delivery": ""
+        "delivery": "",
+        "weight": ""
     },
     "yarcheplus": {
         "domains": [
@@ -94,6 +100,20 @@
         "title": "div.ckn2Ylc1S > div.doFy5xub4",
         "reviews": "",
         "rating": "",
-        "delivery": ""
+        "delivery": "",
+        "weight": ""
+    },
+    "ninjapizza": {
+        "domains": [
+            "ninjapizza.ru"
+        ],
+        "tile": "article.product-card",
+        "price": "span.product-price-block",
+        "title": "h2.product-name",
+        "link": "link[itemprop=\"url\"]",
+        "reviews": "",
+        "rating": ".product-score span:last-child",
+        "delivery": "",
+        "weight": "span.product-weight"
     }
 }

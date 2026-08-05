@@ -58,6 +58,7 @@ const FIELD_META = {
     reviews:  { label: 'Кол-во отзывов',  hint: 'Необязательно — для сортировки по отзывам', placeholder: 'span.reviews-count' },
     rating:   { label: 'Рейтинг',         hint: 'Необязательно — для сортировки по рейтингу', placeholder: 'span.rating' },
     delivery: { label: 'Дата доставки',   hint: 'Необязательно — для сортировки по дате доставки (напр. «18 августа», «завтра»)', placeholder: 'span.delivery-date' },
+    weight:   { label: 'Вес/объём',       hint: 'Необязательно — если вес/объём не в названии, а в отдельном элементе (напр. «380 гр»)', placeholder: 'span.product-weight' },
 };
 
 function renderSiteList() {
@@ -86,7 +87,7 @@ function makeSiteCard(siteKey, config) {
 
     const fieldRow = document.createElement('div');
     fieldRow.className = 'field-row';
-    ['tile','price','title','link','reviews','rating','delivery'].forEach(field => {
+    ['tile','price','title','link','reviews','rating','delivery','weight'].forEach(field => {
         const m = FIELD_META[field];
         const val = config[field];
         const arr = Array.isArray(val) ? val : (val ? [val] : ['']);
@@ -166,7 +167,7 @@ function readCardValues(card, siteKey) {
         const vals = [...list.querySelectorAll('[data-fallback]')].map(i => i.value.trim()).filter(Boolean);
         return vals.length === 1 ? vals[0] : vals;
     }
-    currentSites[siteKey] = { ...currentSites[siteKey], domains, tile: getFallbacks('tile'), price: getFallbacks('price'), title: getFallbacks('title'), link: getFallbacks('link'), reviews: getFallbacks('reviews'), rating: getFallbacks('rating'), delivery: getFallbacks('delivery') };
+    currentSites[siteKey] = { ...currentSites[siteKey], domains, tile: getFallbacks('tile'), price: getFallbacks('price'), title: getFallbacks('title'), link: getFallbacks('link'), reviews: getFallbacks('reviews'), rating: getFallbacks('rating'), delivery: getFallbacks('delivery'), weight: getFallbacks('weight') };
 }
 
 document.getElementById('addSiteBtn').addEventListener('click', () => {
@@ -174,7 +175,7 @@ document.getElementById('addSiteBtn').addEventListener('click', () => {
     if (!name?.trim()) return;
     const key = name.trim().toLowerCase().replace(/\s+/g,'_');
     if (currentSites[key]) { showToast('Сайт уже существует', 'error'); return; }
-    currentSites[key] = { domains: [], tile: '', price: '', title: '', link: 'a[href]', reviews: '', rating: '', delivery: '' };
+    currentSites[key] = { domains: [], tile: '', price: '', title: '', link: 'a[href]', reviews: '', rating: '', delivery: '', weight: '' };
     renderSiteList(); syncSitesJsonEditor(); markChanged();
     const newCard = document.querySelector(`.site-card[data-key="${key}"]`);
     if (newCard) { newCard.classList.add('open'); newCard.scrollIntoView({ behavior: 'smooth' }); }

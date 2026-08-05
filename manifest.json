@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Shopping Sorter",
-  "version": "18.2",
+  "version": "18.2.1",
   "description": "Сортирует товары в Магазинах по цене",
   "incognito": "spanning",
   "background": {
