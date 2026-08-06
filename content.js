@@ -544,6 +544,49 @@ function scheduleBreakCheck() {
 // ─── Хранилище всех увиденных плиток ───────────────────────────────────────────
 const seenTiles = new Map();
 
+// ─── Живой счётчик найденных карточек (небольшая плашка на странице) ──────────
+// Показывает seenTiles.size в реальном времени, ещё до открытия окна расширения.
+// Включается/выключается через popup расширения (чекбокс).
+let liveCounterEnabled = false;
+let liveCounterEl = null;
+
+chrome.storage.local.get(['liveCounterEnabled'], d => {
+    liveCounterEnabled = !!d.liveCounterEnabled;
+    updateLiveCounterBadge();
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.liveCounterEnabled) return;
+    liveCounterEnabled = !!changes.liveCounterEnabled.newValue;
+    updateLiveCounterBadge();
+});
+
+function ensureLiveCounterEl() {
+    if (liveCounterEl && document.body?.contains(liveCounterEl)) return liveCounterEl;
+    if (!document.body) return null;
+    liveCounterEl = document.createElement('div');
+    liveCounterEl.id = 'ss-live-counter-badge';
+    liveCounterEl.style.cssText = `
+        position: fixed; bottom: 16px; right: 16px; z-index: 2147483647;
+        background: rgba(33,33,33,0.85); color: #fff; padding: 6px 12px;
+        border-radius: 20px; font: 12px/1.4 -apple-system, sans-serif;
+        pointer-events: none; box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+        user-select: none; white-space: nowrap;
+    `;
+    document.body.appendChild(liveCounterEl);
+    return liveCounterEl;
+}
+
+function updateLiveCounterBadge() {
+    if (!liveCounterEnabled) {
+        if (liveCounterEl) { liveCounterEl.remove(); liveCounterEl = null; }
+        return;
+    }
+    const el = ensureLiveCounterEl();
+    if (!el) return; // document.body ещё не готов — попробуем на следующем вызове
+    el.textContent = `🔎 Найдено карточек: ${seenTiles.size}`;
+}
+
 // ─── Хранилище сохранённых товаров ────────────────────────────────────────────
 async function getSavedTiles() {
     return new Promise(resolve => {
@@ -766,6 +809,7 @@ function collectTiles() {
     });
     // обновляем значки 🔍 в сохранённых если появились новые тайлы в поиске
     if (newKeys.length > 0) refreshSearchBadgesInSaved(newKeys);
+    updateLiveCounterBadge();
 }
 
 function refreshSearchBadgesInSaved(keys) {
@@ -1532,6 +1576,10 @@ async function groupTilesByVisualSimilarity(tiles, getImgSrc) {
 function createSortedProductsPopup(mode = 'asc') {
     document.getElementById('products-sorted-popup')?.remove();
     document.getElementById('shopper-sorter-style')?.remove();
+
+    // Пока открыто основное окно расширения — скрываем плашку счётчика,
+    // чтобы не дублировать информацию и не перекрывать интерфейс
+    if (liveCounterEl) liveCounterEl.style.display = 'none';
 
     const noSearchTiles = seenTiles.size === 0;
 
@@ -5763,6 +5811,7 @@ function createSortedProductsPopup(mode = 'asc') {
         tileTooltip.remove();
         if (pickerActive) stopCardPicker();
         document.removeEventListener('keydown', escHandler);
+        updateLiveCounterBadge(); // возвращаем плашку счётчика, если она включена
     }
 
     closeBtn.onclick = closePopup;
@@ -5785,8 +5834,16 @@ async function init() {
 
     collectTiles();
 
+    // Мутации, добавляющие узлы, дебаунсим — на SPA-сайтах (Vue/React) один
+    // «батч» рендера часто приходит несколькими последовательными мутациями,
+    // и дебаунс даёт DOM'у время дорисоваться (проставить цену/название) перед
+    // тем как мы его сканируем — иначе часть карточек попадёт в скан «наполовину
+    // отрисованными» и isTileValid() их забракует.
+    let mutationTimer = null;
     const observer = new MutationObserver((mutations) => {
-        if (mutations.some(m => m.addedNodes.length > 0)) collectTiles();
+        if (!mutations.some(m => m.addedNodes.length > 0)) return;
+        clearTimeout(mutationTimer);
+        mutationTimer = setTimeout(() => collectTiles(), 200);
     });
     observer.observe(document.body, { childList: true, subtree: true });
 
@@ -5795,6 +5852,13 @@ async function init() {
         clearTimeout(scrollTimer);
         scrollTimer = setTimeout(() => collectTiles(), 150);
     }, { passive: true });
+
+    // Подстраховочный периодический пересбор: некоторые сайты дорисовывают
+    // содержимое карточки (цену, название, рейтинг) внутри УЖЕ существующего
+    // узла — без вставки новых DOM-элементов — поэтому MutationObserver с
+    // childList не всегда это ловит. Периодический collectTiles() постепенно
+    // «дособирает» такие карточки, не полагаясь на точный тайминг мутаций/скролла.
+    setInterval(() => collectTiles(), 2000);
 }
 
 init();

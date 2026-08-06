@@ -4,6 +4,15 @@ document.addEventListener('DOMContentLoaded', function () {
         chrome.runtime.openOptionsPage();
     });
 
+    // Чекбокс «Показывать счётчик найденных карточек на странице»
+    const liveCounterToggle = document.getElementById('liveCounterToggle');
+    chrome.storage.local.get(['liveCounterEnabled'], d => {
+        liveCounterToggle.checked = !!d.liveCounterEnabled;
+    });
+    liveCounterToggle.addEventListener('change', () => {
+        chrome.storage.local.set({ liveCounterEnabled: liveCounterToggle.checked });
+    });
+
     function openPopup() {
         status.textContent = 'Открываем...';
         chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {

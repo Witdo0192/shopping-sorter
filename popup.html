@@ -40,6 +40,26 @@
       color: #666;
       font-size: 13px;
     }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 4px;
+      font-size: 13px;
+      color: #444;
+      border-top: 1px solid #e0e0e0;
+      margin-top: 8px;
+    }
+
+    .toggle-row input {
+      cursor: pointer;
+    }
+
+    .toggle-row label {
+      cursor: pointer;
+      flex: 1;
+    }
   </style>
 </head>
 
@@ -48,6 +68,10 @@
   <button id="settings">⚙️ Настройки</button>
   <button id="open" class="open">📦 Открыть товары</button>
   <div id="status"></div>
+  <div class="toggle-row">
+    <input type="checkbox" id="liveCounterToggle">
+    <label for="liveCounterToggle">🔎 Показывать счётчик найденных карточек на странице</label>
+  </div>
   <script src="popup.js"></script>
 </body>
 
