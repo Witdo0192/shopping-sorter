@@ -979,7 +979,12 @@ function getPrice(tile) {
             const normalized = raw
                 .replace(/\s/g, '')
                 .replace(',', '.');
-            const price = parseFloat(normalized) || 0;
+            // Берём первое число в строке через regex, а не parseFloat(normalized) —
+            // parseFloat требует, чтобы строка НАЧИНАЛАСЬ с цифры, а на некоторых
+            // сайтах перед ценой стоит текст вроде «от» («от 713 ₽» для товаров
+            // с вариантами цены), из-за чего parseFloat возвращал NaN.
+            const match = normalized.match(/\d+(?:\.\d+)?/);
+            const price = match ? parseFloat(match[0]) : 0;
             if (price > 0) return price;
         }
     }
