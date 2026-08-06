@@ -2866,6 +2866,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     topRow.appendChild(tabsRow);
     topRow.appendChild(counter);
+    // topRow.appendChild(scaleWrap);
     topRow.appendChild(toolBtnGroup);
     topRow.appendChild(minimizeBtn);
     topRow.appendChild(closeBtn);
@@ -3220,12 +3221,20 @@ function createSortedProductsPopup(mode = 'asc') {
 
     imgSearchBtn.addEventListener('click', openImgPickerPopup);
 
+    // ── Разделитель ──
+    const Divider1 = document.createElement('span');
+    Divider1.textContent = '│';
+    Divider1.style.cssText = 'color:#ddd; font-size:16px;';
+
     scaleWrap.appendChild(groupBtn);
     scaleWrap.appendChild(imgSearchBtn);
     scaleWrap.appendChild(layoutBtn);
     scaleWrap.appendChild(imgInput);
 
-    sortRow.appendChild(scaleWrap);
+    // sortRow.appendChild(scaleWrap);
+    topRow.insertBefore(scaleWrap, toolBtnGroup);
+    topRow.insertBefore(Divider1, toolBtnGroup);
+
     const searchRow = document.createElement('div');
     searchRow.style.cssText = 'display:flex; gap:8px; align-items:center;';
 
@@ -3526,7 +3535,7 @@ function createSortedProductsPopup(mode = 'asc') {
     const deliveryLabel = document.createElement('span');
     deliveryLabel.textContent = '🚚 Доставка:';
     deliveryLabel.title = 'Фильтр по дате доставки';
-    deliveryLabel.style.cssText = 'font-size:13px; color:#7E57C2; font-weight:bold; white-space:nowrap;';
+    deliveryLabel.style.cssText = 'font-size:13px; color:#00af90; font-weight:bold; white-space:nowrap;';
 
     const deliveryMin = document.createElement('input');
     deliveryMin.type = 'text';
@@ -3677,7 +3686,6 @@ function createSortedProductsPopup(mode = 'asc') {
     header.appendChild(typeRow);
     header.appendChild(priceRow);
     header.appendChild(rangeRow2);
-    header.appendChild(rangeDelivery2);
 
     const productsContainer = document.createElement('div');
     productsContainer.className = 'products-grid';
