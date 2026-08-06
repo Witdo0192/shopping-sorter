@@ -616,11 +616,28 @@ async function migrateBase64FromHtml() {
 
 migrateBase64FromHtml();
 
+// Безопасный querySelector: принимает строку или массив селекторов (фоллбэки),
+// и не роняет скрипт, если один из селекторов невалиден (например, опечатка
+// в настройках сайта) — просто пробует следующий вариант.
+function safeQuerySelector(context, sel) {
+    if (!sel || !context) return null;
+    const selectors = Array.isArray(sel) ? sel : [sel];
+    for (const s of selectors) {
+        if (!s) continue;
+        try {
+            const el = context.querySelector(s);
+            if (el) return el;
+        } catch {
+            // невалидный селектор — пропускаем и пробуем следующий фоллбэк
+        }
+    }
+    return null;
+}
 
 function getTileTitle(tile) {
     if (tile.dataset.ssTitle) return tile.dataset.ssTitle;
     if (!SELECTORS) return null;
-    const el = tile.querySelector(SELECTORS.title);
+    const el = safeQuerySelector(tile, SELECTORS.title);
     if (!el) return null;
     // Для Wildberries убираем span.product-card__name-separator из текста
     const separator = el.querySelector('.product-card__name-separator');
@@ -635,7 +652,7 @@ function getTileTitle(tile) {
 function getTileKey(tile) {
     if (tile.dataset.ssKey) return tile.dataset.ssKey;
     if (!SELECTORS) return null;
-    const link = tile.querySelector(SELECTORS.link);
+    const link = safeQuerySelector(tile, SELECTORS.link);
     if (link) {
         const href = link.getAttribute('href');
         try {
@@ -783,10 +800,10 @@ function detectCurrency() {
     if (detectedCurrency) return detectedCurrency;
     if (!SELECTORS) return '₽';
 
-    const tile = document.querySelector(SELECTORS.tile);
+    const tile = safeQuerySelector(document, SELECTORS.tile);
     if (!tile) return '₽';
 
-    const priceEl = tile.querySelector(SELECTORS.price);
+    const priceEl = safeQuerySelector(tile, SELECTORS.price);
     const text = priceEl?.textContent || '';
 
     const match = text.match(/[₽$€£¥₺₴₸]/);
@@ -1253,7 +1270,7 @@ async function buildNormalizedTileHtml(tile) {
     // абсолютный URL
     let url = '';
     if (SELECTORS) {
-        const linkEl = tile.querySelector(SELECTORS.link);
+        const linkEl = safeQuerySelector(tile, SELECTORS.link);
         const href = linkEl?.getAttribute('href') || '';
         try { url = new URL(href, window.location.origin).href; } catch { url = href; }
     }
@@ -5610,7 +5627,7 @@ function createSortedProductsPopup(mode = 'asc') {
             }
 
             // Добавляем кликабельную ссылку на картинку
-            const linkEl = clone.querySelector(SELECTORS.link);
+            const linkEl = safeQuerySelector(clone, SELECTORS.link);
             const imgEl = clone.querySelector('img');
             if (linkEl && imgEl) {
                 const href = linkEl.getAttribute('href');
