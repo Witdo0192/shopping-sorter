@@ -1502,6 +1502,18 @@ async function loadImagesFromBackground(keys) {
     });
 }
 
+// Масштаб шрифта и высота текстового блока карточки «Сохранённые» в зависимости
+// от ползунка размера карточек (120–320px). Без этого при увеличении карточек
+// текст оставался мелким, а фиксированный бюджет высоты (раньше — константа)
+// не вмещал новые строки рейтинга/доставки, и карточки наезжали друг на друга.
+function getSavedTileFontScale(cardScale) {
+    const factor = cardScale / 180;
+    return Math.min(1.35, Math.max(0.85, factor));
+}
+function getSavedTileBodyHeight(cardScale) {
+    return Math.round(150 * getSavedTileFontScale(cardScale));
+}
+
 // Текст для строки «⭐ рейтинг · 💬 отзывы» — возвращает '' если данных нет
 function formatRatingReviewsDisplay(rating, reviews) {
     const parts = [];
@@ -1928,20 +1940,20 @@ function createSortedProductsPopup(mode = 'asc') {
             padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; flex: 1;
         }
         #products-sorted-popup .ss-tile__title {
-            font-size: 12px; color: #333; line-height: 1.4;
+            font-size: calc(12px * var(--tile-font-scale, 1)); color: #333; line-height: 1.4;
             display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
         }
         #products-sorted-popup .ss-tile__price {
-            font-size: 14px; font-weight: bold; color: #e31; margin-top: auto;
+            font-size: calc(14px * var(--tile-font-scale, 1)); font-weight: bold; color: #e31; margin-top: auto;
         }
         #products-sorted-popup .ss-tile__rating {
-            font-size: 11px; color: #666;
+            font-size: calc(11px * var(--tile-font-scale, 1)); color: #666;
         }
         #products-sorted-popup .ss-tile__delivery {
-            font-size: 11px; color: #2e7d32;
+            font-size: calc(11px * var(--tile-font-scale, 1)); color: #2e7d32;
         }
         #products-sorted-popup .ss-tile__site {
-            font-size: 10px; color: #aaa; margin-top: 2px;
+            font-size: calc(10px * var(--tile-font-scale, 1)); color: #aaa; margin-top: 2px;
         }
     `;
     //     style.textContent += `
@@ -3120,6 +3132,7 @@ function createSortedProductsPopup(mode = 'asc') {
             productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
             savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
             savedContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
+            savedContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
         }
     });
 
@@ -3141,10 +3154,17 @@ function createSortedProductsPopup(mode = 'asc') {
         productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
         savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
         savedContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
+        savedContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
+        // высота строки грида зависит от масштаба (текстовый блок тоже растёт/уменьшается) —
+        // пересчитываем, если сейчас открыта вкладка «Сохранённые», иначе карточки наедут друг на друга
+        if (activeTab === 'saved' && !groupingActive) {
+            savedContainer.style.gridAutoRows = `${Math.round(cardScale * 0.9) + getSavedTileBodyHeight(cardScale)}px`;
+        }
         chrome.storage.local.set({ cardScale });
     });
     scaleWrap.appendChild(scaleLabel);
     scaleWrap.appendChild(scaleSlider);
+
 
     // ── кнопки группировки похожих ─────────────────────────────────────────────
     const btnCSS = `padding:4px 10px; font-size:12px; border-radius:6px; cursor:pointer;
@@ -3858,7 +3878,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     const savedContainer = document.createElement('div');
     savedContainer.className = 'products-grid saved-grid';
-    savedContainer.style.cssText = `display:none; --tile-img-height: 160px;`;
+    savedContainer.style.cssText = `display:none; --tile-img-height: 160px; --tile-font-scale: 1;`;
 
     // ─── Панель выделения ──────────────────────────────────────────────────────────
     const selectionPanel = document.createElement('div');
@@ -4731,10 +4751,10 @@ function createSortedProductsPopup(mode = 'asc') {
         savedContainer._imgObserver?.disconnect();
         savedContainer._imgObserver = null;
         savedContainer.innerHTML = '';
-        // высота ячейки = картинка + текстовая область (~110px)
+        // высота ячейки = картинка + текстовая область (масштабируется вместе с размером карточек)
         const imgH = Math.round(cardScale * 0.9);
         // при группировке grid-auto-rows убирается в renderSavedClusters чтобы разделители не растягивались
-        if (!groupingActive) savedContainer.style.gridAutoRows = `${imgH + 110}px`;
+        if (!groupingActive) savedContainer.style.gridAutoRows = `${imgH + getSavedTileBodyHeight(cardScale)}px`;
         const saved = await getSavedTiles();
 
         savedCounter.textContent = `Сохранено: ${saved.length} товаров`;
@@ -4791,7 +4811,7 @@ function createSortedProductsPopup(mode = 'asc') {
         const palette = ['#E3F2FD', '#F3E5F5', '#E8F5E9', '#FFF3E0', '#FCE4EC', '#E0F7FA', '#F9FBE7', '#EDE7F6'];
 
         async function renderSavedTilesList(orderedTiles, groupColorMap, groupLabel) {
-            const tileH = groupingActive ? `${Math.round(cardScale * 0.9) + 110}px` : '100%';
+            const tileH = groupingActive ? `${Math.round(cardScale * 0.9) + getSavedTileBodyHeight(cardScale)}px` : '100%';
             orderedTiles.forEach((tile, tileIndex) => {
                 const groupColor = groupColorMap?.get(getTileKey(tile)) || null;
                 const tileKey = getTileKey(tile);
@@ -5062,7 +5082,7 @@ function createSortedProductsPopup(mode = 'asc') {
             // создаёт разделитель-карточку для flow-режима (вписывается в грид как обычная карточка)
             function makeFlowDividerCard(text, color, isSolo, isRef) {
                 const card = document.createElement('div');
-                const tileH = Math.round(cardScale * 0.9) + 110;
+                const tileH = Math.round(cardScale * 0.9) + getSavedTileBodyHeight(cardScale);
                 card.style.cssText = `
                     height:${tileH}px; width:fit-content; min-width:28px;
                     justify-self:end;
