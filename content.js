@@ -712,6 +712,80 @@ async function removeFromSaved(keys) {
     window._invalidateGroupCache?.();
 }
 
+// ─── Автообновление цены/рейтинга/отзывов/доставки сохранённых из текущего поиска ─
+// Если сохранённый товар встречается среди текущих результатов поиска — подтягиваем
+// актуальные цену/рейтинг/отзывы/дату доставки, т.к. они меняются со временем.
+const pendingSavedDataUpdates = new Map(); // key → {price, rating, reviews, delivery}
+let _savedDataUpdateTimer = null;
+
+function queueSavedDataUpdate(key, data) {
+    if (!savedKeysCache.has(key)) return;
+    pendingSavedDataUpdates.set(key, data);
+    clearTimeout(_savedDataUpdateTimer);
+    _savedDataUpdateTimer = setTimeout(flushSavedDataUpdates, 1000);
+}
+
+function patchSavedItemHtml(html, data, currency) {
+    if (!html) return html;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    const el = tmp.firstElementChild;
+    if (!el) return html;
+    applySavedDataToTileEl(el, data, currency);
+    return tmp.innerHTML;
+}
+
+function updateSavedTileDom(key, item) {
+    const tileEl = document.querySelector(`#products-sorted-popup .ss-tile[data-ss-key="${CSS.escape(key)}"]`);
+    if (!tileEl) return;
+    applySavedDataToTileEl(tileEl, item, detectCurrency());
+}
+
+async function flushSavedDataUpdates() {
+    if (!pendingSavedDataUpdates.size) return;
+    const updates = new Map(pendingSavedDataUpdates);
+    pendingSavedDataUpdates.clear();
+
+    const saved = await getSavedTiles();
+    const currency = detectCurrency();
+    let changed = false;
+    const touched = [];
+
+    const next = saved.map(item => {
+        const upd = updates.get(item.key);
+        if (!upd) return item;
+
+        const newPrice = (upd.price != null && upd.price < 99999999) ? upd.price : (item.price ?? null);
+        const newRating = upd.rating ?? null;
+        const newReviews = upd.reviews ?? null;
+        const newDelivery = upd.delivery ?? null;
+
+        const samePrice = newPrice === (item.price ?? null);
+        const sameRating = newRating === (item.rating ?? null);
+        const sameReviews = newReviews === (item.reviews ?? null);
+        const sameDelivery = newDelivery === (item.delivery ?? null);
+        if (samePrice && sameRating && sameReviews && sameDelivery) return item;
+
+        changed = true;
+        touched.push(item.key);
+        const updatedItem = {
+            ...item,
+            price: newPrice,
+            rating: newRating,
+            reviews: newReviews,
+            delivery: newDelivery,
+            dataUpdatedAt: Date.now(),
+        };
+        updatedItem.html = patchSavedItemHtml(item.html, updatedItem, currency);
+        return updatedItem;
+    });
+
+    if (!changed) return;
+    await saveTiles(next);
+    const nextByKey = new Map(next.map(t => [t.key, t]));
+    touched.forEach(key => updateSavedTileDom(key, nextByKey.get(key)));
+}
+
 // Миграция: вырезаем base64 из старых html, переносим картинки в IndexedDB
 async function migrateBase64FromHtml() {
     return new Promise(resolve => {
@@ -910,6 +984,15 @@ function collectTiles() {
         }
         // следим за обновлением картинки даже если плитка уже есть
         watchTileImage(tile, key);
+        // если товар уже в сохранённых — подтягиваем актуальные цену/рейтинг/отзывы/доставку
+        if (savedKeysCache.has(key)) {
+            queueSavedDataUpdate(key, {
+                price: getPrice(tile),
+                rating: getRating(tile),
+                reviews: getReviewsCount(tile),
+                delivery: getDeliveryDate(tile),
+            });
+        }
     });
     lastRejectedTiles = rejectedNow;
     // обновляем значки 🔍 в сохранённых если появились новые тайлы в поиске
@@ -1028,6 +1111,9 @@ function parseReviewsCount(text) {
 }
 
 function getReviewsCount(tile) {
+    if (tile.dataset.ssReviews !== undefined) {
+        return tile.dataset.ssReviews === '' ? null : parseInt(tile.dataset.ssReviews, 10);
+    }
     if (!SELECTORS) return null;
     const selectors = Array.isArray(SELECTORS.reviews)
         ? SELECTORS.reviews
@@ -1043,6 +1129,9 @@ function getReviewsCount(tile) {
 }
 
 function getRating(tile) {
+    if (tile.dataset.ssRating !== undefined) {
+        return tile.dataset.ssRating === '' ? null : parseFloat(tile.dataset.ssRating);
+    }
     if (!SELECTORS) return null;
     const selectors = Array.isArray(SELECTORS.rating)
         ? SELECTORS.rating
@@ -1101,6 +1190,9 @@ function parseDeliveryDate(text) {
 }
 
 function getDeliveryDate(tile) {
+    if (tile.dataset.ssDelivery !== undefined) {
+        return tile.dataset.ssDelivery === '' ? null : parseInt(tile.dataset.ssDelivery, 10);
+    }
     if (!SELECTORS) return null;
     const selectors = Array.isArray(SELECTORS.delivery)
         ? SELECTORS.delivery
@@ -1410,10 +1502,71 @@ async function loadImagesFromBackground(keys) {
     });
 }
 
+// Текст для строки «⭐ рейтинг · 💬 отзывы» — возвращает '' если данных нет
+function formatRatingReviewsDisplay(rating, reviews) {
+    const parts = [];
+    if (rating != null && !Number.isNaN(rating)) parts.push(`⭐ ${rating.toLocaleString('ru-RU')}`);
+    if (reviews != null && !Number.isNaN(reviews)) parts.push(`💬 ${reviews.toLocaleString('ru-RU')}`);
+    return parts.join(' · ');
+}
+
+// Текст для строки «🚚 дата доставки» — возвращает '' если данных нет
+function formatDeliveryDisplay(deliveryTs) {
+    if (deliveryTs == null || Number.isNaN(deliveryTs)) return '';
+    const d = new Date(deliveryTs);
+    if (Number.isNaN(d.getTime())) return '';
+    return `🚚 ${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}`;
+}
+
+// Проставляет/обновляет data-атрибуты и видимые строки цены/рейтинга/отзывов/доставки
+// на уже построенном элементе .ss-tile (используется и для live-DOM, и для патча html)
+function applySavedDataToTileEl(tileEl, data, currency) {
+    if (data.price != null && data.price < 99999999) {
+        tileEl.dataset.ssPrice = String(data.price);
+        const priceEl = tileEl.querySelector('.ss-tile__price');
+        if (priceEl) priceEl.textContent = `${data.price.toLocaleString('ru-RU')} ${currency}`;
+    }
+
+    tileEl.dataset.ssRating = data.rating != null ? String(data.rating) : '';
+    tileEl.dataset.ssReviews = data.reviews != null ? String(data.reviews) : '';
+    tileEl.dataset.ssDelivery = data.delivery != null ? String(data.delivery) : '';
+
+    const ratingText = formatRatingReviewsDisplay(data.rating, data.reviews);
+    let ratingEl = tileEl.querySelector('.ss-tile__rating');
+    if (ratingText) {
+        if (!ratingEl) {
+            ratingEl = document.createElement('div');
+            ratingEl.className = 'ss-tile__rating';
+            (tileEl.querySelector('.ss-tile__price') || tileEl.querySelector('.ss-tile__title'))
+                ?.insertAdjacentElement('afterend', ratingEl);
+        }
+        ratingEl.textContent = ratingText;
+    } else {
+        ratingEl?.remove();
+    }
+
+    const deliveryText = formatDeliveryDisplay(data.delivery);
+    let deliveryEl = tileEl.querySelector('.ss-tile__delivery');
+    if (deliveryText) {
+        if (!deliveryEl) {
+            deliveryEl = document.createElement('div');
+            deliveryEl.className = 'ss-tile__delivery';
+            (tileEl.querySelector('.ss-tile__rating') || tileEl.querySelector('.ss-tile__price'))
+                ?.insertAdjacentElement('afterend', deliveryEl);
+        }
+        deliveryEl.textContent = deliveryText;
+    } else {
+        deliveryEl?.remove();
+    }
+}
+
 async function buildNormalizedTileHtml(tile) {
     const key = getTileKey(tile);
     const title = getTileTitle(tile);
     const price = getPrice(tile);
+    const rating = getRating(tile);
+    const reviews = getReviewsCount(tile);
+    const delivery = getDeliveryDate(tile);
     const currency = detectCurrency();
 
     // ищем картинку и сохраняем в background IndexedDB асинхронно
@@ -1431,12 +1584,17 @@ async function buildNormalizedTileHtml(tile) {
 
     const site = window.location.hostname;
     const priceDisplay = price < 99999999 ? `${price.toLocaleString('ru-RU')} ${currency}` : '—';
+    const ratingText = formatRatingReviewsDisplay(rating, reviews);
+    const deliveryText = formatDeliveryDisplay(delivery);
 
     // html не содержит base64 — картинка подгружается при рендере из IndexedDB
     const html = `<div class="ss-tile"
         data-ss-key="${(key || '').replace(/"/g, '&quot;')}"
         data-ss-title="${(title || '').replace(/"/g, '&quot;')}"
         data-ss-price="${price}"
+        data-ss-rating="${rating ?? ''}"
+        data-ss-reviews="${reviews ?? ''}"
+        data-ss-delivery="${delivery ?? ''}"
         data-ss-site="${site}"
         data-ss-url="${url.replace(/"/g, '&quot;')}">
         <div class="ss-tile__img-wrap ss-tile__img-loading">
@@ -1445,6 +1603,8 @@ async function buildNormalizedTileHtml(tile) {
         <div class="ss-tile__body">
             <div class="ss-tile__title">${url ? `<a href="${url.replace(/"/g, '&quot;')}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;" onclick="event.stopPropagation()">${(title || '—').replace(/</g, '&lt;')}</a>` : (title || '—').replace(/</g, '&lt;')}</div>
             <div class="ss-tile__price">${priceDisplay}</div>
+            ${ratingText ? `<div class="ss-tile__rating">${ratingText}</div>` : ''}
+            ${deliveryText ? `<div class="ss-tile__delivery">${deliveryText}</div>` : ''}
             <div class="ss-tile__site">${site}</div>
         </div>
     </div>`;
@@ -1773,6 +1933,12 @@ function createSortedProductsPopup(mode = 'asc') {
         }
         #products-sorted-popup .ss-tile__price {
             font-size: 14px; font-weight: bold; color: #e31; margin-top: auto;
+        }
+        #products-sorted-popup .ss-tile__rating {
+            font-size: 11px; color: #666;
+        }
+        #products-sorted-popup .ss-tile__delivery {
+            font-size: 11px; color: #2e7d32;
         }
         #products-sorted-popup .ss-tile__site {
             font-size: 10px; color: #aaa; margin-top: 2px;
@@ -3779,8 +3945,11 @@ function createSortedProductsPopup(mode = 'asc') {
                 const key = getTileKey(tile);
                 const title = getTileTitle(tile);
                 const price = getPrice(tile);
+                const rating = getRating(tile);
+                const reviews = getReviewsCount(tile);
+                const delivery = getDeliveryDate(tile);
                 const html = await buildNormalizedTileHtml(tile);
-                toSave.push({ key, title, price, html, site: window.location.hostname, savedAt: Date.now(), folders: chosenFolders });
+                toSave.push({ key, title, price, rating, reviews, delivery, html, site: window.location.hostname, savedAt: Date.now(), folders: chosenFolders });
                 if (progress) {
                     const pct = Math.round((i + 1) / total * 60);
                     progress.update(pct, '⏳ Подготовка: ' + (i + 1) + ' / ' + total + ' карточек...');
