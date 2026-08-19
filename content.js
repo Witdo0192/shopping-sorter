@@ -1638,7 +1638,7 @@ function showSaveFolderDialog(anchorBtn, existingFolders, onConfirm) {
     dialog.style.cssText = `
         position:fixed; z-index:100050;
         background:#fff; border:1px solid #ddd; border-radius:10px;
-        padding:14px; min-width:220px; max-width:300px;
+        padding:14px; min-width:240px; max-width:300px;
         box-shadow:0 4px 20px rgba(0,0,0,0.18); font-family:sans-serif;
     `;
 
@@ -1649,18 +1649,51 @@ function showSaveFolderDialog(anchorBtn, existingFolders, onConfirm) {
     title.style.cssText = 'font-size:13px; font-weight:bold; margin-bottom:10px; color:#333;';
     dialog.appendChild(title);
 
-    // существующие папки
-    existingFolders.forEach(f => {
+    // поиск — показываем только если папок много, иначе не мешаем
+    let searchInput = null;
+    if (existingFolders.length > 6) {
+        searchInput = document.createElement('input');
+        searchInput.type = 'text';
+        searchInput.placeholder = '🔍 Поиск папки...';
+        searchInput.style.cssText = 'width:100%; padding:6px 9px; border:1px solid #ddd; border-radius:6px; font-size:12px; outline:none; margin-bottom:8px; box-sizing:border-box;';
+        dialog.appendChild(searchInput);
+    }
+
+    // прокручиваемый список папок
+    const list = document.createElement('div');
+    list.style.cssText = 'max-height:240px; overflow-y:auto; display:flex; flex-direction:column;';
+    dialog.appendChild(list);
+
+    function addFolderRow(name, checked = false) {
         const row = document.createElement('label');
-        row.style.cssText = 'display:flex; align-items:center; gap:8px; padding:4px 0; cursor:pointer; font-size:13px;';
+        row.style.cssText = 'display:flex; align-items:center; gap:8px; padding:4px 2px; cursor:pointer; font-size:13px;';
+        row.dataset.folderName = name.toLowerCase();
         const cb = document.createElement('input');
         cb.type = 'checkbox';
+        cb.checked = checked;
         cb.style.cursor = 'pointer';
-        cb.addEventListener('change', () => cb.checked ? chosen.add(f) : chosen.delete(f));
+        if (checked) chosen.add(name);
+        cb.addEventListener('change', () => cb.checked ? chosen.add(name) : chosen.delete(name));
         row.appendChild(cb);
-        row.appendChild(document.createTextNode(f));
-        dialog.appendChild(row);
-    });
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = name;
+        nameSpan.style.cssText = 'overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+        row.appendChild(nameSpan);
+        list.appendChild(row);
+        return row;
+    }
+
+    // существующие папки
+    existingFolders.forEach(f => addFolderRow(f));
+
+    if (searchInput) {
+        searchInput.addEventListener('input', () => {
+            const q = searchInput.value.trim().toLowerCase();
+            [...list.children].forEach(row => {
+                row.style.display = !q || row.dataset.folderName.includes(q) ? '' : 'none';
+            });
+        });
+    }
 
     // новая папка
     const newRow = document.createElement('div');
@@ -1676,17 +1709,11 @@ function showSaveFolderDialog(anchorBtn, existingFolders, onConfirm) {
         const name = newInput.value.trim();
         if (!name || existingFolders.includes(name)) { newInput.focus(); return; }
         existingFolders.push(name);
-        chosen.add(name);
-        // добавим чекбокс
-        const row = document.createElement('label');
-        row.style.cssText = 'display:flex; align-items:center; gap:8px; padding:4px 0; cursor:pointer; font-size:13px;';
-        const cb = document.createElement('input');
-        cb.type = 'checkbox'; cb.checked = true; cb.style.cursor = 'pointer';
-        cb.addEventListener('change', () => cb.checked ? chosen.add(name) : chosen.delete(name));
-        row.appendChild(cb);
-        row.appendChild(document.createTextNode(name));
-        dialog.insertBefore(row, newRow);
+        addFolderRow(name, true);
+        if (searchInput) searchInput.value = '';
+        [...list.children].forEach(row => row.style.display = '');
         newInput.value = '';
+        list.scrollTop = list.scrollHeight;
     });
     newInput.addEventListener('keydown', e => { if (e.key === 'Enter') addBtn.click(); });
     newRow.appendChild(newInput);
@@ -1716,11 +1743,13 @@ function showSaveFolderDialog(anchorBtn, existingFolders, onConfirm) {
 
     // позиционирование
     document.body.appendChild(dialog);
+    if (searchInput) searchInput.focus();
     const rect = anchorBtn.getBoundingClientRect();
     const dw = dialog.offsetWidth, dh = dialog.offsetHeight;
     let top = rect.bottom + 6, left = rect.left;
     if (left + dw > window.innerWidth - 10) left = window.innerWidth - dw - 10;
     if (top + dh > window.innerHeight - 10) top = rect.top - dh - 6;
+    if (top < 10) top = 10;
     dialog.style.top = top + 'px';
     dialog.style.left = left + 'px';
 
@@ -4972,12 +5001,13 @@ function createSortedProductsPopup(mode = 'asc') {
     savedPanel.appendChild(savedPanelRow2);
     const folderRow = document.createElement('div');
     folderRow.style.cssText = `
-        display: none; padding: 6px 20px; gap: 6px; align-items: center;
-        flex-wrap: wrap; background: #f5f5f5; border-bottom: 1px solid #e0e0e0;
+        display: none; flex-direction: column; gap: 6px; padding: 6px 20px;
+        background: #f5f5f5; border-bottom: 1px solid #e0e0e0;
         flex-shrink: 0;
     `;
 
     let activeFolderFilter = null; // null = все
+    let folderSearchQuery = '';
 
     function getAllFolders(tiles) {
         const set = new Set();
@@ -4995,29 +5025,71 @@ function createSortedProductsPopup(mode = 'asc') {
         if (!folders.length) { folderRow.style.display = 'none'; return; }
         folderRow.style.display = 'flex';
 
-        const allBtn = document.createElement('button');
-        allBtn.textContent = '📂 Все';
-        allBtn.style.cssText = `padding:4px 10px; border-radius:14px; border:1px solid #bbb; cursor:pointer; font-size:12px;
-            background:${activeFolderFilter === null ? '#2196F3' : '#fff'}; color:${activeFolderFilter === null ? '#fff' : '#444'};`;
-        allBtn.addEventListener('click', () => { activeFolderFilter = null; invalidateGroupCache(); renderSavedTiles(); });
-        folderRow.appendChild(allBtn);
+        // верхняя строка: поиск (если папок много) + кнопка управления — всегда на виду, не скроллится
+        const topBar = document.createElement('div');
+        topBar.style.cssText = 'display:flex; align-items:center; gap:6px;';
 
-        folders.forEach(f => {
-            const btn = document.createElement('button');
-            btn.textContent = `📁 ${f}`;
-            btn.style.cssText = `padding:4px 10px; border-radius:14px; border:1px solid #bbb; cursor:pointer; font-size:12px;
-                background:${activeFolderFilter === f ? '#2196F3' : '#fff'}; color:${activeFolderFilter === f ? '#fff' : '#444'};`;
-            btn.addEventListener('click', () => { activeFolderFilter = f; invalidateGroupCache(); renderSavedTiles(); });
-            folderRow.appendChild(btn);
-        });
+        let searchInput = null;
+        if (folders.length > 6) {
+            searchInput = document.createElement('input');
+            searchInput.type = 'text';
+            searchInput.placeholder = '🔍 Поиск папки...';
+            searchInput.value = folderSearchQuery;
+            searchInput.style.cssText = 'flex:1; min-width:0; padding:5px 10px; border:1px solid #ddd; border-radius:14px; font-size:12px; outline:none; background:#fff;';
+            searchInput.addEventListener('input', () => {
+                folderSearchQuery = searchInput.value;
+                renderPills();
+            });
+            topBar.appendChild(searchInput);
+        }
 
         // кнопка управления папками
         const manageFoldersBtn = document.createElement('button');
         manageFoldersBtn.textContent = '✏️';
         manageFoldersBtn.title = 'Управление папками (переименование, удаление)';
-        manageFoldersBtn.style.cssText = `padding:4px 8px; border-radius:14px; border:1px solid #bbb; cursor:pointer; font-size:12px; margin-left:auto; background:#fff;`;
+        manageFoldersBtn.style.cssText = `padding:4px 8px; border-radius:14px; border:1px solid #bbb; cursor:pointer; font-size:12px; margin-left:${searchInput ? '0' : 'auto'}; background:#fff; flex-shrink:0;`;
         manageFoldersBtn.addEventListener('click', e => { e.stopPropagation(); showManageFoldersMenu(manageFoldersBtn, folders); });
-        folderRow.appendChild(manageFoldersBtn);
+        topBar.appendChild(manageFoldersBtn);
+
+        folderRow.appendChild(topBar);
+
+        // прокручиваемая область с папками
+        const pillsWrap = document.createElement('div');
+        pillsWrap.style.cssText = `display:flex; gap:6px; align-items:center; flex-wrap:wrap;
+            max-height:76px; overflow-y:auto; padding-right:2px;`;
+        folderRow.appendChild(pillsWrap);
+
+        function renderPills() {
+            pillsWrap.innerHTML = '';
+            const q = folderSearchQuery.trim().toLowerCase();
+
+            if (!q) {
+                const allBtn = document.createElement('button');
+                allBtn.textContent = '📂 Все';
+                allBtn.style.cssText = `padding:4px 10px; border-radius:14px; border:1px solid #bbb; cursor:pointer; font-size:12px; flex-shrink:0;
+                    background:${activeFolderFilter === null ? '#2196F3' : '#fff'}; color:${activeFolderFilter === null ? '#fff' : '#444'};`;
+                allBtn.addEventListener('click', () => { activeFolderFilter = null; invalidateGroupCache(); renderSavedTiles(); });
+                pillsWrap.appendChild(allBtn);
+            }
+
+            const filtered = q ? folders.filter(f => f.toLowerCase().includes(q)) : folders;
+            filtered.forEach(f => {
+                const btn = document.createElement('button');
+                btn.textContent = `📁 ${f}`;
+                btn.style.cssText = `padding:4px 10px; border-radius:14px; border:1px solid #bbb; cursor:pointer; font-size:12px; flex-shrink:0;
+                    background:${activeFolderFilter === f ? '#2196F3' : '#fff'}; color:${activeFolderFilter === f ? '#fff' : '#444'};`;
+                btn.addEventListener('click', () => { activeFolderFilter = f; invalidateGroupCache(); renderSavedTiles(); });
+                pillsWrap.appendChild(btn);
+            });
+
+            if (q && !filtered.length) {
+                const empty = document.createElement('span');
+                empty.textContent = 'Ничего не найдено';
+                empty.style.cssText = 'font-size:12px; color:#999; padding:4px 2px;';
+                pillsWrap.appendChild(empty);
+            }
+        }
+        renderPills();
     }
 
     function showManageFoldersMenu(anchorBtn, folders) {
