@@ -2222,10 +2222,15 @@ function pickerTeardownScrollSync() {
 let _pickerActive = false;
 let _pickerHoverBox = null;
 let _pickerOnPick = null;
-function pickerStartPicking(onPick) {
-    if (_pickerActive) pickerStopPicking();
+let _pickerOnCancel = null;
+
+function pickerStartPicking(opts) {
+    const onPick = typeof opts === 'function' ? opts : opts?.onPick;
+    const onCancel = typeof opts === 'function' ? null : opts?.onCancel;
+    if (_pickerActive) pickerStopPicking({ invokeCancel: true });
     _pickerActive = true;
     _pickerOnPick = onPick;
+    _pickerOnCancel = onCancel;
     document.body.style.cursor = 'crosshair';
     _pickerHoverBox = document.createElement('div');
     _pickerHoverBox.style.cssText = `position:fixed; pointer-events:none; z-index:2147483647;
@@ -2235,19 +2240,30 @@ function pickerStartPicking(onPick) {
     document.addEventListener('click', pickerOnClick, true);
     document.addEventListener('keydown', pickerOnKeyDown, true);
 }
-function pickerStopPicking() {
+
+function pickerStopPicking({ invokeCancel = true } = {}) {
+    const cancel = _pickerOnCancel;
     _pickerActive = false;
+    _pickerOnPick = null;
+    _pickerOnCancel = null;
     document.body.style.cursor = '';
     _pickerHoverBox?.remove();
     _pickerHoverBox = null;
     document.removeEventListener('mousemove', pickerOnMouseMove, true);
     document.removeEventListener('click', pickerOnClick, true);
     document.removeEventListener('keydown', pickerOnKeyDown, true);
+    if (invokeCancel) {
+        try { cancel?.(); } catch { }
+    }
 }
+
 function pickerOnMouseMove(e) {
     if (!_pickerActive || !_pickerHoverBox) return;
     const el = document.elementFromPoint(e.clientX, e.clientY);
-    if (!el || el.closest('#ss-picker-panel')) { _pickerHoverBox.style.display = 'none'; return; }
+    if (!el || el.closest('#ss-picker-panel') || el.closest('#ss-picker-choice')) {
+        _pickerHoverBox.style.display = 'none';
+        return;
+    }
     _pickerHoverBox.style.display = '';
     const r = el.getBoundingClientRect();
     _pickerHoverBox.style.left = r.left + 'px';
@@ -2255,19 +2271,255 @@ function pickerOnMouseMove(e) {
     _pickerHoverBox.style.width = r.width + 'px';
     _pickerHoverBox.style.height = r.height + 'px';
 }
+
 function pickerOnClick(e) {
     if (!_pickerActive) return;
     const el = document.elementFromPoint(e.clientX, e.clientY);
-    if (!el || el.closest('#ss-picker-panel')) return; // клики по самой панели работают как обычно
+    if (!el || el.closest('#ss-picker-panel') || el.closest('#ss-picker-choice')) return;
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
     const cb = _pickerOnPick;
-    pickerStopPicking();
+    pickerStopPicking({ invokeCancel: false });
     cb?.(el);
 }
+
 function pickerOnKeyDown(e) {
-    if (e.key === 'Escape') pickerStopPicking();
+    if (e.key === 'Escape') pickerStopPicking({ invokeCancel: true });
+}
+
+function pickerElLabel(el) {
+    if (!el || el.nodeType !== 1) return 'Элемент';
+    const tag = el.tagName.toLowerCase();
+    let extra = '';
+    if (el.id) extra += `#${el.id}`;
+    const cls = [...el.classList].filter(c => c.length > 1 && c.length < 34 && !/\\d{3,}/.test(c)).slice(0, 2);
+    if (cls.length) extra += '.' + cls.join('.');
+    const text = (el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 42);
+    return `${tag}${extra}${text ? ` — ${text}` : ''}`;
+}
+
+function pickerIsStableClass(c) {
+    return !!c && c.length > 1 && c.length < 60 && !/\\d{3,}/.test(c) && !/^[_\\d]/.test(c) && !c.includes('--');
+}
+
+function pickerAttrCandidate(el, tag) {
+    const attrs = ['data-testid', 'data-test', 'data-widget', 'data-marker', 'data-qa', 'data-cy', 'name', 'role'];
+    for (const attr of attrs) {
+        const v = el.getAttribute?.(attr);
+        if (!v || v.length > 100) continue;
+        try { return `${tag}[${attr}="${CSS.escape(v)}"]`; } catch { }
+    }
+    return null;
+}
+
+function pickerBuildCandidates(el, root, fieldKey) {
+    if (!el || el.nodeType !== 1) return [];
+    const tag = el.tagName.toLowerCase();
+    const out = [];
+    const add = (selector, reason = '') => {
+        if (!selector || out.some(x => x.selector === selector)) return;
+        out.push({ selector, reason });
+    };
+
+    if (el === root) add(':scope', 'сам корень карточки');
+
+    const attr = pickerAttrCandidate(el, tag);
+    if (attr) add(attr, 'стабильный атрибут');
+
+    if (el.id && /^[a-zA-Z][a-zA-Z0-9_-]*$/.test(el.id) && !/\\d{4,}/.test(el.id)) {
+        try { add(`#${CSS.escape(el.id)}`, 'id'); } catch { }
+    }
+
+    const stableClasses = [...el.classList].filter(pickerIsStableClass);
+    if (fieldKey === 'link' && tag === 'a' && el.hasAttribute('href')) {
+        add('a[href]', 'универсальная ссылка карточки');
+        if (stableClasses.length) {
+            try { add(`a.${CSS.escape(stableClasses[0])}[href]`, 'класс + href'); } catch { }
+            if (stableClasses.length > 1) {
+                try { add(`a.${CSS.escape(stableClasses[0])}.${CSS.escape(stableClasses[1])}[href]`, 'два класса + href'); } catch { }
+            }
+        }
+    }
+
+    if (stableClasses.length) {
+        try { add(`${tag}.${CSS.escape(stableClasses[0])}`, 'стабильный класс'); } catch { }
+        if (stableClasses.length > 1) {
+            try { add(`${tag}.${CSS.escape(stableClasses[0])}.${CSS.escape(stableClasses[1])}`, 'два стабильных класса'); } catch { }
+        }
+    }
+    add(tag, 'тег');
+
+    // Относительный путь от карточки до выбранного узла — более точный, чем голый тег.
+    if (root && el !== root) {
+        const chain = [];
+        let cur = el;
+        let guard = 0;
+        while (cur && cur !== root && cur.parentElement && guard < 8) {
+            const seg = pickerBuildSegment(cur);
+            chain.unshift(seg);
+            add(chain.join(' > '), 'путь внутри карточки');
+            cur = cur.parentElement;
+            guard++;
+        }
+    }
+
+    return out.slice(0, 14);
+}
+
+function pickerFindInTile(t, selector) {
+    if (!t || !selector) return null;
+    try {
+        if (selector === ':scope') return t;
+        if (t.matches?.(selector)) return t;
+        return t.querySelector(selector);
+    } catch { return null; }
+}
+
+function pickerScoreCandidate(selector, tiles, targetEl, root) {
+    // Для карточки (root не задан) оцениваем селектор по повторяемости на всей странице.
+    if (!root) {
+        let nodes = [];
+        try { nodes = [...document.querySelectorAll(selector)]; } catch { return null; }
+        if (!nodes.length) return null;
+        const count = nodes.length;
+        const targetExact = (nodes.includes(targetEl) && count >= 2) ? 1 : 0;
+        const repeatScore = count >= 2 ? Math.min(count / 24, 1) : 0.02;
+        const tooGenericPenalty = count > 300 ? Math.min((count - 300) / 300, 1) : 0;
+        return {
+            coverage: repeatScore,
+            precision: targetExact,
+            ambiguityPenalty: tooGenericPenalty,
+            targetExact,
+            count
+        };
+    }
+
+    let tilesWith = 0, exact = 0, ambiguous = 0;
+    for (const t of tiles.slice(0, 80)) {
+        let count = 0;
+        try {
+            if (selector === ':scope') count = 1;
+            else {
+                if (t.matches?.(selector)) count++;
+                count += t.querySelectorAll(selector).length;
+            }
+        } catch { return null; }
+        if (count > 0) tilesWith++;
+        if (count === 1) exact++;
+        if (count > 1) ambiguous++;
+    }
+    const limit = Math.min(tiles.length, 80);
+    const coverage = tiles.length ? tilesWith / limit : 0;
+    const precision = tiles.length ? exact / limit : 0;
+    const ambiguityPenalty = ambiguous / Math.max(1, limit);
+    let targetExact = 0;
+    try {
+        targetExact = pickerFindInTile(root, selector) === targetEl ? 1 : 0;
+    } catch { }
+    return { coverage, precision, ambiguityPenalty, targetExact };
+}
+
+function pickerRankCandidates(candidates, tiles, targetEl, root) {
+    return candidates.map(c => {
+        const score = pickerScoreCandidate(c.selector, tiles, targetEl, root);
+        if (!score) return null;
+        const rank = score.targetExact * 1000 + score.coverage * 100 + score.precision * 30 - score.ambiguityPenalty * 45;
+        return { ...c, ...score, rank };
+    }).filter(Boolean).sort((a, b) => b.rank - a.rank).slice(0, 7);
+}
+
+function pickerGetPath(el, root) {
+    const arr = [];
+    let cur = el;
+    let guard = 0;
+    while (cur && cur.nodeType === 1 && guard < 10) {
+        arr.push(cur);
+        if (cur === root) break;
+        cur = cur.parentElement;
+        guard++;
+    }
+    return arr;
+}
+
+function pickerRemoveChoice() {
+    document.getElementById('ss-picker-choice')?.remove();
+}
+
+function pickerShowChoice({ field, clickedEl, tileRoot, candidates, onChoose, onAbort }) {
+    pickerRemoveChoice();
+    const box = document.createElement('div');
+    box.id = 'ss-picker-choice';
+    box.style.cssText = `position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(760px,calc(100vw - 30px));max-height:min(78vh,760px);
+        background:#fff;border-radius:14px;box-shadow:0 18px 70px rgba(0,0,0,.42);z-index:2147483647;font-family:sans-serif;color:#263238;
+        display:flex;flex-direction:column;overflow:hidden;`;
+
+    const head = document.createElement('div');
+    head.style.cssText = 'padding:12px 14px;background:#263238;color:#fff;display:flex;align-items:center;gap:10px;';
+    head.innerHTML = `<span style="font-size:18px">🧩</span><div style="flex:1"><div style="font-weight:700;font-size:13px">Выберите элемент и селектор</div><div style="font-size:10px;opacity:.72">Можно подняться по дереву от случайно попавшего во вложенный тег</div></div>`;
+    const x = document.createElement('button'); x.textContent = '✕';
+    x.style.cssText = 'background:none;border:0;color:#fff;font-size:16px;cursor:pointer;padding:2px 5px;';
+    x.onclick = () => { pickerRemoveChoice(); try { onAbort?.(); } catch { } };
+    head.appendChild(x); box.appendChild(head);
+
+    const main = document.createElement('div');
+    main.style.cssText = 'display:grid;grid-template-columns:1fr 1.35fr;gap:12px;padding:12px;overflow:auto;';
+    box.appendChild(main);
+
+    const left = document.createElement('div');
+    left.style.cssText = 'min-width:0;';
+    const lt = document.createElement('div'); lt.textContent = '🌳 Дерево карточки'; lt.style.cssText='font-weight:700;font-size:11px;margin-bottom:7px;'; left.appendChild(lt);
+    const path = pickerGetPath(clickedEl, tileRoot);
+    path.forEach((node, idx) => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.textContent = (idx === 0 ? '🎯 ' : '') + pickerElLabel(node);
+        row.title = pickerElLabel(node);
+        row.style.cssText = `display:block;width:100%;text-align:left;padding:7px 8px;margin:3px 0;border:1px solid ${node===clickedEl?'#2196F3':'#e3e7ea'};
+            border-radius:7px;background:${node===clickedEl?'#eef6ff':'#fff'};cursor:pointer;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;`;
+        if (idx > 0) row.style.paddingLeft = Math.min(8 + idx*10, 58) + 'px';
+        row.onclick = () => {
+            const tiles = field._tiles || [];
+            renderCandidates(node, tiles, row);
+        };
+        left.appendChild(row);
+    });
+    main.appendChild(left);
+
+    const right = document.createElement('div');
+    right.style.cssText = 'min-width:0;';
+    const rt = document.createElement('div'); rt.textContent = '🧠 Наиболее вероятные селекторы'; rt.style.cssText='font-weight:700;font-size:11px;margin-bottom:7px;'; right.appendChild(rt);
+    const list = document.createElement('div'); right.appendChild(list);
+    main.appendChild(right);
+
+    function renderCandidates(node, tiles, activeRow) {
+        left.querySelectorAll('button').forEach(b => { b.style.background='#fff'; b.style.borderColor='#e3e7ea'; });
+        activeRow.style.background='#eef6ff'; activeRow.style.borderColor='#2196F3';
+        list.innerHTML = '';
+        let effectiveTiles = tiles;
+        if (!effectiveTiles.length && field._tileSelector) {
+            try { effectiveTiles = [...document.querySelectorAll(field._tileSelector)]; } catch { }
+        }
+        const ranked = pickerRankCandidates(pickerBuildCandidates(node, tileRoot, field.key), effectiveTiles, node, tileRoot);
+        ranked.forEach((cand, i) => {
+            const b = document.createElement('button');
+            b.type='button';
+            b.style.cssText='display:block;width:100%;text-align:left;border:1px solid #e3e7ea;background:#fff;border-radius:8px;padding:8px 9px;margin:0 0 6px;cursor:pointer;';
+            const ok = Math.round(cand.coverage*100);
+            const precision = Math.round(cand.precision*100);
+            b.innerHTML = `<div style="display:flex;gap:6px;align-items:center"><span style="font-weight:700;color:${i===0?'#2e7d32':'#455a64'}">${i===0?'⭐':'#'+(i+1)}</span><code style="font-size:10px;word-break:break-all;flex:1">${cand.selector.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</code></div><div style="margin-top:4px;font-size:9px;color:#888">${cand.reason} · найден в ${ok}% карточек · без неоднозначности ${precision}%</div>`;
+            b.onclick = () => { pickerRemoveChoice(); onChoose(node, cand.selector); };
+            list.appendChild(b);
+        });
+        if (!ranked.length) {
+            const empty=document.createElement('div'); empty.textContent='Не удалось построить надёжный селектор. Его можно вписать вручную.'; empty.style.cssText='font-size:10px;color:#999;padding:10px;'; list.appendChild(empty);
+        }
+    }
+
+    // Восстановим селектор карточки/карточек для ранжирования. Передаём его через поле-заполнитель.
+    field._tileSelector = field._tileSelector || '';
+    renderCandidates(clickedEl, field._tiles || [], left.querySelector('button'));
+    document.body.appendChild(box);
 }
 
 // ── панель ──
@@ -2393,15 +2645,34 @@ function openSelectorPickerPanel(hooks) {
                 return;
             }
             hooks.minimize();
+            pickerRemoveChoice();
             pickBtn.textContent = '👆 Кликните на странице…';
             pickBtn.disabled = true;
-            pickerStartPicking(el => {
+
+            const finishButton = () => {
                 pickBtn.textContent = '🎯 Выбрать';
                 pickBtn.disabled = false;
-                if (field.key === 'tile') {
-                    const sel = pickerFindTileSelector(el);
-                    fieldEls.tile.input.value = sel;
-                } else {
+            };
+
+            pickerStartPicking({
+                onCancel: finishButton,
+                onPick: el => {
+                    if (field.key === 'tile') {
+                        const candidateField = { ...field, _tiles: [], _tileSelector: '' };
+                        pickerShowChoice({
+                            field: candidateField,
+                            clickedEl: el,
+                            tileRoot: null,
+                            onAbort: finishButton,
+                            onChoose: (node, sel) => {
+                                fieldEls.tile.input.value = sel;
+                                finishButton();
+                                revalidateAll();
+                            }
+                        });
+                        return;
+                    }
+
                     let targetEl = el;
                     if (field.key === 'link') targetEl = el.closest('a') || el;
                     const tileSel = getTileSelectorValue();
@@ -2409,19 +2680,31 @@ function openSelectorPickerPanel(hooks) {
                     try { tileRoot = targetEl.closest(tileSel); } catch { }
                     if (!tileRoot) {
                         hooks.notify('⚠️ Выбранный элемент не внутри карточки — кликните внутри товара', 'warning');
+                        finishButton();
                         return;
                     }
-                    const relSel = pickerBuildRelativeSelector(targetEl, tileRoot);
-                    if (field.multi) {
-                        const existing = pickerParseMultiline(fieldEls[field.key].input.value);
-                        const arr = Array.isArray(existing) ? existing : (existing ? [existing] : []);
-                        if (!arr.includes(relSel)) arr.push(relSel);
-                        fieldEls[field.key].input.value = arr.join('\n');
-                    } else {
-                        fieldEls[field.key].input.value = relSel;
-                    }
+                    let tiles = [];
+                    try { tiles = [...document.querySelectorAll(tileSel)]; } catch { }
+                    const candidateField = { ...field, _tiles: tiles, _tileSelector: tileSel };
+                    pickerShowChoice({
+                        field: candidateField,
+                        clickedEl: targetEl,
+                        tileRoot,
+                        onAbort: finishButton,
+                        onChoose: (node, sel) => {
+                            if (field.multi) {
+                                const existing = pickerParseMultiline(fieldEls[field.key].input.value);
+                                const arr = Array.isArray(existing) ? existing : (existing ? [existing] : []);
+                                if (!arr.includes(sel)) arr.push(sel);
+                                fieldEls[field.key].input.value = arr.join('\n');
+                            } else {
+                                fieldEls[field.key].input.value = sel;
+                            }
+                            finishButton();
+                            revalidateAll();
+                        }
+                    });
                 }
-                revalidateAll();
             });
         });
         labelRow.appendChild(pickBtn);
