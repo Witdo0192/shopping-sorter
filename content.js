@@ -90,7 +90,7 @@ function detectTilesHeuristic() {
         let cur = el.parentElement;
         let steps = 0;
         while (cur && cur.tagName !== 'BODY' && steps < 15) {
-            const hasLink = !!cur.querySelector('a[href]');
+            const hasLink = !!(cur.matches?.('a[href]') || cur.querySelector('a[href]'));
             const hasImg = !!cur.querySelector('img');
             // Достаточный признак карточки: есть ссылка + картинка, или ссылка + много детей
             if (hasLink && (hasImg || cur.children.length >= 3)) return cur;
@@ -143,7 +143,7 @@ function detectTilesHeuristic() {
         try { found = [...document.querySelectorAll(sel)]; } catch { continue; }
         if (found.length < 2) continue;
         // Большинство карточек должны содержать ссылку и цену
-        const withLink = found.filter(c => c.querySelector('a[href]')).length;
+        const withLink = found.filter(c => c.matches?.('a[href]') || c.querySelector('a[href]')).length;
         const withPrice = found.filter(c => PRICE_RE.test(c.textContent)).length;
         if (withLink < found.length * 0.5) continue;
         if (withPrice < found.length * 0.4) continue;
@@ -167,7 +167,7 @@ function detectTilesHeuristic() {
             const siblings = [...parent.children].filter(ch =>
                 ch !== cur &&
                 PRICE_RE.test(ch.textContent) &&
-                !!ch.querySelector('a[href]')
+                (ch.matches?.('a[href]') || !!ch.querySelector('a[href]'))
             );
             // Если родитель содержит ≥2 других карточек — он контейнер, cur = нужный tile
             if (siblings.length >= 2) return cur;
@@ -184,7 +184,7 @@ function detectTilesHeuristic() {
             try {
                 const liftedAll = [...document.querySelectorAll(liftedSel)];
                 if (liftedAll.length >= 2 &&
-                    liftedAll.filter(c => c.querySelector('a[href]')).length >= liftedAll.length * 0.5 &&
+                    liftedAll.filter(c => c.matches?.('a[href]') || c.querySelector('a[href]')).length >= liftedAll.length * 0.5 &&
                     liftedAll.filter(c => PRICE_RE.test(c.textContent)).length >= liftedAll.length * 0.4) {
                     tileSel = liftedSel;
                     tileCards = liftedAll;
@@ -829,6 +829,10 @@ function safeQuerySelector(context, sel) {
     for (const s of selectors) {
         if (!s) continue;
         try {
+            // ВАЖНО: selector может описывать сам корень карточки.
+            // querySelector() ищет только ПОТОМКОВ, поэтому сначала проверяем self,
+            // а уже затем ищем внутри.
+            if (context.matches?.(s)) return context;
             const el = context.querySelector(s);
             if (el) return el;
         } catch {
@@ -1956,7 +1960,10 @@ function pickerFindTileSelector(el) {
 
 // Селектор для элемента внутри карточки, относительно её корня
 function pickerBuildRelativeSelector(el, root) {
-    if (!root || el === root) return '';
+    // Если выбран сам корень карточки (например <a> является всей карточкой),
+    // нужен валидный селектор, который совпадает с root.
+    if (!root) return '';
+    if (el === root) return ':scope';
     const chain = [];
     let cur = el;
     let guard = 0;
@@ -1988,7 +1995,8 @@ function pickerValidateField(fieldKey, selectorText, tileSelector) {
         let val = null;
         for (const sel of (selectors.length ? selectors : [selectorText])) {
             try {
-                const found = t.querySelector(sel);
+                // Поддерживаем параметр, заданный на самой карточке.
+                const found = (t.matches?.(sel) ? t : t.querySelector(sel));
                 if (found) {
                     val = fieldKey === 'link' ? (found.getAttribute('href') || '') : (found.textContent || '').trim();
                     if (val) break;
@@ -2283,7 +2291,10 @@ function openSelectorPickerPanel(hooks) {
                         const found = [];
                         tiles.forEach(t => {
                             for (const s of selArr) {
-                                try { const f2 = t.querySelector(s); if (f2) { found.push(f2); break; } } catch { }
+                                try {
+                                    const f2 = t.matches?.(s) ? t : t.querySelector(s);
+                                    if (f2) { found.push(f2); break; }
+                                } catch { }
                             }
                         });
                         return found;
@@ -2851,7 +2862,7 @@ function createSortedProductsPopup(mode = 'asc') {
             while (cur.parentElement && cur.parentElement.tagName !== 'BODY') {
                 const parent = cur.parentElement;
                 const siblings = [...parent.children].filter(ch =>
-                    ch !== cur && PRICE_RE.test(ch.textContent) && !!ch.querySelector('a[href]')
+                    ch !== cur && PRICE_RE.test(ch.textContent) && (ch.matches?.('a[href]') || !!ch.querySelector('a[href]'))
                 );
                 if (siblings.length >= 2) return cur;
                 cur = parent;
