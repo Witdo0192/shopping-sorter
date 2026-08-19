@@ -1518,6 +1518,51 @@ function getSavedTileBodyHeight(cardScale) {
     return Math.round(150 * getSavedTileFontScale(cardScale));
 }
 
+// Выбирает именно основную фотографию товара, а не маленькую иконку/бейдж.
+// На некоторых сайтах первая <img> внутри карточки — это SVG-иконка акции,
+// поэтому простой querySelector('img') давал неправильную картинку в «Своём» стиле.
+function getBestProductImage(tile) {
+    if (!tile) return null;
+
+    const candidates = [...tile.querySelectorAll('img[src], img[data-src], img[data-url]')];
+    if (!candidates.length) return null;
+
+    const title = (getTileTitle(tile) || '').toLowerCase();
+    const scored = candidates.map((img, index) => {
+        const src = img.currentSrc || img.src || img.dataset?.src || img.dataset?.url || '';
+        const srcLower = String(src).toLowerCase();
+        const rect = img.getBoundingClientRect?.() || { width: 0, height: 0 };
+        const naturalArea = (img.naturalWidth || 0) * (img.naturalHeight || 0);
+        const renderedArea = Math.max(0, rect.width * rect.height);
+        let score = 0;
+
+        // Основное изображение обычно заметно крупнее иконок.
+        score += Math.log10(1 + Math.max(naturalArea, renderedArea * 100)) * 100;
+        if (naturalArea >= 120 * 120) score += 120;
+        if (renderedArea >= 120 * 80) score += 120;
+
+        // SVG/служебные картинки почти всегда являются иконками, а не фото товара.
+        if (/\.svg(?:[?#]|$)/i.test(srcLower) || srcLower.startsWith('data:image/svg')) score -= 500;
+
+        const inButton = !!img.closest('button, [role="button"]');
+        if (inButton) score -= 350;
+
+        const alt = (img.getAttribute('alt') || '').toLowerCase();
+        const imgTitle = (img.getAttribute('title') || '').toLowerCase();
+        if (title && (alt.includes(title) || title.includes(alt) && alt.length > 8)) score += 160;
+        if (alt.length > 8) score += 15;
+        if (imgTitle.length > 8) score += 10;
+
+        // Небольшие изображения, которые явно являются иконками, понижаем.
+        if (Math.max(rect.width, rect.height) < 70 && naturalArea < 70 * 70) score -= 180;
+
+        return { img, score, index };
+    });
+
+    scored.sort((a, b) => b.score - a.score || a.index - b.index);
+    return scored[0]?.img || null;
+}
+
 // Текст для строки «⭐ рейтинг · 💬 отзывы» — возвращает '' если данных нет
 function formatRatingReviewsDisplay(rating, reviews) {
     const parts = [];
@@ -1576,6 +1621,125 @@ function applySavedDataToTileEl(tileEl, data, currency) {
     }
 }
 
+
+// Стандартная (своя) карточка расширения для вкладки «Поиск».
+// Использует тот же стиль, что и вкладка «Сохранённые», но данные берёт
+// напрямую из живой карточки сайта — без сохранения товара.
+function createCustomSearchTile(tile, cardScale = 180) {
+    const key = getTileKey(tile) || '';
+    const title = getTileTitle(tile) || '—';
+    const price = getPrice(tile);
+    const rating = getRating(tile);
+    const reviews = getReviewsCount(tile);
+    const delivery = getDeliveryDate(tile);
+    const currency = detectCurrency();
+
+    let url = '';
+    if (SELECTORS) {
+        const linkEl = safeQuerySelector(tile, SELECTORS.link);
+        const href = linkEl?.getAttribute('href') || '';
+        try { url = new URL(href, window.location.origin).href; } catch { url = href; }
+    }
+
+    const escapeHtml = value => String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+    const imgEl = getBestProductImage(tile);
+    const imgSrc = imgEl?.currentSrc || imgEl?.src || imgEl?.dataset?.src || imgEl?.dataset?.url || '';
+    const priceDisplay = price < 99999999 ? `${price.toLocaleString('ru-RU')} ${currency}` : '—';
+    const ratingText = formatRatingReviewsDisplay(rating, reviews);
+    const deliveryText = formatDeliveryDisplay(delivery);
+
+    const root = document.createElement('div');
+    root.className = 'ss-tile ss-tile--search-custom';
+    root.dataset.ssKey = key;
+    root.dataset.ssTitle = title;
+    root.dataset.ssPrice = String(price);
+    root.dataset.ssRating = rating != null ? String(rating) : '';
+    root.dataset.ssReviews = reviews != null ? String(reviews) : '';
+    root.dataset.ssDelivery = delivery != null ? String(delivery) : '';
+    root.dataset.ssSite = window.location.hostname;
+    root.dataset.ssUrl = url;
+    root.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
+    root.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
+
+    const imgWrap = document.createElement('div');
+    imgWrap.className = 'ss-tile__img-wrap';
+    if (imgSrc) {
+        const img = document.createElement('img');
+        img.src = imgSrc;
+        img.alt = title;
+        img.loading = 'lazy';
+        if (url) {
+            const a = document.createElement('a');
+            a.href = url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.style.cssText = 'display:block; width:100%; height:100%;';
+            a.addEventListener('click', e => e.stopPropagation());
+            a.appendChild(img);
+            imgWrap.appendChild(a);
+        } else {
+            imgWrap.appendChild(img);
+        }
+    } else {
+        const noImg = document.createElement('div');
+        noImg.className = 'ss-tile__no-img';
+        noImg.textContent = '📦';
+        imgWrap.appendChild(noImg);
+    }
+    root.appendChild(imgWrap);
+
+    const body = document.createElement('div');
+    body.className = 'ss-tile__body';
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'ss-tile__title';
+    if (url) {
+        const titleLink = document.createElement('a');
+        titleLink.href = url;
+        titleLink.target = '_blank';
+        titleLink.rel = 'noopener noreferrer';
+        titleLink.textContent = title;
+        titleLink.style.cssText = 'color:inherit; text-decoration:none;';
+        titleLink.addEventListener('click', e => e.stopPropagation());
+        titleEl.appendChild(titleLink);
+    } else {
+        titleEl.textContent = title;
+    }
+    body.appendChild(titleEl);
+
+    const priceEl = document.createElement('div');
+    priceEl.className = 'ss-tile__price';
+    priceEl.textContent = priceDisplay;
+    body.appendChild(priceEl);
+
+    if (ratingText) {
+        const el = document.createElement('div');
+        el.className = 'ss-tile__rating';
+        el.textContent = ratingText;
+        body.appendChild(el);
+    }
+    if (deliveryText) {
+        const el = document.createElement('div');
+        el.className = 'ss-tile__delivery';
+        el.textContent = deliveryText;
+        body.appendChild(el);
+    }
+
+    const siteEl = document.createElement('div');
+    siteEl.className = 'ss-tile__site';
+    siteEl.textContent = window.location.hostname;
+    body.appendChild(siteEl);
+
+    root.appendChild(body);
+    return root;
+}
+
 async function buildNormalizedTileHtml(tile) {
     const key = getTileKey(tile);
     const title = getTileTitle(tile);
@@ -1586,8 +1750,8 @@ async function buildNormalizedTileHtml(tile) {
     const currency = detectCurrency();
 
     // ищем картинку и сохраняем в background IndexedDB асинхронно
-    const imgEl = tile.querySelector('img[src], img[data-src]');
-    const imgSrc = imgEl?.src || imgEl?.dataset?.src || imgEl?.dataset?.url || '';
+    const imgEl = getBestProductImage(tile);
+    const imgSrc = imgEl?.currentSrc || imgEl?.src || imgEl?.dataset?.src || imgEl?.dataset?.url || '';
     if (imgSrc && key) saveImageToBackground(key, imgSrc);
 
     // абсолютный URL
@@ -2531,6 +2695,19 @@ function createSortedProductsPopup(mode = 'asc') {
         #products-sorted-popup .ss-tile__site {
             font-size: calc(10px * var(--tile-font-scale, 1)); color: #aaa; margin-top: 2px;
         }
+        #products-sorted-popup .ss-tile--search-custom {
+            width: 100%; min-width: 0; height: 100%; box-sizing: border-box;
+            overflow: hidden;
+        }
+        #products-sorted-popup .ss-tile--search-custom .ss-tile__img-wrap {
+            height: var(--tile-img-height, 160px);
+        }
+        #products-sorted-popup .ss-tile--search-custom .ss-tile__img-wrap a {
+            width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+        }
+        #products-sorted-popup .ss-tile--search-custom .ss-tile__img-wrap img {
+            width: 100%; height: 100%; object-fit: contain;
+        }
     `;
     //     style.textContent += `
     //     #products-sorted-popup ${SELECTORS.link} {
@@ -2615,10 +2792,68 @@ function createSortedProductsPopup(mode = 'asc') {
     tabsRow.appendChild(tabSearch);
     tabsRow.appendChild(tabSaved);
 
+    // Стиль карточек во вкладке «Поиск»: сайт или свой стиль расширения.
+    let searchCardStyle = 'site';
+    const cardStyleWrap = document.createElement('div');
+    cardStyleWrap.style.cssText = 'display:flex; align-items:center; gap:3px; margin-left:2px; flex-shrink:0;';
+
+    const cardStyleLabel = document.createElement('span');
+    cardStyleLabel.textContent = 'Стиль:';
+    cardStyleLabel.style.cssText = 'font-size:11px; color:#888; margin-right:2px;';
+
+    const cardStyleSiteBtn = document.createElement('button');
+    cardStyleSiteBtn.textContent = '🌐 Сайт';
+    cardStyleSiteBtn.title = 'Показывать карточки в исходном стиле сайта';
+    cardStyleSiteBtn.style.cssText = 'padding:4px 7px; border:1px solid #2196F3; border-radius:5px; cursor:pointer; font-size:11px; background:#2196F3; color:#fff;';
+
+    const cardStyleOwnBtn = document.createElement('button');
+    cardStyleOwnBtn.textContent = '✨ Свой';
+    cardStyleOwnBtn.title = 'Показывать карточки в стиле расширения (как в «Сохранённых»)';
+    cardStyleOwnBtn.style.cssText = 'padding:4px 7px; border:1px solid #ddd; border-radius:5px; cursor:pointer; font-size:11px; background:#fff; color:#777;';
+
+    cardStyleWrap.appendChild(cardStyleLabel);
+    cardStyleWrap.appendChild(cardStyleSiteBtn);
+    cardStyleWrap.appendChild(cardStyleOwnBtn);
+
+    function updateCardStyleButtons() {
+        const siteActive = searchCardStyle === 'site';
+        cardStyleSiteBtn.style.background = siteActive ? '#2196F3' : '#fff';
+        cardStyleSiteBtn.style.color = siteActive ? '#fff' : '#777';
+        cardStyleSiteBtn.style.borderColor = siteActive ? '#2196F3' : '#ddd';
+        cardStyleOwnBtn.style.background = siteActive ? '#fff' : '#4CAF50';
+        cardStyleOwnBtn.style.color = siteActive ? '#777' : '#fff';
+        cardStyleOwnBtn.style.borderColor = siteActive ? '#ddd' : '#4CAF50';
+        cardStyleWrap.style.display = activeTab === 'search' ? 'flex' : 'none';
+    }
+
+    cardStyleSiteBtn.addEventListener('click', () => {
+        if (searchCardStyle === 'site') return;
+        searchCardStyle = 'site';
+        chrome.storage.local.set({ searchCardStyle });
+        updateCardStyleButtons();
+        if (activeTab === 'search') renderTiles(currentTiles);
+    });
+    cardStyleOwnBtn.addEventListener('click', () => {
+        if (searchCardStyle === 'custom') return;
+        searchCardStyle = 'custom';
+        chrome.storage.local.set({ searchCardStyle });
+        updateCardStyleButtons();
+        if (activeTab === 'search') renderTiles(currentTiles);
+    });
+
+    chrome.storage.local.get(['searchCardStyle'], d => {
+        if (d.searchCardStyle === 'custom' || d.searchCardStyle === 'site') {
+            searchCardStyle = d.searchCardStyle;
+            updateCardStyleButtons();
+            if (activeTab === 'search' && searchCardStyle === 'custom') renderTiles(currentTiles);
+        }
+    });
+
     let activeTab = 'search';
 
     function switchTab(tab) {
         activeTab = tab;
+        updateCardStyleButtons();
         if (tab === 'search') {
             // сбрасываем кэш групп — saved-вкладка могла изменить seenTiles
             _searchGroupCache = null;
@@ -3556,8 +3791,8 @@ function createSortedProductsPopup(mode = 'asc') {
         await Promise.all(saved.map(async item => {
             const liveTile = seenTiles.get(item.key);
             if (!liveTile) return;
-            const imgEl = liveTile.querySelector('img[src], img[data-src]');
-            const src = imgEl?.src || imgEl?.dataset?.src || '';
+            const imgEl = getBestProductImage(liveTile);
+            const src = imgEl?.currentSrc || imgEl?.src || imgEl?.dataset?.src || imgEl?.dataset?.url || '';
             if (!src || src.startsWith('data:')) return;
             const dataUrl = await saveImageToBackground(item.key, src, true);
             if (dataUrl) {
@@ -3641,6 +3876,7 @@ function createSortedProductsPopup(mode = 'asc') {
     toolBtnGroup.appendChild(hoverBtn);
 
     topRow.appendChild(tabsRow);
+    topRow.appendChild(cardStyleWrap);
     topRow.appendChild(counter);
     // topRow.appendChild(scaleWrap);
     topRow.appendChild(toolBtnGroup);
@@ -3728,6 +3964,8 @@ function createSortedProductsPopup(mode = 'asc') {
             cardScale = d.cardScale;
             scaleSlider.value = cardScale;
             productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
+            productsContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
+            productsContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
             savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
             savedContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
             savedContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
@@ -3750,6 +3988,8 @@ function createSortedProductsPopup(mode = 'asc') {
     scaleSlider.addEventListener('input', () => {
         cardScale = parseInt(scaleSlider.value);
         productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
+        productsContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
+        productsContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
         savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
         savedContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
         savedContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
@@ -4473,6 +4713,8 @@ function createSortedProductsPopup(mode = 'asc') {
 
     const productsContainer = document.createElement('div');
     productsContainer.className = 'products-grid';
+    productsContainer.style.setProperty('--tile-img-height', '160px');
+    productsContainer.style.setProperty('--tile-font-scale', '1');
 
     const savedContainer = document.createElement('div');
     savedContainer.className = 'products-grid saved-grid';
@@ -4932,8 +5174,8 @@ function createSortedProductsPopup(mode = 'asc') {
             valid.forEach(async item => {
                 const liveTile = seenTiles.get(item.key);
                 if (!liveTile) return;
-                const imgEl = liveTile.querySelector('img[src], img[data-src]');
-                const src = imgEl?.src || imgEl?.dataset?.src || '';
+                const imgEl = getBestProductImage(liveTile);
+                const src = imgEl?.currentSrc || imgEl?.src || imgEl?.dataset?.src || imgEl?.dataset?.url || '';
                 if (!src) return;
                 await saveImageToBackground(item.key, src, true);
                 const tileEl = savedContainer.querySelector(`.ss-tile[data-ss-key="${CSS.escape(item.key)}"]`);
@@ -6545,7 +6787,9 @@ function createSortedProductsPopup(mode = 'asc') {
                 wrap.appendChild(debugBadge);
             }
 
-            const clone = tile.cloneNode(true);
+            const clone = searchCardStyle === 'custom'
+                ? createCustomSearchTile(tile, cardScale)
+                : tile.cloneNode(true);
             const tileKey = getTileKey(tile);
             const tileIndex = tiles.indexOf(tile);
             const tileUrl = tile.dataset?.ssUrl || clone.dataset?.ssUrl || '';
@@ -6622,18 +6866,22 @@ function createSortedProductsPopup(mode = 'asc') {
                 wrap.setAttribute('data-tooltip', fullTitle);
             }
 
-            // Добавляем кликабельную ссылку на картинку
-            const linkEl = safeQuerySelector(clone, SELECTORS.link);
-            const imgEl = clone.querySelector('img');
-            if (linkEl && imgEl) {
-                const href = linkEl.getAttribute('href');
-                const a = document.createElement('a');
-                a.href = href;
-                a.target = '_blank';
-                a.rel = 'noopener';
-                a.style.cssText = 'display:block; pointer-events: auto !important;';
-                imgEl.parentNode.insertBefore(a, imgEl);
-                a.appendChild(imgEl);
+            // В режиме сайта используем исходную карточку; в своём стиле
+            // ссылки уже создаются внутри createCustomSearchTile().
+            if (searchCardStyle === 'site') {
+                // Добавляем кликабельную ссылку на картинку
+                const linkEl = safeQuerySelector(clone, SELECTORS.link);
+                const imgEl = clone.querySelector('img');
+                if (linkEl && imgEl) {
+                    const href = linkEl.getAttribute('href');
+                    const a = document.createElement('a');
+                    a.href = href;
+                    a.target = '_blank';
+                    a.rel = 'noopener';
+                    a.style.cssText = 'display:block; pointer-events: auto !important;';
+                    imgEl.parentNode.insertBefore(a, imgEl);
+                    a.appendChild(imgEl);
+                }
             }
 
             wrap.appendChild(clone);
