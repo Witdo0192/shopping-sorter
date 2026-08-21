@@ -8,35 +8,6 @@ let UNITS = null;
 
 const CURRENT_PAGE_LINK_SELECTOR = '__CURRENT_PAGE__';
 
-// Настройки бейджа цены/единицы (ppg-badge).
-let ppgBadgeVisible = true;
-let ppgBadgePosition = 'top-left';
-const PPG_BADGE_POSITIONS = {
-    'top-left':    { top: '8px', bottom: 'auto', left: '8px', right: 'auto' },
-    'top-right':   { top: '8px', bottom: 'auto', left: 'auto', right: '8px' },
-    'bottom-left': { top: 'auto', bottom: '8px', left: '8px', right: 'auto' },
-    'bottom-right':{ top: 'auto', bottom: '8px', left: 'auto', right: '8px' },
-};
-
-chrome.storage.local.get(['ppgBadgeVisible', 'ppgBadgePosition'], d => {
-    ppgBadgeVisible = d.ppgBadgeVisible !== false;
-    if (PPG_BADGE_POSITIONS[d.ppgBadgePosition]) ppgBadgePosition = d.ppgBadgePosition;
-});
-
-function applyPpgBadgeSettings(badge) {
-    if (!badge) return;
-    const pos = PPG_BADGE_POSITIONS[ppgBadgePosition] || PPG_BADGE_POSITIONS['top-left'];
-    badge.style.display = ppgBadgeVisible ? 'block' : 'none';
-    badge.style.top = pos.top;
-    badge.style.bottom = pos.bottom;
-    badge.style.left = pos.left;
-    badge.style.right = pos.right;
-}
-
-function updateAllPpgBadges() {
-    document.querySelectorAll('#products-sorted-popup .ppg-badge').forEach(applyPpgBadgeSettings);
-}
-
 function normalizeSelectorProfiles(config) {
     if (!config) return [];
     const raw = Array.isArray(config.cards) ? config.cards
@@ -48,6 +19,8 @@ function normalizeSelectorProfiles(config) {
             price: p?.price ?? '',
             title: p?.title ?? '',
             link: p?.link ?? '',
+            id: p?.id ?? '',
+            extras: Array.isArray(p?.extras) ? p.extras : [],
             reviews: p?.reviews ?? '',
             rating: p?.rating ?? '',
             delivery: p?.delivery ?? '',
@@ -64,6 +37,8 @@ function normalizeSelectorProfiles(config) {
         price: legacy.price ?? '',
         title: legacy.title ?? '',
         link: legacy.link ?? '',
+        id: legacy.id ?? '',
+        extras: Array.isArray(legacy.extras) ? legacy.extras : [],
         reviews: legacy.reviews ?? '',
         rating: legacy.rating ?? '',
         delivery: legacy.delivery ?? '',
@@ -71,7 +46,7 @@ function normalizeSelectorProfiles(config) {
     });
     extras.forEach(tile => profiles.push({
         name: `Карточка ${profiles.length + 1}`,
-        tile, price:'', title:'', link:'', reviews:'', rating:'', delivery:'', weight:''
+        tile, price:'', title:'', link:'', id:'', extras:[], reviews:'', rating:'', delivery:'', weight:''
     }));
     return profiles;
 }
@@ -119,8 +94,8 @@ async function loadSelectors() {
 
         function tryConfig(config) {
             const profiles = normalizeSelectorProfiles(config);
-            const working = [];
-            profiles.forEach((p, index) => {
+            if (!profiles.length) return null;
+            return profiles.map((p, index) => {
                 let best = null;
                 for (const sel of selectorValueArray(p.tile)) {
                     try {
@@ -128,9 +103,8 @@ async function loadSelectors() {
                         if (count && (!best || count > best.count)) best = { sel, count };
                     } catch { }
                 }
-                if (best) working.push({ ...p, tile: best.sel, _profileIndex: index });
+                return { ...p, tile: best?.sel || p.tile, _foundCount: best?.count || 0, _profileIndex: index };
             });
-            return working.length ? working : null;
         }
 
         for (const [name, config] of Object.entries(sites)) {
@@ -164,7 +138,7 @@ async function loadSelectors() {
         console.warn('⚠️ сайт не распознан:', hostname);
         SELECTOR_PROFILES = [];
         SELECTORS = {
-            tile:'', price:'', title:'', link:'', _broken:true,
+            tile:'', price:'', title:'', link:'', id:'', _broken:true,
             _siteName:hostname, _originalConfig:{tile:'',price:'',title:'',link:'',domains:[hostname]}
         };
         scheduleBreakCheck();
@@ -551,6 +525,14 @@ function checkSelectorWorks(sel, context) {
 
 function scheduleBreakCheck() {
     setTimeout(() => {
+        // Повторная проверка после позднего рендера SPA. Каждый профиль карточки проверяется независимо.
+        for (const p of SELECTOR_PROFILES) {
+            if (p && p._foundCount === 0) {
+                let best = null;
+                for (const sel of selectorValueArray(p.tile)) { try { const n=document.querySelectorAll(sel).length; if(n && (!best || n>best.count)) best={sel,count:n}; } catch {} }
+                if(best){ p.tile=best.sel; p._foundCount=best.count; }
+            }
+        }
         if (!SELECTORS) { window._tileCheckResult = { found: 0, broken: true }; return; }
 
         // SELECTORS.tile может быть массивом или строкой — нормализуем
@@ -594,16 +576,11 @@ function scheduleBreakCheck() {
 
         // Проверяем каждый селектор на реальной карточке
         const selectorStatus = {};
-        const statusFields = ['tile','price','title','link','reviews','rating','delivery','weight'];
-        for (const key of statusFields) {
-            const sels = selectorValueArray(orig[key]);
+        for (const [key, sels] of [['tile', tileSels], ['price', priceSels], ['title', titleSels], ['link', linkSels]]) {
             if (!sels.length) { selectorStatus[key] = 'missing'; continue; }
-            if (key === 'tile') { selectorStatus[key] = found > 0 ? 'ok' : 'broken'; continue; }
-            const works = sels.some(sel => {
-                if (!checkTile) return false;
-                if (sel === CURRENT_PAGE_LINK_SELECTOR) return true;
-                return !!findWithinTileOrSelf(checkTile, sel);
-            });
+            const works = key === 'tile'
+                ? found > 0
+                : sels.some(s => { try { return !!(checkTile || document).querySelector(s); } catch { return false; } });
             selectorStatus[key] = works ? 'ok' : 'broken';
         }
 
@@ -649,6 +626,15 @@ function scheduleBreakCheck() {
         };
         if (found === 0 && !SELECTORS._heuristic) tryHeuristicSelectors(SELECTORS);
     }, 3000);
+    [4200, 6500, 9000].forEach(delay => setTimeout(() => {
+        let changed = false;
+        for (const p of SELECTOR_PROFILES) {
+            if (!p || p._foundCount > 0) continue;
+            for (const sel of selectorValueArray(p.tile)) { try { const n=document.querySelectorAll(sel).length; if(n){p._foundCount=n; changed=true; break;} } catch {} }
+        }
+        if (changed) { collectTiles(); window._ssRefreshSearch?.(); }
+        updateLiveCounterBadge();
+    }, delay));
 }
 
 
@@ -694,6 +680,17 @@ function ensureLiveCounterEl() {
     return liveCounterEl;
 }
 
+function getCurrentDomTileCount() {
+    const profiles = SELECTOR_PROFILES.length ? SELECTOR_PROFILES : normalizeSelectorProfiles(SELECTORS);
+    const seen = new Set();
+    for (const profile of profiles || []) {
+        for (const sel of selectorValueArray(profile?.tile)) {
+            try { document.querySelectorAll(sel).forEach(el => seen.add(el)); } catch { }
+        }
+    }
+    return seen.size;
+}
+
 function updateLiveCounterBadge() {
     if (!liveCounterEnabled) {
         if (liveCounterEl) { liveCounterEl.remove(); liveCounterEl = null; }
@@ -703,9 +700,10 @@ function updateLiveCounterBadge() {
     const el = ensureLiveCounterEl();
     if (!el) return; // document.body ещё не готов — попробуем на следующем вызове
     const rejectedCount = lastRejectedTiles.length;
+    const currentDomCount = getCurrentDomTileCount();
     el.textContent = rejectedCount > 0
-        ? `🔎 Найдено: ${seenTiles.size} · ⚠️ отбраковано: ${rejectedCount}`
-        : `🔎 Найдено карточек: ${seenTiles.size}`;
+        ? `🔎 Всего: ${seenTiles.size} · сейчас: ${currentDomCount} · ⚠️ отбраковано: ${rejectedCount}`
+        : `🔎 Всего: ${seenTiles.size} · сейчас: ${currentDomCount}`;
     if (rejectedPanelEl) renderRejectedPanel(); // если панель открыта — обновляем её содержимое
 }
 
@@ -969,8 +967,46 @@ function getTileTitle(tile) {
     return null;
 }
 
+function extractConfiguredElementValue(el) {
+    if (!el) return '';
+    for (const attr of ['data-id','data-product-id','data-productid','data-sku','data-code','content','value']) {
+        const v = el.getAttribute?.(attr);
+        if (v) return String(v).trim();
+    }
+    if (el.id) return String(el.id).trim();
+    const text = (el.textContent || '').trim();
+    return text.length <= 120 ? text : '';
+}
+
+function getTileId(tile) {
+    if (!tile) return null;
+    if (tile.dataset.ssId) return tile.dataset.ssId;
+    for (const sel of profileFieldSelectors(tile, 'id')) {
+        const el = findWithinTileOrSelf(tile, sel);
+        const value = extractConfiguredElementValue(el);
+        if (value) { tile.dataset.ssId = value; return value; }
+    }
+    return null;
+}
+
+function getExtraTileAttributes(tile) {
+    const profile = getSelectorProfileForTile(tile);
+    const out = {};
+    for (const item of (profile?.extras || [])) {
+        const name = String(item?.name || '').trim();
+        const sel = item?.selector;
+        if (!name || !sel) continue;
+        const el = findWithinTileOrSelf(tile, sel);
+        if (!el) continue;
+        out[name] = extractConfiguredElementValue(el);
+    }
+    return out;
+}
+
 function getTileKey(tile) {
     if (tile.dataset.ssKey) return tile.dataset.ssKey;
+    const id = getTileId(tile);
+    if (id) { tile.dataset.ssKey = `id:${id}`; return tile.dataset.ssKey; }
     for (const sel of profileFieldSelectors(tile, 'link')) {
         if (sel === CURRENT_PAGE_LINK_SELECTOR) return window.location.pathname || '/';
         const link = findWithinTileOrSelf(tile, sel);
@@ -1107,39 +1143,38 @@ function collectTiles() {
                     return;
                 }
 
-                if (!seenTiles.has(key) || !isTileValid(seenTiles.get(key))) {
-                    if (isTileValid(tile)) {
-                        tile.querySelectorAll('img[data-url]').forEach(img => { img.src = img.dataset.url; });
+                const validNow = isTileValid(tile);
+                if (validNow) {
+                    // Важно: карточки SPA часто получают рейтинг/отзывы/цену уже ПОСЛЕ
+                    // первого появления. Поэтому обновляем сохранённую копию даже когда
+                    // такой ключ уже был найден ранее. Иначе поиск продолжал показывать
+                    // старую DOM-копию без дорисованных атрибутов.
+                    tile.querySelectorAll('img[data-url]').forEach(img => { img.src = img.dataset.url; });
+                    const oldClone = seenTiles.get(key);
+                    const shouldUpdate = !oldClone
+                        || !isTileValid(oldClone)
+                        || getRating(tile) !== getRating(oldClone)
+                        || getReviewsCount(tile) !== getReviewsCount(oldClone)
+                        || getDeliveryDate(tile) !== getDeliveryDate(oldClone)
+                        || getPrice(tile) !== getPrice(oldClone)
+                        || getTileTitle(tile) !== getTileTitle(oldClone);
+                    if (shouldUpdate) {
                         const clone = tile.cloneNode(true);
                         clone.style.width = '';
                         clone.style.marginRight = '';
                         TILE_PROFILE_MAP.set(clone, profile);
                         seenTiles.set(key, clone);
-                        newKeys.push(key);
-                    } else {
-                        const reasons = [];
-                        if (!getTileTitle(tile)) reasons.push('нет названия');
-                        if (getPrice(tile) === 99999999) reasons.push('нет цены');
-                        rejectedNow.push({
-                            tile,
-                            reasons: reasons.length ? reasons : ['не прошла проверку (неизвестная причина)'],
-                            snippet: getTileTitle(tile) || (tile.textContent || '').trim().slice(0, 60) || '(пусто)',
-                        });
+                        if (!oldClone) newKeys.push(key);
                     }
-                }
-
-                // Обновляем сохранённый снапшот уже существующей карточки.
-                // Некоторые SPA сначала создают карточку, а рейтинг/отзывы дорисовывают
-                // позже внутри того же DOM-узла. Если оставить старый clone, поиск будет
-                // видеть «нет рейтинга/отзывов», хотя в настройщике селектор уже работает.
-                if (seenTiles.has(key) && isTileValid(tile)) {
-                    const oldClone = seenTiles.get(key);
-                    const freshClone = tile.cloneNode(true);
-                    freshClone.style.width = '';
-                    freshClone.style.marginRight = '';
-                    TILE_PROFILE_MAP.set(freshClone, profile);
-                    seenTiles.set(key, freshClone);
-                    if (!newKeys.includes(key)) newKeys.push(key);
+                } else if (!seenTiles.has(key)) {
+                    const reasons = [];
+                    if (!getTileTitle(tile)) reasons.push('нет названия');
+                    if (getPrice(tile) === 99999999) reasons.push('нет цены');
+                    rejectedNow.push({
+                        tile,
+                        reasons: reasons.length ? reasons : ['не прошла проверку (неизвестная причина)'],
+                        snippet: getTileTitle(tile) || (tile.textContent || '').trim().slice(0, 60) || '(пусто)',
+                    });
                 }
 
                 watchTileImage(tile, key);
@@ -1798,7 +1833,6 @@ function createCustomSearchTile(tile, cardScale = 180) {
     root.dataset.ssDelivery = delivery != null ? String(delivery) : '';
     root.dataset.ssSite = window.location.hostname;
     root.dataset.ssUrl = url;
-    // Высота картинки масштабируется вместе с шириной карточки.
     root.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
     root.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
 
@@ -2194,6 +2228,7 @@ async function groupTilesByVisualSimilarity(tiles, getImgSrc) {
 const PICKER_FIELDS = [
     { key: 'tile', label: '🧩 Карточка (тайл)', color: '#2196F3', hint: 'Весь блок одного товара, повторяется в сетке', required: true, multi: false },
     { key: 'link', label: '🔗 Ссылка на товар', color: '#e91e63', hint: 'Обычно <a> с href', required: false, multi: false },
+    { key: 'id', label: '🆔 ID товара', color: '#3F51B5', hint: 'Отдельный идентификатор для защиты от дубликатов; можно указать элемент с data-id/id/value', required: false, multi: false },
     { key: 'title', label: '📝 Название', color: '#4CAF50', hint: '', required: false, multi: false },
     { key: 'price', label: '💰 Цена', color: '#FF9800', hint: 'Можно несколько вариантов — по одному на строку', required: false, multi: true },
     { key: 'rating', label: '⭐ Рейтинг', color: '#9C27B0', hint: '', required: false, multi: false },
@@ -2789,7 +2824,7 @@ function openSelectorPickerPanel(hooks) {
     const hostname = window.location.hostname;
     const cfg = hooks.currentConfig || {};
     let profiles = normalizeSelectorProfiles(cfg);
-    if (!profiles.length) profiles = [{ name:'Карточка 1', tile:'', price:'', title:'', link:'', reviews:'', rating:'', delivery:'', weight:'' }];
+    if (!profiles.length) profiles = [{ name:'Карточка 1', tile:'', price:'', title:'', link:'', id:'', extras:[], reviews:'', rating:'', delivery:'', weight:'' }];
 
     let activeProfileIndex = 0;
     let fieldEls = {};
@@ -2854,6 +2889,16 @@ function openSelectorPickerPanel(hooks) {
     fieldsWrap.style.cssText='display:flex;flex-direction:column;gap:9px;';
     body.appendChild(fieldsWrap);
 
+    const extrasBox=document.createElement('div');
+    extrasBox.style.cssText='border:1px solid #e3e7ea;border-radius:8px;padding:8px;background:#fafafa;';
+    const extrasHead=document.createElement('div');
+    extrasHead.style.cssText='display:flex;align-items:center;gap:6px;margin-bottom:7px;';
+    const extrasTitle=document.createElement('b'); extrasTitle.textContent='➕ Дополнительные атрибуты'; extrasTitle.style.cssText='font-size:11px;flex:1;';
+    const extrasAdd=document.createElement('button'); extrasAdd.type='button'; extrasAdd.textContent='＋'; extrasAdd.title='Добавить атрибут'; extrasAdd.style.cssText='width:26px;height:26px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;';
+    extrasHead.appendChild(extrasTitle); extrasHead.appendChild(extrasAdd); extrasBox.appendChild(extrasHead);
+    const extrasList=document.createElement('div'); extrasList.style.cssText='display:flex;flex-direction:column;gap:6px;'; extrasBox.appendChild(extrasList);
+    body.appendChild(extrasBox);
+
     const footer=document.createElement('div');
     footer.style.cssText='display:flex;gap:8px;padding:10px 14px;border-top:1px solid #eee;background:#fafafa;flex-shrink:0;';
     const saveBtn=document.createElement('button'); saveBtn.textContent='💾 Сохранить';
@@ -2865,11 +2910,28 @@ function openSelectorPickerPanel(hooks) {
     function cleanProfile(p, idx) {
         return {
             name: (p?.name || `Карточка ${idx+1}`).trim() || `Карточка ${idx+1}`,
-            tile: p?.tile ?? '', price:p?.price ?? '', title:p?.title ?? '', link:p?.link ?? '',
+            tile: p?.tile ?? '', price:p?.price ?? '', title:p?.title ?? '', link:p?.link ?? '', id:p?.id ?? '',
+            extras:Array.isArray(p?.extras) ? p.extras.filter(x => x && String(x.name||'').trim() && String(x.selector||'').trim()).map(x => ({name:String(x.name).trim(), selector:String(x.selector).trim()})) : [],
             reviews:p?.reviews ?? '', rating:p?.rating ?? '', delivery:p?.delivery ?? '', weight:p?.weight ?? ''
         };
     }
     profiles = profiles.map(cleanProfile);
+
+    function renderExtras(){
+        extrasList.innerHTML='';
+        const p=getActiveProfile();
+        (p?.extras||[]).forEach((x,idx)=>{
+            const row=document.createElement('div'); row.style.cssText='display:grid;grid-template-columns:90px 1fr 28px;gap:5px;align-items:center;';
+            const name=document.createElement('input'); name.value=x.name||''; name.placeholder='имя'; name.style.cssText='width:100%;box-sizing:border-box;font-size:10px;padding:5px;border:1px solid #ddd;border-radius:5px;';
+            const sel=document.createElement('textarea'); sel.value=x.selector||''; sel.rows=2; sel.placeholder='CSS-селектор'; sel.style.cssText='width:100%;box-sizing:border-box;font:10px monospace;padding:5px;border:1px solid #ddd;border-radius:5px;resize:vertical;';
+            const del=document.createElement('button'); del.textContent='✕'; del.title='Удалить'; del.style.cssText='height:28px;border:1px solid #ddd;border-radius:5px;background:#fff;color:#c62828;cursor:pointer;';
+            const sync=()=>{ x.name=name.value.trim(); x.selector=sel.value.trim(); profiles[activeProfileIndex].extras=p.extras; };
+            name.addEventListener('input',sync); sel.addEventListener('input',sync); del.onclick=()=>{p.extras.splice(idx,1);renderExtras();};
+            row.append(name,sel,del); extrasList.appendChild(row);
+        });
+        if(!(p?.extras||[]).length){const hint=document.createElement('div');hint.textContent='Например: sku → [data-sku], бренд → .brand';hint.style.cssText='font-size:10px;color:#999;';extrasList.appendChild(hint);}
+    }
+    extrasAdd.addEventListener('click',()=>{readUiIntoProfile();profiles[activeProfileIndex].extras.push({name:'Атрибут',selector:''});renderExtras();});
 
     function readUiIntoProfile() {
         if (!fieldEls.tile) return;
@@ -2915,9 +2977,10 @@ function openSelectorPickerPanel(hooks) {
 
         if(field.hint){const hint=document.createElement('div');hint.textContent=field.hint;hint.style.cssText='font-size:10px;color:#aaa;';row.appendChild(hint);}
 
-        let input;
-        if(field.multi){input=document.createElement('textarea');input.rows=2;input.style.cssText='width:100%;font-family:monospace;font-size:11px;padding:6px 8px;border:1px solid #ddd;border-radius:6px;resize:vertical;outline:none;box-sizing:border-box;';input.placeholder='По одному селектору на строку (запасные варианты)';}
-        else{input=document.createElement('input');input.type='text';input.style.cssText='width:100%;font-family:monospace;font-size:11px;padding:6px 8px;border:1px solid #ddd;border-radius:6px;outline:none;box-sizing:border-box;';}
+        let input=document.createElement('textarea');
+        input.rows=field.multi?3:2;
+        input.style.cssText='width:100%;font-family:monospace;font-size:11px;line-height:1.35;padding:6px 8px;border:1px solid #ddd;border-radius:6px;resize:vertical;outline:none;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;';
+        input.placeholder=field.multi?'По одному селектору на строку (запасные варианты)':field.placeholder||'CSS-селектор';
         row.appendChild(input);
 
         let modeSelect=null;
@@ -2951,7 +3014,17 @@ function openSelectorPickerPanel(hooks) {
                 onCancel:finish,
                 onPick:el=>{
                     if(field.key==='tile'){
-                        pickerShowChoice({field:{...field,_tiles:[],_tileSelector:''},clickedEl:el,tileRoot:null,onAbort:finish,
+                        const PRICE_RE = /\d[\d\s\u00A0.,]*[\s\u00A0]*(?:[₽$€£¥₺₴₸]|руб(?:лей|ля|ль)?\.?|тенге|сом|драм|лари|манат|тг\.?|грн\.?)|(?:[₽$€£¥₺₴₸]|руб(?:лей|ля|ль)?\.?|тенге|сом|драм|лари|манат|тг\.?|грн\.?)[\s\u00A0]*\d/i;
+                        function isCardLikeNode(node){
+                            if(!node || node.nodeType!==1) return false;
+                            const hasLink=!!(node.matches?.('a[href]')||node.querySelector?.('a[href]'));
+                            const hasImg=!!node.querySelector?.('img');
+                            return hasLink && (hasImg || node.children.length>=3) && PRICE_RE.test(node.textContent||'');
+                        }
+                        let root=el;
+                        for(let i=0;i<12 && root && root!==document.body;i++){ if(isCardLikeNode(root)) break; root=root.parentElement; }
+                        if(!root || root===document.body) root=el.parentElement||el;
+                        pickerShowChoice({field:{...field,_tiles:[] ,_tileSelector:''},clickedEl:el,tileRoot:root,onAbort:finish,
                             onChoose:(node,sel)=>{profiles[activeProfileIndex].tile=sel;fieldEls.tile.input.value=sel;finish();revalidateAll();renderTabs();}});
                         return;
                     }
@@ -3026,6 +3099,7 @@ function openSelectorPickerPanel(hooks) {
         activeLinkMode=p.link===CURRENT_PAGE_LINK_SELECTOR?'current':'selector';
         if(fieldEls.link?.modeSelect) linkModeUpdate(activeLinkMode);
         renderTabs();
+        renderExtras();
         revalidateAll();
     }
 
@@ -3110,10 +3184,6 @@ function openSelectorPickerPanel(hooks) {
 function createSortedProductsPopup(mode = 'asc') {
     document.getElementById('products-sorted-popup')?.remove();
     document.getElementById('shopper-sorter-style')?.remove();
-
-    // Пока открыто основное окно расширения — скрываем плашку счётчика,
-    // чтобы не дублировать информацию и не перекрывать интерфейс
-    if (liveCounterEl) liveCounterEl.style.display = 'none';
 
     const noSearchTiles = seenTiles.size === 0;
 
@@ -3304,7 +3374,7 @@ function createSortedProductsPopup(mode = 'asc') {
     tabsRow.appendChild(tabSearch);
     tabsRow.appendChild(tabSaved);
 
-    // Стиль карточек во вкладке «Поиск»: сайт или упрощённый стиль расширения.
+    // Стиль карточек во вкладке «Поиск»: сайт или свой стиль расширения.
     let searchCardStyle = 'site';
     const cardStyleWrap = document.createElement('div');
     cardStyleWrap.style.cssText = 'display:flex; align-items:center; gap:3px; margin-left:2px; flex-shrink:0;';
@@ -3319,8 +3389,8 @@ function createSortedProductsPopup(mode = 'asc') {
     cardStyleSiteBtn.style.cssText = 'padding:4px 7px; border:1px solid #2196F3; border-radius:5px; cursor:pointer; font-size:11px; background:#2196F3; color:#fff;';
 
     const cardStyleOwnBtn = document.createElement('button');
-    cardStyleOwnBtn.textContent = '✨ Упрощённый';
-    cardStyleOwnBtn.title = 'Показывать карточки в упрощённом стиле расширения (как в «Сохранённых»)';
+    cardStyleOwnBtn.textContent = '✨ Свой';
+    cardStyleOwnBtn.title = 'Показывать карточки в стиле расширения (как в «Сохранённых»)';
     cardStyleOwnBtn.style.cssText = 'padding:4px 7px; border:1px solid #ddd; border-radius:5px; cursor:pointer; font-size:11px; background:#fff; color:#777;';
 
     cardStyleWrap.appendChild(cardStyleLabel);
@@ -4379,77 +4449,11 @@ function createSortedProductsPopup(mode = 'asc') {
         });
     });
 
-    // Обновление атрибутов карточек — вручную, когда сайт дорисовал рейтинг/отзывы позже.
-    const refreshAttrsBtn = document.createElement('button');
-    refreshAttrsBtn.textContent = '🔄';
-    refreshAttrsBtn.title = 'Повторно считать атрибуты карточек (рейтинг, отзывы, цена и т.д.)';
-    refreshAttrsBtn.style.cssText = `
-        padding: 6px 10px; border: 1px solid #ddd; border-radius: 6px;
-        cursor: pointer; font-size: 13px; background: transparent; color: #999;
-    `;
-    refreshAttrsBtn.addEventListener('click', async () => {
-        refreshAttrsBtn.textContent = '⏳';
-        refreshAttrsBtn.disabled = true;
-        try {
-            collectTiles();
-            await new Promise(r => setTimeout(r, 80));
-            currentTiles = [...seenTiles.values()];
-            updatePricePlaceholders(currentTiles);
-            applyFilters();
-            showNotification('✅ Атрибуты карточек обновлены');
-        } catch (e) {
-            showNotification('⚠️ Не удалось обновить атрибуты', 'warning');
-        } finally {
-            refreshAttrsBtn.textContent = '🔄';
-            refreshAttrsBtn.disabled = false;
-        }
-    });
-
-    const badgeSettingsBtn = document.createElement('button');
-    badgeSettingsBtn.textContent = '🏷️';
-    badgeSettingsBtn.title = 'Настройка бейджа цены за единицу';
-    badgeSettingsBtn.style.cssText = refreshAttrsBtn.style.cssText;
-    badgeSettingsBtn.addEventListener('click', () => {
-        const old = document.getElementById('ss-ppg-settings-menu');
-        if (old) { old.remove(); return; }
-        const menu = document.createElement('div');
-        menu.id = 'ss-ppg-settings-menu';
-        menu.style.cssText = `position:fixed; left:58px; top:50%; transform:translateY(-50%); z-index:2147483647;
-            background:#fff; border:1px solid #ddd; border-radius:10px; box-shadow:0 8px 28px rgba(0,0,0,.22);
-            padding:10px; width:190px; font:12px sans-serif; color:#333;`;
-        const title = document.createElement('div');
-        title.textContent = '🏷️ Бейдж цены/ед.';
-        title.style.cssText = 'font-weight:700;margin-bottom:8px;';
-        menu.appendChild(title);
-        const visibleRow = document.createElement('label');
-        visibleRow.style.cssText = 'display:flex;align-items:center;gap:7px;margin-bottom:9px;cursor:pointer;';
-        const cb = document.createElement('input'); cb.type='checkbox'; cb.checked=ppgBadgeVisible;
-        cb.onchange=()=>{ ppgBadgeVisible=cb.checked; chrome.storage.local.set({ppgBadgeVisible}); updateAllPpgBadges(); };
-        visibleRow.appendChild(cb); visibleRow.appendChild(document.createTextNode('Показывать бейдж'));
-        menu.appendChild(visibleRow);
-        const posLabel=document.createElement('div'); posLabel.textContent='Угол области картинки:'; posLabel.style.cssText='font-size:11px;color:#777;margin-bottom:5px;'; menu.appendChild(posLabel);
-        const posGrid=document.createElement('div'); posGrid.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:5px;';
-        [
-            ['top-left','↖'],['top-right','↗'],['bottom-left','↙'],['bottom-right','↘']
-        ].forEach(([pos,icon])=>{
-            const b=document.createElement('button'); b.type='button'; b.textContent=icon; b.title=pos;
-            b.style.cssText=`padding:6px;border:1px solid ${ppgBadgePosition===pos?'#2196F3':'#ddd'};border-radius:6px;background:${ppgBadgePosition===pos?'#eef6ff':'#fff'};cursor:pointer;font-size:16px;`;
-            b.onclick=()=>{ ppgBadgePosition=pos; chrome.storage.local.set({ppgBadgePosition}); updateAllPpgBadges(); menu.querySelectorAll('[data-ppg-pos]').forEach(x=>{x.style.borderColor=x.dataset.ppgPos===pos?'#2196F3':'#ddd';x.style.background=x.dataset.ppgPos===pos?'#eef6ff':'#fff';}); };
-            b.dataset.ppgPos=pos; posGrid.appendChild(b);
-        });
-        menu.appendChild(posGrid);
-        document.body.appendChild(menu);
-        const close=ev=>{ if(!menu.contains(ev.target)&&ev.target!==badgeSettingsBtn){menu.remove();document.removeEventListener('mousedown',close);} };
-        setTimeout(()=>document.addEventListener('mousedown',close),0);
-    });
-
     toolBtnGroup.appendChild(refreshSearchImgBtn);
     toolBtnGroup.appendChild(refreshSavedImgBtn);
-    toolBtnGroup.appendChild(refreshAttrsBtn);
     toolBtnGroup.appendChild(diagBtn);
     toolBtnGroup.appendChild(debuggerBtn);
     toolBtnGroup.appendChild(pickerBtn);
-    toolBtnGroup.appendChild(badgeSettingsBtn);
     toolBtnGroup.appendChild(debugBtn);
     toolBtnGroup.appendChild(hoverBtn);
 
@@ -4544,7 +4548,6 @@ function createSortedProductsPopup(mode = 'asc') {
             productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
             productsContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
             productsContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
-            productsContainer.querySelectorAll('.ss-tile--search-custom').forEach(el => el.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px'));
             savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
             savedContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
             savedContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
@@ -4569,7 +4572,6 @@ function createSortedProductsPopup(mode = 'asc') {
         productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
         productsContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
         productsContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
-        productsContainer.querySelectorAll('.ss-tile--search-custom').forEach(el => el.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px'));
         savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
         savedContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
         savedContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
@@ -6305,8 +6307,7 @@ function createSortedProductsPopup(mode = 'asc') {
                         : '';
                     badge.innerHTML = `${ppg.value.toFixed(2)} ${priceLabel}${weightLabel ? `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">${weightLabel}</span>` : ''}`;
                     badge.style.whiteSpace = 'pre';
-                    applyPpgBadgeSettings(badge);
-wrap.appendChild(badge);
+                    wrap.appendChild(badge);
                 }
 
                 // ppg-debug
@@ -6845,19 +6846,7 @@ wrap.appendChild(badge);
     });
 
     // ─── Toast-уведомление ─────────────────────────────────────────────────────
-    // Основные служебные кнопки вынесены в компактную панель слева от окна.
-    toolBtnGroup.style.cssText = `position:absolute;
-        left:max(4px, calc((100vw - min(95vw, 1400px))/2 - 48px)); top:50%; transform:translateY(-50%);
-        display:flex; flex-direction:column; align-items:center; gap:5px; padding:6px;
-        background:rgba(255,255,255,.96); border:1px solid #ddd; border-radius:10px;
-        box-shadow:0 6px 18px rgba(0,0,0,.18); z-index:2147483646;`;
-    toolBtnGroup.querySelectorAll('button').forEach(b => {
-        b.style.width='34px'; b.style.height='34px'; b.style.padding='0'; b.style.margin='0';
-    });
-
     overlay.appendChild(popup);
-    // Перемещаем боковую панель из шапки в overlay, чтобы она не обрезалась overflow:hidden окна.
-    overlay.appendChild(toolBtnGroup);
     document.body.appendChild(overlay);
 
     // Кастомный тултип для названий карточек
@@ -7339,7 +7328,6 @@ wrap.appendChild(badge);
                     : '';
                 badge.innerHTML = `${ppg.value.toFixed(2)} ${priceLabel}${weightLabel ? `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">${weightLabel}</span>` : ''}`;
                 badge.style.whiteSpace = 'pre';
-                applyPpgBadgeSettings(badge);
                 wrap.appendChild(badge);
             }
 
@@ -7589,18 +7577,8 @@ wrap.appendChild(badge);
     function restorePopup() {
         if (!isMinimized) return;
         isMinimized = false;
-        document.body.style.position = 'fixed';
-        document.body.style.top = `-${scrollY}px`;
-        document.body.style.width = '100%';
-        // Явно возвращаем flex-центрирование, чтобы после сворачивания/разворачивания
-        // окно не «прилипало» к левому верхнему углу.
-        overlay.style.display = 'flex';
-        overlay.style.justifyContent = 'center';
-        overlay.style.alignItems = 'center';
-        popup.style.position = 'relative';
-        popup.style.left = 'auto';
-        popup.style.top = 'auto';
-        popup.style.margin = '0';
+        document.body.style.cssText += `position:fixed;top:-${scrollY}px;width:100%;`;
+        overlay.style.display = '';
         miniBar.style.display = 'none';
         minimizeBtn.textContent = '— Свернуть';
     }
@@ -7648,16 +7626,11 @@ async function init() {
     // отрисованными» и isTileValid() их забракует.
     let mutationTimer = null;
     const observer = new MutationObserver((mutations) => {
-        // Динамические сайты часто меняют текст/атрибуты уже существующего узла
-        // (рейтинг, отзывы, цена), не добавляя новый DOM-элемент. Отслеживаем и эти случаи.
-        if (!mutations.some(m => m.addedNodes.length > 0 || m.type === 'characterData' || m.type === 'attributes')) return;
+        if (!mutations.some(m => m.addedNodes.length > 0 || m.type === 'characterData' || (m.type === 'attributes' && ['class','style','src','srcset','data-src','data-id','data-product-id'].includes(m.attributeName)))) return;
         clearTimeout(mutationTimer);
-        mutationTimer = setTimeout(() => collectTiles(), 220);
+        mutationTimer = setTimeout(() => collectTiles(), 200);
     });
-    observer.observe(document.body, {
-        childList: true, subtree: true, characterData: true,
-        attributes: true, attributeFilter: ['class','style','title','aria-label','data-rating','data-reviews']
-    });
+    observer.observe(document.body, { childList: true, subtree: true });
 
     let scrollTimer = null;
     window.addEventListener('scroll', () => {
@@ -7670,7 +7643,7 @@ async function init() {
     // узла — без вставки новых DOM-элементов — поэтому MutationObserver с
     // childList не всегда это ловит. Периодический collectTiles() постепенно
     // «дособирает» такие карточки, не полагаясь на точный тайминг мутаций/скролла.
-    setInterval(() => collectTiles(), 2000);
+    setInterval(() => collectTiles(), 1800);
 }
 
 init();

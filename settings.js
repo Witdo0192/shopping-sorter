@@ -55,6 +55,7 @@ const FIELD_META = {
     price:    { label: 'Цена',            hint: 'Элемент с ценой внутри карточки', placeholder: 'span.price' },
     title:    { label: 'Название',        hint: 'Элемент с названием товара',     placeholder: 'span.product-name' },
     link:     { label: 'Ссылка',          hint: 'Ссылка (тег <a>)',               placeholder: 'a[href]' },
+    id:       { label: 'ID товара',        hint: 'Отдельный идентификатор для защиты от дублей; например [data-id] или .product-id', placeholder: '[data-product-id]' },
     reviews:  { label: 'Кол-во отзывов',  hint: 'Необязательно — для сортировки по отзывам', placeholder: 'span.reviews-count' },
     rating:   { label: 'Рейтинг',         hint: 'Необязательно — для сортировки по рейтингу', placeholder: 'span.rating' },
     delivery: { label: 'Дата доставки',   hint: 'Необязательно — для сортировки по дате доставки (напр. «18 августа», «завтра»)', placeholder: 'span.delivery-date' },
@@ -85,9 +86,14 @@ function makeSiteCard(siteKey, config) {
     domWrap.innerHTML = `<div class="field-label">Домены <span class="field-hint">— через запятую</span></div><input class="field-input" data-field="domains" value="${esc((config.domains||[]).join(', '))}" placeholder="myshop.ru, myshop.by">`;
     body.appendChild(domWrap);
 
+    const info = document.createElement('div');
+    info.style.cssText='font-size:11px;line-height:1.5;color:#555;background:#f5f7fa;border:1px solid #e5e9ef;border-radius:8px;padding:8px 10px;';
+    info.innerHTML='🧩 <b>Карточки ищутся независимо.</b> Конфигурация поддерживает несколько вариантов в <code>cards</code>: у каждого свой <code>tile</code> и свои атрибуты. <b>ID</b> задаёт приоритетный ключ для удаления дублей; ссылка больше не обязана быть идентификатором.';
+    body.appendChild(info);
+
     const fieldRow = document.createElement('div');
     fieldRow.className = 'field-row';
-    ['tile','price','title','link','reviews','rating','delivery','weight'].forEach(field => {
+    ['tile','id','price','title','link','reviews','rating','delivery','weight'].forEach(field => {
         const m = FIELD_META[field];
         const val = config[field];
         const arr = Array.isArray(val) ? val : (val ? [val] : ['']);
@@ -97,6 +103,31 @@ function makeSiteCard(siteKey, config) {
         fieldRow.appendChild(wrap);
     });
     body.appendChild(fieldRow);
+
+    if (Array.isArray(config.cards) && config.cards.length) {
+        const multiBox=document.createElement('div');
+        multiBox.style.cssText='margin-top:10px;border:1px solid #e3e7ea;border-radius:8px;padding:8px;background:#fafafa;';
+        const h=document.createElement('div'); h.style.cssText='font-weight:700;font-size:11px;margin-bottom:6px;'; h.textContent=`🧩 Варианты карточек (${config.cards.length})`; multiBox.appendChild(h);
+        config.cards.forEach((profile,idx)=>{
+            const tab=document.createElement('details'); tab.style.cssText='border:1px solid #e6e8ea;border-radius:6px;background:#fff;margin:5px 0;'; if(idx===0) tab.open=true;
+            const sum=document.createElement('summary'); sum.style.cssText='cursor:pointer;padding:6px 8px;font-size:11px;font-weight:600;'; sum.textContent=`${idx+1}. ${profile.name||`Карточка ${idx+1}`}`; tab.appendChild(sum);
+            const inner=document.createElement('div'); inner.style.cssText='padding:7px;display:grid;grid-template-columns:1fr 1fr;gap:7px;';
+            ['tile','id','price','title','link','reviews','rating','delivery','weight'].forEach(field=>{
+                const wrap=document.createElement('div'); wrap.style.gridColumn=field==='tile'?'1/-1':'';
+                const lab=document.createElement('div'); lab.style.cssText='font-size:10px;color:#666;margin-bottom:3px;'; lab.textContent=FIELD_META[field]?.label||field;
+                const ta=document.createElement('textarea'); ta.rows=2; ta.value=Array.isArray(profile[field])?profile[field].join('\n'):(profile[field]||''); ta.style.cssText='width:100%;box-sizing:border-box;resize:vertical;font:10px monospace;padding:5px;border:1px solid #ddd;border-radius:5px;';
+                ta.addEventListener('input',()=>{ const vals=ta.value.split('\n').map(x=>x.trim()).filter(Boolean); profile[field]=vals.length<=1?(vals[0]||''):vals; currentSites[siteKey].cards=config.cards; syncSitesJsonEditor(); markChanged(); });
+                wrap.append(lab,ta); inner.appendChild(wrap);
+            });
+            const ex=document.createElement('div'); ex.style.cssText='grid-column:1/-1;';
+            const exLab=document.createElement('div'); exLab.style.cssText='font-size:10px;color:#666;margin-bottom:3px;'; exLab.textContent='Доп. атрибуты (JSON: [{name,selector}]):';
+            const exTa=document.createElement('textarea'); exTa.rows=2; exTa.value=JSON.stringify(profile.extras||[]); exTa.style.cssText='width:100%;box-sizing:border-box;resize:vertical;font:10px monospace;padding:5px;border:1px solid #ddd;border-radius:5px;';
+            exTa.addEventListener('input',()=>{ try{ const v=JSON.parse(exTa.value||'[]'); profile.extras=Array.isArray(v)?v:[]; currentSites[siteKey].cards=config.cards; syncSitesJsonEditor(); markChanged(); }catch{} });
+            ex.append(exLab,exTa); inner.appendChild(ex);
+            tab.appendChild(inner); multiBox.appendChild(tab);
+        });
+        body.appendChild(multiBox);
+    }
 
     const actions = document.createElement('div');
     actions.className = 'site-actions';
@@ -167,7 +198,7 @@ function readCardValues(card, siteKey) {
         const vals = [...list.querySelectorAll('[data-fallback]')].map(i => i.value.trim()).filter(Boolean);
         return vals.length === 1 ? vals[0] : vals;
     }
-    currentSites[siteKey] = { ...currentSites[siteKey], domains, tile: getFallbacks('tile'), price: getFallbacks('price'), title: getFallbacks('title'), link: getFallbacks('link'), reviews: getFallbacks('reviews'), rating: getFallbacks('rating'), delivery: getFallbacks('delivery'), weight: getFallbacks('weight') };
+    currentSites[siteKey] = { ...currentSites[siteKey], domains, tile: getFallbacks('tile'), id: getFallbacks('id'), price: getFallbacks('price'), title: getFallbacks('title'), link: getFallbacks('link'), reviews: getFallbacks('reviews'), rating: getFallbacks('rating'), delivery: getFallbacks('delivery'), weight: getFallbacks('weight') };
 }
 
 document.getElementById('addSiteBtn').addEventListener('click', () => {
@@ -175,7 +206,7 @@ document.getElementById('addSiteBtn').addEventListener('click', () => {
     if (!name?.trim()) return;
     const key = name.trim().toLowerCase().replace(/\s+/g,'_');
     if (currentSites[key]) { showToast('Сайт уже существует', 'error'); return; }
-    currentSites[key] = { domains: [], tile: '', price: '', title: '', link: 'a[href]', reviews: '', rating: '', delivery: '', weight: '' };
+    currentSites[key] = { domains: [], cards:[{name:'Карточка 1',tile:'',id:'',price:'',title:'',link:'a[href]',reviews:'',rating:'',delivery:'',weight:'',extras:[]}], tile: '', id:'', price: '', title: '', link: 'a[href]', reviews: '', rating: '', delivery: '', weight: '' };
     renderSiteList(); syncSitesJsonEditor(); markChanged();
     const newCard = document.querySelector(`.site-card[data-key="${key}"]`);
     if (newCard) { newCard.classList.add('open'); newCard.scrollIntoView({ behavior: 'smooth' }); }
