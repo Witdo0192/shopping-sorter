@@ -3,17 +3,16 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('settings').addEventListener('click', () => {
         chrome.runtime.openOptionsPage();
     });
-
-    document.getElementById('selectorSettings').addEventListener('click', () => {
+    document.getElementById('selectors').addEventListener('click', () => {
         chrome.tabs.query({ active: true, currentWindow: true }, tabs => {
             const tab = tabs[0];
             if (!tab?.id) return;
-            chrome.tabs.sendMessage(tab.id, { action: 'openSelectorPicker' }, response => {
+            chrome.tabs.sendMessage(tab.id, { action: 'openSelectorPicker' }, () => {
                 if (chrome.runtime.lastError) {
                     status.textContent = '❌ Обновите страницу и попробуйте снова';
-                    return;
+                } else {
+                    window.close();
                 }
-                status.textContent = response?.success ? '🎯 Открыта настройка селекторов' : '⚠️ Не удалось открыть настройку';
             });
         });
     });
