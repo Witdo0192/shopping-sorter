@@ -19,8 +19,22 @@ async function loadSelectors() {
 
         function tryConfig(config) {
             const tiles = Array.isArray(config.tile) ? config.tile : [config.tile];
+            const extras = (Array.isArray(config.tileExtra) ? config.tileExtra : [config.tileExtra]).filter(Boolean);
             for (const tileSel of tiles) {
-                try { if (document.querySelector(tileSel)) return { ...config, tile: tileSel }; } catch { }
+                try {
+                    if (document.querySelector(tileSel)) {
+                        // независимые доп. варианты карточки (напр. отдельный шаблон «похожих товаров»)
+                        // объединяются с основным через CSS-список селекторов (OR), а не заменяют его —
+                        // так на странице захватываются оба вида карточек одновременно.
+                        const merged = extras.length ? [tileSel, ...extras].join(', ') : tileSel;
+                        return { ...config, tile: merged };
+                    }
+                } catch { }
+            }
+            // основной вариант не найден вовсе — но независимые варианты могут работать сами по себе
+            if (extras.length) {
+                const workingExtras = extras.filter(s => { try { return document.querySelector(s); } catch { return false; } });
+                if (workingExtras.length) return { ...config, tile: workingExtras.join(', ') };
             }
             return null;
         }
@@ -2444,57 +2458,73 @@ function pickerGetPath(el, root) {
 
 function pickerRemoveChoice() {
     document.getElementById('ss-picker-choice')?.remove();
+    pickerHideTreeHover();
+}
+
+let _pickerTreeHoverBox = null;
+function pickerShowTreeHover(el) {
+    pickerHideTreeHover();
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return;
+    _pickerTreeHoverBox = document.createElement('div');
+    _pickerTreeHoverBox.style.cssText = `position:fixed; left:${r.left}px; top:${r.top}px; width:${r.width}px; height:${r.height}px;
+        border:2px solid #ff5722; background:rgba(255,87,34,0.18); pointer-events:none; z-index:2147483647;
+        border-radius:3px; box-sizing:border-box;`;
+    document.body.appendChild(_pickerTreeHoverBox);
+}
+function pickerHideTreeHover() {
+    _pickerTreeHoverBox?.remove();
+    _pickerTreeHoverBox = null;
 }
 
 function pickerShowChoice({ field, clickedEl, tileRoot, candidates, onChoose, onAbort }) {
     pickerRemoveChoice();
     const box = document.createElement('div');
     box.id = 'ss-picker-choice';
-    box.style.cssText = `position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(760px,calc(100vw - 30px));max-height:min(78vh,760px);
+    box.style.cssText = `position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(880px,calc(100vw - 30px));max-height:min(78vh,780px);
         background:#fff;border-radius:14px;box-shadow:0 18px 70px rgba(0,0,0,.42);z-index:2147483647;font-family:sans-serif;color:#263238;
         display:flex;flex-direction:column;overflow:hidden;`;
 
     const head = document.createElement('div');
     head.style.cssText = 'padding:12px 14px;background:#263238;color:#fff;display:flex;align-items:center;gap:10px;';
-    head.innerHTML = `<span style="font-size:18px">🧩</span><div style="flex:1"><div style="font-weight:700;font-size:13px">Выберите элемент и селектор</div><div style="font-size:10px;opacity:.72">Можно подняться по дереву от случайно попавшего во вложенный тег</div></div>`;
+    head.innerHTML = `<span style="font-size:18px">🧩</span><div style="flex:1"><div style="font-weight:700;font-size:13px">Выберите элемент и селектор</div><div style="font-size:10px;opacity:.72">${tileRoot ? 'Наведите — подсветится на странице. Кликните — покажет варианты селекторов' : 'Можно подняться по дереву от случайно попавшего во вложенный тег'}</div></div>`;
     const x = document.createElement('button'); x.textContent = '✕';
     x.style.cssText = 'background:none;border:0;color:#fff;font-size:16px;cursor:pointer;padding:2px 5px;';
     x.onclick = () => { pickerRemoveChoice(); try { onAbort?.(); } catch { } };
     head.appendChild(x); box.appendChild(head);
 
     const main = document.createElement('div');
-    main.style.cssText = 'display:grid;grid-template-columns:1fr 1.35fr;gap:12px;padding:12px;overflow:auto;';
+    main.style.cssText = 'display:grid;grid-template-columns:1fr 1.35fr;gap:12px;padding:12px;overflow:hidden;min-height:0;';
     box.appendChild(main);
 
     const left = document.createElement('div');
-    left.style.cssText = 'min-width:0;';
-    const lt = document.createElement('div'); lt.textContent = '🌳 Дерево карточки'; lt.style.cssText='font-weight:700;font-size:11px;margin-bottom:7px;'; left.appendChild(lt);
-    const path = pickerGetPath(clickedEl, tileRoot);
-    path.forEach((node, idx) => {
-        const row = document.createElement('button');
-        row.type = 'button';
-        row.textContent = (idx === 0 ? '🎯 ' : '') + pickerElLabel(node);
-        row.title = pickerElLabel(node);
-        row.style.cssText = `display:block;width:100%;text-align:left;padding:7px 8px;margin:3px 0;border:1px solid ${node===clickedEl?'#2196F3':'#e3e7ea'};
-            border-radius:7px;background:${node===clickedEl?'#eef6ff':'#fff'};cursor:pointer;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;`;
-        if (idx > 0) row.style.paddingLeft = Math.min(8 + idx*10, 58) + 'px';
-        row.onclick = () => {
-            const tiles = field._tiles || [];
-            renderCandidates(node, tiles, row);
-        };
-        left.appendChild(row);
-    });
+    left.style.cssText = 'min-width:0; display:flex; flex-direction:column; min-height:0;';
+    const lt = document.createElement('div');
+    lt.textContent = tileRoot ? '🌳 Дерево карточки (наведите для подсветки)' : '🌳 Дерево карточки';
+    lt.style.cssText = 'font-weight:700;font-size:11px;margin-bottom:7px;flex-shrink:0;';
+    left.appendChild(lt);
+    const treeScroll = document.createElement('div');
+    treeScroll.style.cssText = 'overflow:auto; border:1px solid #eee; border-radius:8px; padding:4px; flex:1; min-height:0;';
+    left.appendChild(treeScroll);
     main.appendChild(left);
 
     const right = document.createElement('div');
-    right.style.cssText = 'min-width:0;';
-    const rt = document.createElement('div'); rt.textContent = '🧠 Наиболее вероятные селекторы'; rt.style.cssText='font-weight:700;font-size:11px;margin-bottom:7px;'; right.appendChild(rt);
-    const list = document.createElement('div'); right.appendChild(list);
+    right.style.cssText = 'min-width:0; display:flex; flex-direction:column; min-height:0;';
+    const rt = document.createElement('div'); rt.textContent = '🧠 Наиболее вероятные селекторы'; rt.style.cssText = 'font-weight:700;font-size:11px;margin-bottom:7px;flex-shrink:0;';
+    right.appendChild(rt);
+    const list = document.createElement('div'); list.style.cssText = 'overflow:auto; flex:1; min-height:0;'; right.appendChild(list);
     main.appendChild(right);
 
-    function renderCandidates(node, tiles, activeRow) {
-        left.querySelectorAll('button').forEach(b => { b.style.background='#fff'; b.style.borderColor='#e3e7ea'; });
-        activeRow.style.background='#eef6ff'; activeRow.style.borderColor='#2196F3';
+    let activeRow = null;
+    function markActive(row, node) {
+        if (activeRow) { activeRow.style.background = '#fff'; activeRow.style.borderColor = '#e3e7ea'; activeRow.style.fontWeight = ''; }
+        row.style.background = '#eef6ff'; row.style.borderColor = '#2196F3'; row.style.fontWeight = '700';
+        activeRow = row;
+    }
+
+    function renderCandidates(node, tiles, row) {
+        if (row) markActive(row, node);
         list.innerHTML = '';
         let effectiveTiles = tiles;
         if (!effectiveTiles.length && field._tileSelector) {
@@ -2503,22 +2533,99 @@ function pickerShowChoice({ field, clickedEl, tileRoot, candidates, onChoose, on
         const ranked = pickerRankCandidates(pickerBuildCandidates(node, tileRoot, field.key), effectiveTiles, node, tileRoot);
         ranked.forEach((cand, i) => {
             const b = document.createElement('button');
-            b.type='button';
-            b.style.cssText='display:block;width:100%;text-align:left;border:1px solid #e3e7ea;background:#fff;border-radius:8px;padding:8px 9px;margin:0 0 6px;cursor:pointer;';
-            const ok = Math.round(cand.coverage*100);
-            const precision = Math.round(cand.precision*100);
-            b.innerHTML = `<div style="display:flex;gap:6px;align-items:center"><span style="font-weight:700;color:${i===0?'#2e7d32':'#455a64'}">${i===0?'⭐':'#'+(i+1)}</span><code style="font-size:10px;word-break:break-all;flex:1">${cand.selector.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</code></div><div style="margin-top:4px;font-size:9px;color:#888">${cand.reason} · найден в ${ok}% карточек · без неоднозначности ${precision}%</div>`;
+            b.type = 'button';
+            b.style.cssText = 'display:block;width:100%;text-align:left;border:1px solid #e3e7ea;background:#fff;border-radius:8px;padding:8px 9px;margin:0 0 6px;cursor:pointer;';
+            const ok = Math.round(cand.coverage * 100);
+            const precision = Math.round(cand.precision * 100);
+            b.innerHTML = `<div style="display:flex;gap:6px;align-items:center"><span style="font-weight:700;color:${i === 0 ? '#2e7d32' : '#455a64'}">${i === 0 ? '⭐' : '#' + (i + 1)}</span><code style="font-size:10px;word-break:break-all;flex:1">${cand.selector.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</code></div><div style="margin-top:4px;font-size:9px;color:#888">${cand.reason} · найден в ${ok}% карточек · без неоднозначности ${precision}%</div>`;
             b.onclick = () => { pickerRemoveChoice(); onChoose(node, cand.selector); };
             list.appendChild(b);
         });
         if (!ranked.length) {
-            const empty=document.createElement('div'); empty.textContent='Не удалось построить надёжный селектор. Его можно вписать вручную.'; empty.style.cssText='font-size:10px;color:#999;padding:10px;'; list.appendChild(empty);
+            const empty = document.createElement('div'); empty.textContent = 'Не удалось построить надёжный селектор. Его можно вписать вручную.'; empty.style.cssText = 'font-size:10px;color:#999;padding:10px;'; list.appendChild(empty);
         }
     }
 
-    // Восстановим селектор карточки/карточек для ранжирования. Передаём его через поле-заполнитель.
     field._tileSelector = field._tileSelector || '';
-    renderCandidates(clickedEl, field._tiles || [], left.querySelector('button'));
+
+    if (tileRoot) {
+        // ── полноценное дерево от контейнера карточки, как в devtools ──
+        const pathToTarget = new Set(pickerGetPath(clickedEl, tileRoot));
+
+        function buildNode(el, container, depth) {
+            const children = [...el.children];
+            const hasChildren = children.length > 0;
+
+            const row = document.createElement('div');
+            row.style.cssText = `display:flex; align-items:center; gap:2px; padding:3px 5px; margin:1px 0;
+                cursor:pointer; border-radius:6px; font-size:10.5px; border:1px solid #e3e7ea; background:#fff;
+                white-space:nowrap; overflow:hidden; text-overflow:ellipsis;`;
+            row.style.marginLeft = (depth * 13) + 'px';
+            row.title = pickerElLabel(el);
+
+            const toggle = document.createElement('span');
+            toggle.textContent = hasChildren ? '▸' : '·';
+            toggle.style.cssText = 'width:12px; flex-shrink:0; color:#90a4ae; user-select:none; display:inline-block; text-align:center;';
+            row.appendChild(toggle);
+
+            const labelSpan = document.createElement('span');
+            labelSpan.textContent = (el === clickedEl ? '🎯 ' : '') + pickerElLabel(el);
+            labelSpan.style.cssText = 'overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+            row.appendChild(labelSpan);
+
+            const childrenWrap = document.createElement('div');
+            childrenWrap.style.display = 'none';
+
+            let expanded = false;
+            let built = false;
+            function setExpanded(v) {
+                expanded = v;
+                if (hasChildren) toggle.textContent = v ? '▾' : '▸';
+                childrenWrap.style.display = v ? '' : 'none';
+                if (v && hasChildren && !built) {
+                    built = true;
+                    children.forEach(c => buildNode(c, childrenWrap, depth + 1));
+                }
+            }
+            if (hasChildren) {
+                toggle.addEventListener('click', e => { e.stopPropagation(); setExpanded(!expanded); });
+            }
+
+            row.addEventListener('mouseenter', () => pickerShowTreeHover(el));
+            row.addEventListener('mouseleave', () => pickerHideTreeHover());
+            row.addEventListener('click', () => renderCandidates(el, field._tiles || [], row));
+
+            container.appendChild(row);
+            container.appendChild(childrenWrap);
+
+            // авто-раскрываем путь до кликнутого элемента, чтобы сразу было видно где он
+            if (pathToTarget.has(el) && el !== clickedEl) setExpanded(true);
+            if (el === clickedEl) { markActive(row, el); }
+
+            return row;
+        }
+
+        buildNode(tileRoot, treeScroll, 0);
+        renderCandidates(clickedEl, field._tiles || [], null);
+    } else {
+        // ── карточка ещё не выбрана — нет контейнера для полного дерева, показываем путь предков ──
+        const path = pickerGetPath(clickedEl, tileRoot);
+        path.forEach((node, idx) => {
+            const rowBtn = document.createElement('button');
+            rowBtn.type = 'button';
+            rowBtn.textContent = (idx === 0 ? '🎯 ' : '') + pickerElLabel(node);
+            rowBtn.title = pickerElLabel(node);
+            rowBtn.style.cssText = `display:block;width:100%;text-align:left;padding:7px 8px;margin:3px 0;border:1px solid ${node === clickedEl ? '#2196F3' : '#e3e7ea'};
+                border-radius:7px;background:${node === clickedEl ? '#eef6ff' : '#fff'};cursor:pointer;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;`;
+            if (idx > 0) rowBtn.style.paddingLeft = Math.min(8 + idx * 10, 58) + 'px';
+            rowBtn.addEventListener('mouseenter', () => pickerShowTreeHover(node));
+            rowBtn.addEventListener('mouseleave', () => pickerHideTreeHover());
+            rowBtn.onclick = () => renderCandidates(node, field._tiles || [], rowBtn);
+            treeScroll.appendChild(rowBtn);
+        });
+        renderCandidates(clickedEl, field._tiles || [], treeScroll.querySelector('button'));
+    }
+
     document.body.appendChild(box);
 }
 
@@ -2580,14 +2687,24 @@ function openSelectorPickerPanel(hooks) {
 
     const fieldEls = {}; // key -> {input, status, previewBox, toggleBtn, pickBtn}
 
+    // Независимые доп. варианты карточки (напр. большая карточка товара + маленькие «похожие»).
+    // Каждый вариант — это отдельный CSS-селектор, который всегда объединяется (OR) с основным
+    // селектором карточки, а не заменяет его при неудаче — то есть работает независимо.
+    let extraTileSelectors = Array.isArray(cfg.tileExtra) ? [...cfg.tileExtra] : (cfg.tileExtra ? [cfg.tileExtra] : []);
+
     function getTileSelectorValue() {
+        const main = fieldEls.tile.input.value.trim();
+        const parts = [main, ...extraTileSelectors].filter(Boolean);
+        return parts.join(', ');
+    }
+    function getMainTileSelectorValue() {
         return fieldEls.tile.input.value.trim();
     }
 
     function revalidateField(key) {
         const f = fieldEls[key];
         const field = PICKER_FIELDS.find(x => x.key === key);
-        const selVal = field.multi ? pickerParseMultiline(f.input.value) : f.input.value.trim();
+        const selVal = key === 'tile' ? getTileSelectorValue() : (field.multi ? pickerParseMultiline(f.input.value) : f.input.value.trim());
         const res = pickerValidateField(key, selVal, getTileSelectorValue());
         if (res.error) {
             f.status.textContent = '⚠️ ' + res.error;
@@ -2795,6 +2912,108 @@ function openSelectorPickerPanel(hooks) {
 
         fieldEls[field.key] = { input, status, previewBox, toggleBtn, pickBtn, row };
         body.appendChild(row);
+
+        // ── независимые доп. варианты карточки (только у поля «Карточка») ──
+        if (field.key === 'tile') {
+            const extraWrap = document.createElement('div');
+            extraWrap.style.cssText = 'display:flex; flex-direction:column; gap:6px; padding:8px 0 10px; margin-top:-4px; border-bottom:1px solid #eee;';
+
+            const extraHint = document.createElement('div');
+            extraHint.innerHTML = '🧩 <b>Независимые варианты карточки</b> — если на странице есть карточки другой формы (например, большая карточка товара + маленькие «похожие»), добавьте их сюда. Они всегда ищутся вместе с основной, не заменяя её.';
+            extraHint.style.cssText = 'font-size:10px; color:#888; line-height:1.4;';
+            extraWrap.appendChild(extraHint);
+
+            const extraList = document.createElement('div');
+            extraList.style.cssText = 'display:flex; flex-direction:column; gap:4px;';
+            extraWrap.appendChild(extraList);
+
+            function renderExtraList() {
+                extraList.innerHTML = '';
+                extraTileSelectors.forEach((sel, idx) => {
+                    const line = document.createElement('div');
+                    line.style.cssText = 'display:flex; align-items:center; gap:4px;';
+                    const input2 = document.createElement('input');
+                    input2.type = 'text';
+                    input2.value = sel;
+                    input2.style.cssText = `flex:1; font-family:monospace; font-size:10.5px; padding:5px 7px;
+                        border:1px solid #ddd; border-radius:6px; outline:none; box-sizing:border-box;`;
+                    let dbTimer = null;
+                    input2.addEventListener('input', () => {
+                        extraTileSelectors[idx] = input2.value.trim();
+                        clearTimeout(dbTimer);
+                        dbTimer = setTimeout(revalidateAll, 300);
+                    });
+                    const eyeBtn = document.createElement('button');
+                    eyeBtn.textContent = '👁';
+                    eyeBtn.title = 'Подсветить совпадения этого варианта';
+                    eyeBtn.style.cssText = 'font-size:11px; padding:3px 6px; border-radius:5px; border:1px solid #ddd; background:#fff; color:#999; cursor:pointer; flex-shrink:0;';
+                    eyeBtn.addEventListener('click', () => {
+                        const hlKey = 'tileExtra_' + idx;
+                        if (_pickerActiveHighlights.has(hlKey)) {
+                            _pickerActiveHighlights.delete(hlKey);
+                            eyeBtn.style.background = '#fff'; eyeBtn.style.color = '#999'; eyeBtn.style.borderColor = '#ddd';
+                        } else {
+                            _pickerActiveHighlights.set(hlKey, {
+                                color: '#00bcd4',
+                                getEls: () => { try { return [...document.querySelectorAll(extraTileSelectors[idx])]; } catch { return []; } }
+                            });
+                            eyeBtn.style.background = '#00bcd4'; eyeBtn.style.color = '#fff'; eyeBtn.style.borderColor = '#00bcd4';
+                        }
+                        pickerEnsureScrollSync();
+                        pickerRedrawHighlights();
+                    });
+                    const removeBtn = document.createElement('button');
+                    removeBtn.textContent = '✕';
+                    removeBtn.title = 'Удалить этот вариант';
+                    removeBtn.style.cssText = 'font-size:11px; padding:3px 6px; border-radius:5px; border:1px solid #ddd; background:#fff; color:#e53935; cursor:pointer; flex-shrink:0;';
+                    removeBtn.addEventListener('click', () => {
+                        _pickerActiveHighlights.delete('tileExtra_' + idx);
+                        extraTileSelectors.splice(idx, 1);
+                        renderExtraList();
+                        pickerRedrawHighlights();
+                        revalidateAll();
+                    });
+                    line.appendChild(input2);
+                    line.appendChild(eyeBtn);
+                    line.appendChild(removeBtn);
+                    extraList.appendChild(line);
+                });
+            }
+            renderExtraList();
+
+            const addExtraBtn = document.createElement('button');
+            addExtraBtn.textContent = '🎯 Добавить независимый вариант карточки';
+            addExtraBtn.style.cssText = `font-size:10.5px; padding:5px 9px; border-radius:6px; border:1px dashed #999;
+                background:#fff; color:#666; cursor:pointer; font-weight:600; align-self:flex-start;`;
+            addExtraBtn.addEventListener('click', () => {
+                hooks.minimize();
+                pickerRemoveChoice();
+                addExtraBtn.textContent = '👆 Кликните на странице…';
+                addExtraBtn.disabled = true;
+                const finish = () => { addExtraBtn.textContent = '🎯 Добавить независимый вариант карточки'; addExtraBtn.disabled = false; };
+                pickerStartPicking({
+                    onCancel: finish,
+                    onPick: el => {
+                        const candidateField = { ...PICKER_FIELDS[0], _tiles: [], _tileSelector: '' };
+                        pickerShowChoice({
+                            field: candidateField,
+                            clickedEl: el,
+                            tileRoot: null,
+                            onAbort: finish,
+                            onChoose: (node, sel) => {
+                                if (!extraTileSelectors.includes(sel)) extraTileSelectors.push(sel);
+                                renderExtraList();
+                                finish();
+                                revalidateAll();
+                            }
+                        });
+                    }
+                });
+            });
+            extraWrap.appendChild(addExtraBtn);
+
+            body.appendChild(extraWrap);
+        }
     });
 
     const footer = document.createElement('div');
@@ -2813,10 +3032,11 @@ function openSelectorPickerPanel(hooks) {
 
         const newCfg = { domains: [hostname] };
         PICKER_FIELDS.forEach(f => {
-            if (f.key === 'tile') { newCfg.tile = fieldEls.tile.input.value.trim(); return; }
+            if (f.key === 'tile') { newCfg.tile = getMainTileSelectorValue(); return; }
             const raw = fieldEls[f.key].input.value.trim();
             newCfg[f.key] = f.multi ? pickerParseMultiline(fieldEls[f.key].input.value) : raw;
         });
+        if (extraTileSelectors.filter(Boolean).length) newCfg.tileExtra = extraTileSelectors.filter(Boolean);
 
         saveBtn.disabled = true;
         saveBtn.textContent = '⏳ Сохраняю…';
@@ -2849,9 +3069,10 @@ function openSelectorPickerPanel(hooks) {
         ['_broken', '_heuristic', '_siteName', '_originalConfig'].forEach(k => delete currentConfig[k]);
         const suggestedConfig = { domains: [hostname] };
         PICKER_FIELDS.forEach(f => {
-            if (f.key === 'tile') { suggestedConfig.tile = fieldEls.tile.input.value.trim(); return; }
+            if (f.key === 'tile') { suggestedConfig.tile = getMainTileSelectorValue(); return; }
             suggestedConfig[f.key] = f.multi ? pickerParseMultiline(fieldEls[f.key].input.value) : fieldEls[f.key].input.value.trim();
         });
+        if (extraTileSelectors.filter(Boolean).length) suggestedConfig.tileExtra = extraTileSelectors.filter(Boolean);
         const siteName = hooks.siteName || (hostname.replace(/^www\./, '').split('.')[0] + '_custom');
         chrome.storage.local.set(
             { _selectorDiffPending: { siteName, domain: hostname, currentConfig, suggestedConfig, selectorStatus: {} } },
@@ -2979,7 +3200,7 @@ function createSortedProductsPopup(mode = 'asc') {
             font-size: calc(10px * var(--tile-font-scale, 1)); color: #aaa; margin-top: 2px;
         }
         #products-sorted-popup .ss-tile--search-custom {
-            width: 100%; min-width: 0; height: 100%; box-sizing: border-box;
+            width: 100%; min-width: 0; box-sizing: border-box;
             overflow: hidden;
         }
         #products-sorted-popup .ss-tile--search-custom .ss-tile__img-wrap {
@@ -7006,7 +7227,12 @@ function createSortedProductsPopup(mode = 'asc') {
 
         function renderOneTile(tile, groupColor, inGroup, groupLabel) {
             const wrap = document.createElement('div');
-            wrap.style.cssText = 'position:relative; display:flex; flex-direction:column; height:100%;';
+            // ВАЖНО: раньше здесь стояло height:100% — из-за известной особенности CSS Grid
+            // процентная высота на элементе грида резолвится относительно итоговой высоты
+            // строки (даже при align-items:start это правило не спасает), поэтому все карточки
+            // в одной строке растягивались под самую высокую соседнюю. Явный align-self:start
+            // без height даёт карточке расти только под своё содержимое.
+            wrap.style.cssText = 'position:relative; display:flex; flex-direction:column; align-self:start;';
 
             const ppg = getPricePerUnit(tile);
             if (ppg !== null) {
