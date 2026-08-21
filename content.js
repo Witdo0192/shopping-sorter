@@ -3019,22 +3019,92 @@ function openSelectorPickerPanel(hooks) {
     profiles = profiles.map(cleanProfile);
 
     function renderExtras(){
+        // Remove highlights belonging to extra attributes before rebuilding their rows.
+        for (const key of [..._pickerActiveHighlights.keys()]) {
+            if (String(key).startsWith('extra:')) _pickerActiveHighlights.delete(key);
+        }
         extrasList.innerHTML='';
         const p=getActiveProfile();
         (p?.extras||[]).forEach((x,idx)=>{
-            const row=document.createElement('div'); row.style.cssText='display:grid;grid-template-columns:90px 1fr 70px 52px 28px;gap:5px;align-items:start;';
-            const name=document.createElement('input'); name.value=x.name||''; name.placeholder='имя'; name.style.cssText='width:100%;box-sizing:border-box;font-size:10px;padding:5px;border:1px solid #ddd;border-radius:5px;';
-            const selectorWrap=document.createElement('div'); selectorWrap.style.cssText='display:flex;gap:4px;align-items:stretch;';
-            const sel=document.createElement('textarea'); sel.value=x.selector||''; sel.rows=2; sel.placeholder='CSS-селектор'; sel.style.cssText='width:100%;box-sizing:border-box;font:10px monospace;padding:5px;border:1px solid #ddd;border-radius:5px;resize:vertical;';
-            const pick=document.createElement('button'); pick.type='button'; pick.textContent='🎯'; pick.title='Выбрать элемент на странице'; pick.style.cssText='width:28px;height:28px;border:1px solid #90CAF9;border-radius:5px;background:#fff;color:#1976d2;cursor:pointer;flex:0 0 28px;';
-            selectorWrap.append(sel,pick);
-            const kind=document.createElement('select'); kind.innerHTML='<option value="text">Текст</option><option value="quantity">Величина</option>'; kind.value=x.kind==='quantity'?'quantity':'text'; kind.style.cssText='width:100%;font-size:10px;padding:5px;border:1px solid #ddd;border-radius:5px;';
-            const unit=document.createElement('input'); unit.value=x.unit||''; unit.placeholder='ед.'; unit.style.cssText='width:100%;box-sizing:border-box;font-size:10px;padding:5px;border:1px solid #ddd;border-radius:5px;';
+            const row=document.createElement('div');
+            row.style.cssText='border:1px solid #e5e7eb;border-radius:7px;background:#fff;padding:7px;display:flex;flex-direction:column;gap:5px;';
+
+            const top=document.createElement('div');
+            top.style.cssText='display:grid;grid-template-columns:minmax(90px,1fr) 70px 52px 28px;gap:5px;align-items:start;';
+
+            const name=document.createElement('input');
+            name.value=x.name||''; name.placeholder='имя';
+            name.style.cssText='width:100%;box-sizing:border-box;font-size:10px;padding:5px;border:1px solid #ddd;border-radius:5px;';
+
+            const kind=document.createElement('select');
+            kind.innerHTML='<option value="text">Текст</option><option value="quantity">Величина</option>';
+            kind.value=x.kind==='quantity'?'quantity':'text';
+            kind.style.cssText='width:100%;font-size:10px;padding:5px;border:1px solid #ddd;border-radius:5px;';
+
+            const unit=document.createElement('input');
+            unit.value=x.unit||''; unit.placeholder='ед.';
+            unit.style.cssText='width:100%;box-sizing:border-box;font-size:10px;padding:5px;border:1px solid #ddd;border-radius:5px;';
             unit.disabled=kind.value!=='quantity';
-            const del=document.createElement('button'); del.textContent='✕'; del.title='Удалить'; del.style.cssText='height:28px;border:1px solid #ddd;border-radius:5px;background:#fff;color:#c62828;cursor:pointer;';
-            const sync=()=>{ x.name=name.value.trim(); x.selector=sel.value.trim(); x.kind=kind.value; x.unit=unit.value.trim(); profiles[activeProfileIndex].extras=p.extras; };
-            name.addEventListener('input',sync); sel.addEventListener('input',sync); unit.addEventListener('input',sync); kind.addEventListener('change',()=>{unit.disabled=kind.value!=='quantity';sync();});
-            del.onclick=()=>{p.extras.splice(idx,1);renderExtras();};
+
+            const del=document.createElement('button');
+            del.textContent='✕'; del.title='Удалить';
+            del.style.cssText='height:28px;border:1px solid #ddd;border-radius:5px;background:#fff;color:#c62828;cursor:pointer;';
+
+            top.append(name,kind,unit,del);
+
+            const selectorLine=document.createElement('div');
+            selectorLine.style.cssText='display:flex;gap:5px;align-items:stretch;';
+            const sel=document.createElement('textarea');
+            sel.value=x.selector||''; sel.rows=2; sel.placeholder='CSS-селектор (по одному варианту на строку)';
+            sel.style.cssText='width:100%;box-sizing:border-box;font:10px monospace;line-height:1.35;padding:6px 7px;border:1px solid #ddd;border-radius:5px;resize:vertical;min-height:42px;white-space:pre-wrap;overflow-wrap:anywhere;';
+            const pick=document.createElement('button');
+            pick.type='button'; pick.textContent='🎯'; pick.title='Выбрать элемент на странице';
+            pick.style.cssText='width:32px;height:32px;align-self:flex-start;border:1px solid #90CAF9;border-radius:5px;background:#fff;color:#1976d2;cursor:pointer;flex:0 0 32px;';
+            const toggle=document.createElement('button');
+            toggle.type='button'; toggle.textContent='👁'; toggle.title='Подсветить совпадения на странице';
+            toggle.style.cssText='width:32px;height:32px;align-self:flex-start;border:1px solid #ddd;border-radius:5px;background:#fff;color:#999;cursor:pointer;flex:0 0 32px;';
+            selectorLine.append(sel,pick,toggle);
+
+            const status=document.createElement('div');
+            status.style.cssText='font-size:10.5px;color:#999;min-height:15px;';
+            const key=`extra:${idx}`;
+
+            const sync=()=>{
+                x.name=name.value.trim(); x.selector=sel.value.trim(); x.kind=kind.value; x.unit=unit.value.trim();
+                profiles[activeProfileIndex].extras=p.extras;
+                validateExtra();
+            };
+            const validateExtra=()=>{
+                const tileSel=getTileSelectorValue();
+                const raw=sel.value.trim();
+                if(!tileSel){ status.textContent='⚠️ сначала выберите карточку'; status.style.color='#e53935'; return; }
+                if(!raw){ status.textContent='не задано'; status.style.color='#999'; return; }
+                const arr=pickerParseMultiline(raw);
+                let tiles=[]; try{tiles=[...document.querySelectorAll(tileSel)];}catch{tiles=[];}
+                if(!tiles.length){ status.textContent='⚠️ карточки не найдены'; status.style.color='#e53935'; return; }
+                let found=0;
+                tiles.forEach(t=>{
+                    for(const s of arr){
+                        try{
+                            const el=t.matches?.(s)?t:t.querySelector(s);
+                            if(el){found++;break;}
+                        }catch{}
+                    }
+                });
+                if(found){status.textContent=`✅ найдено в ${found}/${tiles.length} карточках`; status.style.color='#2e7d32';}
+                else{status.textContent='⚠️ не найдено в карточках'; status.style.color='#e53935';}
+                if(_pickerActiveHighlights.has(key)) pickerRedrawHighlights();
+            };
+
+            name.addEventListener('input',sync);
+            sel.addEventListener('input',()=>{sync();});
+            unit.addEventListener('input',sync);
+            kind.addEventListener('change',()=>{unit.disabled=kind.value!=='quantity';sync();});
+            del.onclick=()=>{
+                _pickerActiveHighlights.delete(key);
+                p.extras.splice(idx,1); renderExtras(); pickerRedrawHighlights();
+            };
+
             pick.onclick=()=>{
                 const tileSel=getTileSelectorValue();
                 if(!tileSel){hooks.notify('⚠️ Сначала выберите карточку товара','warning');return;}
@@ -3049,9 +3119,41 @@ function openSelectorPickerPanel(hooks) {
                         onChoose:(node,css)=>{sel.value=css;sync();finish();renderExtras();}});
                 }});
             };
-            row.append(name,selectorWrap,kind,unit,del); extrasList.appendChild(row);
+
+            toggle.onclick=()=>{
+                if(_pickerActiveHighlights.has(key)){
+                    _pickerActiveHighlights.delete(key);
+                } else {
+                    _pickerActiveHighlights.set(key,{color:'#607D8B',getEls:()=>{
+                        const tileSel=getTileSelectorValue(); if(!tileSel)return[];
+                        const raw=sel.value.trim(); if(!raw)return[];
+                        const arr=pickerParseMultiline(raw); const tiles=[];
+                        try{tiles.push(...document.querySelectorAll(tileSel));}catch{return[];}
+                        const found=[];
+                        tiles.forEach(t=>{
+                            for(const s of arr){
+                                try{
+                                    const el=t.matches?.(s)?t:t.querySelector(s);
+                                    if(el){found.push(el);break;}
+                                }catch{}
+                            }
+                        });
+                        return found;
+                    }});
+                }
+                pickerEnsureScrollSync(); pickerRedrawHighlights();
+            };
+
+            row.append(top,selectorLine,status);
+            extrasList.appendChild(row);
+            validateExtra();
         });
-        if(!(p?.extras||[]).length){const hint=document.createElement('div');hint.textContent='Например: sku → [data-sku], бренд → .brand. 🎯 позволяет выбрать элемент на странице. Тип «Величина» добавляет фильтр и сортировку в поиске.';hint.style.cssText='font-size:10px;color:#999;';extrasList.appendChild(hint);}
+        if(!(p?.extras||[]).length){
+            const hint=document.createElement('div');
+            hint.textContent='Например: sku → [data-sku], бренд → .brand. 🎯 выбирает элемент на странице, 👁 подсвечивает все совпадения, ниже показывается количество найденных.';
+            hint.style.cssText='font-size:10px;color:#999;';
+            extrasList.appendChild(hint);
+        }
     }
     extrasAdd.addEventListener('click',()=>{readUiIntoProfile();profiles[activeProfileIndex].extras.push({name:'Атрибут',selector:''});renderExtras();});
 
