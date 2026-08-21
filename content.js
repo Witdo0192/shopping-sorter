@@ -49,6 +49,7 @@ function normalizeSelectorProfiles(config) {
             title: p?.title ?? '',
             link: p?.link ?? '',
             id: p?.id ?? '',
+            idConfig: p?.idConfig || null,
             extras: Array.isArray(p?.extras) ? p.extras : [],
             reviews: p?.reviews ?? '',
             rating: p?.rating ?? '',
@@ -1017,9 +1018,28 @@ function extractConfiguredElementValue(el) {
     return text.length <= 120 ? text : '';
 }
 
+function getConfiguredFieldText(tile, field) {
+    if (field === 'link') return getTileUrl(tile);
+    if (field === 'title') return getTileTitle(tile) || '';
+    if (field === 'price') { const v = getPrice(tile); return v === 99999999 ? '' : String(v); }
+    if (field === 'rating') { const v = getRating(tile); return v == null ? '' : String(v); }
+    if (field === 'reviews') { const v = getReviewsCount(tile); return v == null ? '' : String(v); }
+    if (field === 'delivery') { const v = getDeliveryDate(tile); return v == null ? '' : String(v); }
+    const extra = getExtraTileAttributes(tile);
+    if (Object.prototype.hasOwnProperty.call(extra, field)) return extra[field] || '';
+    return '';
+}
+
 function getTileId(tile) {
     if (!tile) return null;
     if (tile.dataset.ssId) return tile.dataset.ssId;
+    const profile = getSelectorProfileForTile(tile);
+    const cfg = profile?.idConfig;
+    if (cfg?.mode === 'fields' && Array.isArray(cfg.parts) && cfg.parts.length) {
+        const vals = cfg.parts.map(part => getConfiguredFieldText(tile, String(part))).map(v => String(v ?? '').trim()).filter(Boolean);
+        const value = vals.join(String(cfg.separator ?? ' | '));
+        if (value) { tile.dataset.ssId = value; return value; }
+    }
     for (const sel of profileFieldSelectors(tile, 'id')) {
         const el = findWithinTileOrSelf(tile, sel);
         const value = extractConfiguredElementValue(el);
@@ -1040,6 +1060,35 @@ function getExtraTileAttributes(tile) {
         out[name] = extractConfiguredElementValue(el);
     }
     return out;
+}
+
+function getExtraDefinitions(tileOrTiles=[...seenTiles.values()]) {
+    const map = new Map();
+    for (const tile of tileOrTiles) {
+        const p = getSelectorProfileForTile(tile);
+        for (const item of (p?.extras || [])) {
+            const name = String(item?.name || '').trim();
+            if (!name) continue;
+            const kind = item?.kind === 'quantity' ? 'quantity' : 'text';
+            if (!map.has(name)) map.set(name, {name, kind, unit:String(item?.unit||'').trim(), values:[]});
+            const el = findWithinTileOrSelf(tile, item.selector);
+            const raw = el ? extractConfiguredElementValue(el) : '';
+            if (raw) map.get(name).values.push(raw);
+        }
+    }
+    return [...map.values()];
+}
+function parseExtraNumber(raw) {
+    if (raw == null) return null;
+    const m = String(raw).replace(/\u00A0/g,' ').replace(/,/g,'.').match(/-?\d+(?:\.\d+)?/);
+    return m ? parseFloat(m[0]) : null;
+}
+function getExtraNumericValue(tile, name) {
+    const p = getSelectorProfileForTile(tile);
+    const item = (p?.extras || []).find(x => String(x?.name||'').trim() === String(name));
+    if (!item) return null;
+    const el = findWithinTileOrSelf(tile, item.selector);
+    return el ? parseExtraNumber(extractConfiguredElementValue(el)) : null;
 }
 
 function getTileKey(tile) {
@@ -1171,6 +1220,7 @@ function collectTiles() {
                 if (seenDomTiles.has(tile)) return;
                 seenDomTiles.add(tile);
                 TILE_PROFILE_MAP.set(tile, profile);
+                delete tile.dataset.ssId; delete tile.dataset.ssKey; delete tile.dataset.ssUrl;
 
                 const key = getTileKey(tile);
                 if (!key) {
@@ -2929,6 +2979,16 @@ function openSelectorPickerPanel(hooks) {
     fieldsWrap.style.cssText='display:flex;flex-direction:column;gap:9px;';
     body.appendChild(fieldsWrap);
 
+    const idCfgBox=document.createElement('div');
+    idCfgBox.style.cssText='border:1px solid #e3e7ea;border-radius:8px;padding:8px;background:#fafafa;';
+    idCfgBox.innerHTML='<b style="font-size:11px">🆔 Как формировать ID карточки</b><div style="font-size:10px;color:#777;margin:4px 0 6px">ID используется для удаления дублей. Можно взять один атрибут или собрать ID из нескольких значений.</div>';
+    const idMode=document.createElement('select'); idMode.style.cssText='width:100%;font-size:11px;padding:5px;border:1px solid #ddd;border-radius:6px;';
+    idMode.innerHTML='<option value="selector">Из селектора ID товара</option><option value="fields">Из комбинации атрибутов</option>';
+    const idParts=document.createElement('input'); idParts.placeholder='Например: sku | brand | title'; idParts.style.cssText='width:100%;box-sizing:border-box;margin-top:5px;font-size:11px;padding:6px;border:1px solid #ddd;border-radius:6px;';
+    const idSep=document.createElement('input'); idSep.placeholder='Разделитель'; idSep.style.cssText='width:100%;box-sizing:border-box;margin-top:5px;font-size:11px;padding:6px;border:1px solid #ddd;border-radius:6px;'; idSep.value=' | ';
+    const idHint=document.createElement('div'); idHint.style.cssText='font-size:10px;color:#999;margin-top:4px'; idHint.textContent='Доступны встроенные поля: link, title, price, rating, reviews, delivery и имена доп. атрибутов.';
+    idCfgBox.append(idMode,idParts,idSep,idHint); body.appendChild(idCfgBox);
+
     const extrasBox=document.createElement('div');
     extrasBox.style.cssText='border:1px solid #e3e7ea;border-radius:8px;padding:8px;background:#fafafa;';
     const extrasHead=document.createElement('div');
@@ -2951,7 +3011,8 @@ function openSelectorPickerPanel(hooks) {
         return {
             name: (p?.name || `Карточка ${idx+1}`).trim() || `Карточка ${idx+1}`,
             tile: p?.tile ?? '', price:p?.price ?? '', title:p?.title ?? '', link:p?.link ?? '', id:p?.id ?? '',
-            extras:Array.isArray(p?.extras) ? p.extras.filter(x => x && String(x.name||'').trim() && String(x.selector||'').trim()).map(x => ({name:String(x.name).trim(), selector:String(x.selector).trim()})) : [],
+            extras:Array.isArray(p?.extras) ? p.extras.filter(x => x && String(x.name||'').trim() && String(x.selector||'').trim()).map(x => ({name:String(x.name).trim(), selector:String(x.selector).trim(), kind:x.kind==='quantity'?'quantity':'text', unit:String(x.unit||'').trim()})) : [],
+            idConfig: p?.idConfig?.mode==='fields' ? {mode:'fields', parts:Array.isArray(p.idConfig.parts)?p.idConfig.parts.map(String).filter(Boolean):[], separator:String(p.idConfig.separator??' | ')} : null,
             reviews:p?.reviews ?? '', rating:p?.rating ?? '', delivery:p?.delivery ?? '', weight:p?.weight ?? ''
         };
     }
@@ -2961,15 +3022,36 @@ function openSelectorPickerPanel(hooks) {
         extrasList.innerHTML='';
         const p=getActiveProfile();
         (p?.extras||[]).forEach((x,idx)=>{
-            const row=document.createElement('div'); row.style.cssText='display:grid;grid-template-columns:90px 1fr 28px;gap:5px;align-items:center;';
+            const row=document.createElement('div'); row.style.cssText='display:grid;grid-template-columns:90px 1fr 70px 52px 28px;gap:5px;align-items:start;';
             const name=document.createElement('input'); name.value=x.name||''; name.placeholder='имя'; name.style.cssText='width:100%;box-sizing:border-box;font-size:10px;padding:5px;border:1px solid #ddd;border-radius:5px;';
+            const selectorWrap=document.createElement('div'); selectorWrap.style.cssText='display:flex;gap:4px;align-items:stretch;';
             const sel=document.createElement('textarea'); sel.value=x.selector||''; sel.rows=2; sel.placeholder='CSS-селектор'; sel.style.cssText='width:100%;box-sizing:border-box;font:10px monospace;padding:5px;border:1px solid #ddd;border-radius:5px;resize:vertical;';
+            const pick=document.createElement('button'); pick.type='button'; pick.textContent='🎯'; pick.title='Выбрать элемент на странице'; pick.style.cssText='width:28px;height:28px;border:1px solid #90CAF9;border-radius:5px;background:#fff;color:#1976d2;cursor:pointer;flex:0 0 28px;';
+            selectorWrap.append(sel,pick);
+            const kind=document.createElement('select'); kind.innerHTML='<option value="text">Текст</option><option value="quantity">Величина</option>'; kind.value=x.kind==='quantity'?'quantity':'text'; kind.style.cssText='width:100%;font-size:10px;padding:5px;border:1px solid #ddd;border-radius:5px;';
+            const unit=document.createElement('input'); unit.value=x.unit||''; unit.placeholder='ед.'; unit.style.cssText='width:100%;box-sizing:border-box;font-size:10px;padding:5px;border:1px solid #ddd;border-radius:5px;';
+            unit.disabled=kind.value!=='quantity';
             const del=document.createElement('button'); del.textContent='✕'; del.title='Удалить'; del.style.cssText='height:28px;border:1px solid #ddd;border-radius:5px;background:#fff;color:#c62828;cursor:pointer;';
-            const sync=()=>{ x.name=name.value.trim(); x.selector=sel.value.trim(); profiles[activeProfileIndex].extras=p.extras; };
-            name.addEventListener('input',sync); sel.addEventListener('input',sync); del.onclick=()=>{p.extras.splice(idx,1);renderExtras();};
-            row.append(name,sel,del); extrasList.appendChild(row);
+            const sync=()=>{ x.name=name.value.trim(); x.selector=sel.value.trim(); x.kind=kind.value; x.unit=unit.value.trim(); profiles[activeProfileIndex].extras=p.extras; };
+            name.addEventListener('input',sync); sel.addEventListener('input',sync); unit.addEventListener('input',sync); kind.addEventListener('change',()=>{unit.disabled=kind.value!=='quantity';sync();});
+            del.onclick=()=>{p.extras.splice(idx,1);renderExtras();};
+            pick.onclick=()=>{
+                const tileSel=getTileSelectorValue();
+                if(!tileSel){hooks.notify('⚠️ Сначала выберите карточку товара','warning');return;}
+                let tiles=[]; try{tiles=[...document.querySelectorAll(tileSel)];}catch{}
+                const tileRoot=tiles[0]||null; hooks.minimize?.(); pickerRemoveChoice();
+                pick.textContent='…'; pick.disabled=true;
+                const finish=()=>{pick.textContent='🎯';pick.disabled=false;};
+                pickerStartPicking({onCancel:finish,onPick:el=>{
+                    if(!tileRoot){hooks.notify('⚠️ Карточки на странице не найдены','warning');finish();return;}
+                    const root=el.closest?.(tileSel)||tileRoot;
+                    pickerShowChoice({field:{key:'extra',label:`Атрибут: ${name.value||'без имени'}`,color:'#607D8B',multi:false,_tiles:tiles,_tileSelector:tileSel},clickedEl:el,tileRoot:root,onAbort:finish,
+                        onChoose:(node,css)=>{sel.value=css;sync();finish();renderExtras();}});
+                }});
+            };
+            row.append(name,selectorWrap,kind,unit,del); extrasList.appendChild(row);
         });
-        if(!(p?.extras||[]).length){const hint=document.createElement('div');hint.textContent='Например: sku → [data-sku], бренд → .brand';hint.style.cssText='font-size:10px;color:#999;';extrasList.appendChild(hint);}
+        if(!(p?.extras||[]).length){const hint=document.createElement('div');hint.textContent='Например: sku → [data-sku], бренд → .brand. 🎯 позволяет выбрать элемент на странице. Тип «Величина» добавляет фильтр и сортировку в поиске.';hint.style.cssText='font-size:10px;color:#999;';extrasList.appendChild(hint);}
     }
     extrasAdd.addEventListener('click',()=>{readUiIntoProfile();profiles[activeProfileIndex].extras.push({name:'Атрибут',selector:''});renderExtras();});
 
@@ -2978,11 +3060,16 @@ function openSelectorPickerPanel(hooks) {
         const p=profiles[activeProfileIndex] || cleanProfile({}, activeProfileIndex);
         PICKER_FIELDS.forEach(f => { p[f.key] = f.multi ? pickerParseMultiline(fieldEls[f.key].input.value) : fieldEls[f.key].input.value.trim(); });
         if (activeLinkMode==='current') p.link=CURRENT_PAGE_LINK_SELECTOR;
+        if (idMode.value==='fields') p.idConfig={mode:'fields',parts:idParts.value.split('|').map(s=>s.trim()).filter(Boolean),separator:idSep.value};
+        else p.idConfig=null;
         profiles[activeProfileIndex]=cleanProfile(p,activeProfileIndex);
     }
 
     function getActiveProfile() { return profiles[activeProfileIndex] || profiles[0]; }
     function getTileSelectorValue() { return getActiveProfile()?.tile || ''; }
+    function syncIdConfigUi(){ const p=getActiveProfile(); const cfg=p?.idConfig; idMode.value=cfg?.mode==='fields'?'fields':'selector'; idParts.value=(cfg?.parts||[]).join(' | '); idSep.value=cfg?.separator ?? ' | '; idParts.disabled=idMode.value!=='fields'; idSep.disabled=idMode.value!=='fields'; }
+    idMode.addEventListener('change',()=>{idParts.disabled=idMode.value!=='fields'; idSep.disabled=idMode.value!=='fields'; readUiIntoProfile();});
+    idParts.addEventListener('input',()=>readUiIntoProfile()); idSep.addEventListener('input',()=>readUiIntoProfile());
 
     function linkModeUpdate(mode) {
         activeLinkMode=mode;
@@ -3140,6 +3227,7 @@ function openSelectorPickerPanel(hooks) {
         if(fieldEls.link?.modeSelect) linkModeUpdate(activeLinkMode);
         renderTabs();
         renderExtras();
+        syncIdConfigUi();
         revalidateAll();
     }
 
@@ -3189,7 +3277,7 @@ function openSelectorPickerPanel(hooks) {
             const name=hooks.siteName || (hostname.replace(/^www\\./,'').split('.')[0]+'_custom');
             const prev=sites[name]||{};
             const first=cleaned[0];
-            const newCfg={...prev,domains:[...new Set([...(prev.domains||[]),hostname])],cards:cleaned,tile:first.tile,price:first.price,title:first.title,link:first.link,reviews:first.reviews,rating:first.rating,delivery:first.delivery,weight:first.weight};
+            const newCfg={...prev,domains:[...new Set([...(prev.domains||[]),hostname])],cards:cleaned,tile:first.tile,price:first.price,title:first.title,link:first.link,id:first.id,idConfig:first.idConfig||null,reviews:first.reviews,rating:first.rating,delivery:first.delivery,weight:first.weight};
             delete newCfg.tileExtra;
             sites[name]=newCfg;
             await new Promise(r=>chrome.storage.local.set({sites},r));
@@ -5385,6 +5473,7 @@ function createSortedProductsPopup(mode = 'asc') {
         reviewsMax.value = '';
         deliveryMin.value = '';
         deliveryMax.value = '';
+        extraFilterState.clear(); extraSortField=''; extraSortDir='asc'; extraSortSelect.value='';
         // Сброс строки поиска
         searchInput.value = '';
         // Сброс кэша групп
@@ -5400,6 +5489,7 @@ function createSortedProductsPopup(mode = 'asc') {
     header.appendChild(typeRow);
     header.appendChild(priceRow);
     header.appendChild(rangeRow2);
+    header.appendChild(extraControls);
 
     const productsContainer = document.createElement('div');
     productsContainer.className = 'products-grid';
@@ -7079,13 +7169,47 @@ wrap.appendChild(badge);
     savedContainer.addEventListener('mousemove', _onMouseMove);
 
     // ─── Фильтрация и сортировка ───────────────────────────────────────────────
+    const extraFilterState = new Map();
+    let extraSortField = '';
+    let extraSortDir = 'asc';
+    const extraControls = document.createElement('div');
+    extraControls.style.cssText='display:flex;flex-direction:column;gap:6px;padding:6px 8px;border:1px dashed #d8dee6;border-radius:8px;background:#fbfcfd;';
+    const extraControlsTitle=document.createElement('div'); extraControlsTitle.textContent='🏷️ Доп. атрибуты и величины'; extraControlsTitle.style.cssText='font-size:11px;font-weight:700;color:#607D8B;'; extraControls.appendChild(extraControlsTitle);
+    const extraControlsBody=document.createElement('div'); extraControlsBody.style.cssText='display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;'; extraControls.appendChild(extraControlsBody);
+    const extraSortWrap=document.createElement('div'); extraSortWrap.style.cssText='display:flex;gap:5px;align-items:center;';
+    const extraSortLabel=document.createElement('span'); extraSortLabel.textContent='Сортировать величину:'; extraSortLabel.style.cssText='font-size:10px;color:#777;';
+    const extraSortSelect=document.createElement('select'); extraSortSelect.style.cssText='font-size:10px;padding:4px 6px;border:1px solid #ddd;border-radius:6px;background:#fff;';
+    extraSortWrap.append(extraSortLabel,extraSortSelect); extraControls.appendChild(extraSortWrap);
+
+    function refreshExtraControls(tiles=[...seenTiles.values()]) {
+        const defs=getExtraDefinitions(tiles).filter(d=>d.kind==='quantity' || d.values.some(v=>parseExtraNumber(v)!=null));
+        const names=new Set(defs.map(d=>d.name));
+        extraControlsBody.querySelectorAll('[data-extra-filter]').forEach(el=>{if(!names.has(el.dataset.extraFilter)) el.remove();});
+        defs.forEach(def=>{
+            if(extraControlsBody.querySelector(`[data-extra-filter="${CSS.escape(def.name)}"]`)) return;
+            const wrap=document.createElement('div'); wrap.dataset.extraFilter=def.name; wrap.style.cssText='display:flex;gap:4px;align-items:center;';
+            const lab=document.createElement('span'); lab.textContent=`${def.name}${def.unit?' ('+def.unit+')':''}:`; lab.title='Фильтр по дополнительной величине'; lab.style.cssText='font-size:10px;color:#555;font-weight:600;';
+            const min=document.createElement('input'); min.type='number'; min.placeholder='от'; min.style.cssText='width:58px;padding:4px;border:1px solid #ddd;border-radius:5px;font-size:10px;';
+            const max=document.createElement('input'); max.type='number'; max.placeholder='до'; max.style.cssText='width:58px;padding:4px;border:1px solid #ddd;border-radius:5px;font-size:10px;';
+            min.value=extraFilterState.get(def.name)?.min ?? ''; max.value=extraFilterState.get(def.name)?.max ?? '';
+            const sync=()=>{extraFilterState.set(def.name,{min:min.value,max:max.value});scheduleApplyFilters();}; min.addEventListener('input',sync); max.addEventListener('input',sync);
+            wrap.append(lab,min,document.createTextNode('—'),max); extraControlsBody.appendChild(wrap);
+        });
+        const prev=extraSortSelect.value; extraSortSelect.innerHTML='<option value="">не сортировать</option>';
+        defs.forEach(def=>{ const o1=document.createElement('option'); o1.value=def.name+'::asc'; o1.textContent=def.name+' ↑'; extraSortSelect.appendChild(o1); const o2=document.createElement('option'); o2.value=def.name+'::desc'; o2.textContent=def.name+' ↓'; extraSortSelect.appendChild(o2); });
+        if([...extraSortSelect.options].some(o=>o.value===prev)) extraSortSelect.value=prev; else extraSortSelect.value=extraSortField ? extraSortField+'::'+extraSortDir : '';
+    }
+    extraSortSelect.addEventListener('change',()=>{ const [n,d]=extraSortSelect.value.split('::'); extraSortField=n||''; extraSortDir=d||'asc'; applyFilters(); });
+    refreshExtraControls();
+
     function getFilteredAndSorted(searchQuery, sourceTiles = null) {
         let tiles = sourceTiles ? [...sourceTiles] : [...seenTiles.values()];
 
         if (searchQuery.trim()) {
             const tokens = parseSearchQuery(searchQuery);
             tiles = tiles.filter(tile => {
-                const text = getTileTitle(tile)?.toLowerCase() || '';
+                const extraText = Object.values(getExtraTileAttributes(tile)).join(' ');
+                const text = [getTileTitle(tile) || '', extraText].join(' ').toLowerCase();
                 return tokens.every(token => {
                     const matches = matchesToken(text, token);
                     return token.exclude ? !matches : matches;
@@ -7100,7 +7224,25 @@ wrap.appendChild(badge);
             return typeFilter[result.category] ?? true;
         });
 
+        // Фильтры по дополнительным числовым величинам
+        for (const [name, range] of extraFilterState.entries()) {
+            const min = parseFloat(range.min), max = parseFloat(range.max);
+            if (isNaN(min) && isNaN(max)) continue;
+            tiles = tiles.filter(tile => {
+                const value = getExtraNumericValue(tile, name);
+                if (value == null) return true;
+                if (!isNaN(min) && value < min) return false;
+                if (!isNaN(max) && value > max) return false;
+                return true;
+            });
+        }
+
         tiles.sort((a, b) => {
+            if (extraSortField) {
+                const va=getExtraNumericValue(a,extraSortField), vb=getExtraNumericValue(b,extraSortField);
+                if (va!=null && vb==null) return -1; if (va==null && vb!=null) return 1; if (va==null && vb==null) return 0;
+                return extraSortDir==='desc' ? vb-va : va-vb;
+            }
             const isPerUnit = currentMode.includes('per-gram');
             const isReviews = currentMode.startsWith('reviews');
             const isRating = currentMode.startsWith('rating');
@@ -7220,7 +7362,8 @@ wrap.appendChild(badge);
         if (searchInput.value.trim()) {
             const tokens = parseSearchQuery(searchInput.value);
             allFiltered = allFiltered.filter(tile => {
-                const text = getTileTitle(tile)?.toLowerCase() || '';
+                const extraText = Object.values(getExtraTileAttributes(tile)).join(' ');
+                const text = [getTileTitle(tile) || '', extraText].join(' ').toLowerCase();
                 return tokens.every(token => {
                     const matches = matchesToken(text, token);
                     return token.exclude ? !matches : matches;
@@ -7254,6 +7397,7 @@ wrap.appendChild(badge);
     }
 
     function renderTiles(tiles) {
+        refreshExtraControls([...seenTiles.values()]);
         currentTiles = tiles;
         productsContainer.innerHTML = '';
 
@@ -7595,6 +7739,13 @@ wrap.appendChild(badge);
                 }
             }
 
+            // Показ дополнительных атрибутов/величин прямо на карточке поиска.
+            const extras=getExtraTileAttributes(tile);
+            if(Object.keys(extras).length){
+                const exBox=document.createElement('div'); exBox.className='ss-extra-data'; exBox.style.cssText='display:flex;flex-wrap:wrap;gap:3px;margin:5px 0 0;';
+                Object.entries(extras).forEach(([name,val])=>{ const b=document.createElement('span'); b.textContent=`${name}: ${val}`; b.title='Дополнительный атрибут'; b.style.cssText='font-size:9px;line-height:1.2;padding:3px 5px;border-radius:8px;background:#eef3f7;color:#546e7a;'; exBox.appendChild(b); });
+                wrap.appendChild(exBox);
+            }
             wrap.appendChild(clone);
             if (groupColor && inGroup) wrap.style.outline = `2px solid ${groupColor}`;
             // Разделитель группы на первой карточке (search tab, flow)
