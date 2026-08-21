@@ -41,6 +41,28 @@
       font-size: 13px;
     }
 
+    .settings-row {
+      display: flex;
+      gap: 6px;
+      margin: 5px 0;
+    }
+
+    .settings-row button {
+      margin: 0;
+    }
+
+    #settings {
+      flex: 1;
+    }
+
+    #selectors {
+      flex: 0 0 46px;
+      width: 46px;
+      padding: 0;
+      font-size: 20px;
+      line-height: 1;
+    }
+
     .toggle-row {
       display: flex;
       align-items: center;
@@ -65,7 +87,10 @@
 
 <body>
   <h3>🛒 Shopping фильтр</h3>
-  <button id="settings">⚙️ Настройки</button>
+  <div class="settings-row">
+    <button id="settings">⚙️ Настройки</button>
+    <button id="selectors" type="button" title="Настройка селекторов карточек товаров">🎯</button>
+  </div>
   <button id="open" class="open">📦 Открыть товары</button>
   <div id="status"></div>
   <div class="toggle-row">
