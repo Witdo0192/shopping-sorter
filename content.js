@@ -8,6 +8,35 @@ let UNITS = null;
 
 const CURRENT_PAGE_LINK_SELECTOR = '__CURRENT_PAGE__';
 
+// Настройки бейджа цены/единицы (ppg-badge).
+let ppgBadgeVisible = true;
+let ppgBadgePosition = 'top-left';
+const PPG_BADGE_POSITIONS = {
+    'top-left':    { top: '8px', bottom: 'auto', left: '8px', right: 'auto' },
+    'top-right':   { top: '8px', bottom: 'auto', left: 'auto', right: '8px' },
+    'bottom-left': { top: 'auto', bottom: '8px', left: '8px', right: 'auto' },
+    'bottom-right':{ top: 'auto', bottom: '8px', left: 'auto', right: '8px' },
+};
+
+chrome.storage.local.get(['ppgBadgeVisible', 'ppgBadgePosition'], d => {
+    ppgBadgeVisible = d.ppgBadgeVisible !== false;
+    if (PPG_BADGE_POSITIONS[d.ppgBadgePosition]) ppgBadgePosition = d.ppgBadgePosition;
+});
+
+function applyPpgBadgeSettings(badge) {
+    if (!badge) return;
+    const pos = PPG_BADGE_POSITIONS[ppgBadgePosition] || PPG_BADGE_POSITIONS['top-left'];
+    badge.style.display = ppgBadgeVisible ? 'block' : 'none';
+    badge.style.top = pos.top;
+    badge.style.bottom = pos.bottom;
+    badge.style.left = pos.left;
+    badge.style.right = pos.right;
+}
+
+function updateAllPpgBadges() {
+    document.querySelectorAll('#products-sorted-popup .ppg-badge').forEach(applyPpgBadgeSettings);
+}
+
 function normalizeSelectorProfiles(config) {
     if (!config) return [];
     const raw = Array.isArray(config.cards) ? config.cards
@@ -580,8 +609,18 @@ function scheduleBreakCheck() {
             if (!sels.length) { selectorStatus[key] = 'missing'; continue; }
             const works = key === 'tile'
                 ? found > 0
-                : sels.some(s => { try { return !!(checkTile || document).querySelector(s); } catch { return false; } });
+                : sels.some(sel => {
+                    if (!checkTile) return false;
+                    if (sel === CURRENT_PAGE_LINK_SELECTOR) return true;
+                    return !!findWithinTileOrSelf(checkTile, sel);
+                });
             selectorStatus[key] = works ? 'ok' : 'broken';
+        }
+        for (const key of ['id','reviews','rating','delivery','weight']) {
+            const sels = selectorValueArray(orig[key]);
+            if (!sels.length) { selectorStatus[key] = 'missing'; continue; }
+            if (!checkTile) { selectorStatus[key] = 'broken'; continue; }
+            selectorStatus[key] = sels.some(sel => sel === CURRENT_PAGE_LINK_SELECTOR || !!findWithinTileOrSelf(checkTile, sel)) ? 'ok' : 'broken';
         }
 
         console.log('🔍 selectorStatus:', selectorStatus, 'checkTile:', checkTile?.className);
@@ -1833,6 +1872,7 @@ function createCustomSearchTile(tile, cardScale = 180) {
     root.dataset.ssDelivery = delivery != null ? String(delivery) : '';
     root.dataset.ssSite = window.location.hostname;
     root.dataset.ssUrl = url;
+    // Высота картинки масштабируется вместе с шириной карточки.
     root.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
     root.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
 
@@ -3374,7 +3414,7 @@ function createSortedProductsPopup(mode = 'asc') {
     tabsRow.appendChild(tabSearch);
     tabsRow.appendChild(tabSaved);
 
-    // Стиль карточек во вкладке «Поиск»: сайт или свой стиль расширения.
+    // Стиль карточек во вкладке «Поиск»: сайт или упрощённый стиль расширения.
     let searchCardStyle = 'site';
     const cardStyleWrap = document.createElement('div');
     cardStyleWrap.style.cssText = 'display:flex; align-items:center; gap:3px; margin-left:2px; flex-shrink:0;';
@@ -3389,8 +3429,8 @@ function createSortedProductsPopup(mode = 'asc') {
     cardStyleSiteBtn.style.cssText = 'padding:4px 7px; border:1px solid #2196F3; border-radius:5px; cursor:pointer; font-size:11px; background:#2196F3; color:#fff;';
 
     const cardStyleOwnBtn = document.createElement('button');
-    cardStyleOwnBtn.textContent = '✨ Свой';
-    cardStyleOwnBtn.title = 'Показывать карточки в стиле расширения (как в «Сохранённых»)';
+    cardStyleOwnBtn.textContent = '✨ Упрощённый';
+    cardStyleOwnBtn.title = 'Показывать карточки в упрощённом стиле расширения (как в «Сохранённых»)';
     cardStyleOwnBtn.style.cssText = 'padding:4px 7px; border:1px solid #ddd; border-radius:5px; cursor:pointer; font-size:11px; background:#fff; color:#777;';
 
     cardStyleWrap.appendChild(cardStyleLabel);
@@ -4449,11 +4489,77 @@ function createSortedProductsPopup(mode = 'asc') {
         });
     });
 
+    // Обновление атрибутов карточек — вручную, когда сайт дорисовал рейтинг/отзывы позже.
+    const refreshAttrsBtn = document.createElement('button');
+    refreshAttrsBtn.textContent = '🔄';
+    refreshAttrsBtn.title = 'Повторно считать атрибуты карточек (рейтинг, отзывы, цена и т.д.)';
+    refreshAttrsBtn.style.cssText = `
+        padding: 6px 10px; border: 1px solid #ddd; border-radius: 6px;
+        cursor: pointer; font-size: 13px; background: transparent; color: #999;
+    `;
+    refreshAttrsBtn.addEventListener('click', async () => {
+        refreshAttrsBtn.textContent = '⏳';
+        refreshAttrsBtn.disabled = true;
+        try {
+            collectTiles();
+            await new Promise(r => setTimeout(r, 80));
+            currentTiles = [...seenTiles.values()];
+            updatePricePlaceholders(currentTiles);
+            applyFilters();
+            showNotification('✅ Атрибуты карточек обновлены');
+        } catch (e) {
+            showNotification('⚠️ Не удалось обновить атрибуты', 'warning');
+        } finally {
+            refreshAttrsBtn.textContent = '🔄';
+            refreshAttrsBtn.disabled = false;
+        }
+    });
+
+    const badgeSettingsBtn = document.createElement('button');
+    badgeSettingsBtn.textContent = '🏷️';
+    badgeSettingsBtn.title = 'Настройка бейджа цены за единицу';
+    badgeSettingsBtn.style.cssText = refreshAttrsBtn.style.cssText;
+    badgeSettingsBtn.addEventListener('click', () => {
+        const old = document.getElementById('ss-ppg-settings-menu');
+        if (old) { old.remove(); return; }
+        const menu = document.createElement('div');
+        menu.id = 'ss-ppg-settings-menu';
+        menu.style.cssText = `position:fixed; left:58px; top:50%; transform:translateY(-50%); z-index:2147483647;
+            background:#fff; border:1px solid #ddd; border-radius:10px; box-shadow:0 8px 28px rgba(0,0,0,.22);
+            padding:10px; width:190px; font:12px sans-serif; color:#333;`;
+        const title = document.createElement('div');
+        title.textContent = '🏷️ Бейдж цены/ед.';
+        title.style.cssText = 'font-weight:700;margin-bottom:8px;';
+        menu.appendChild(title);
+        const visibleRow = document.createElement('label');
+        visibleRow.style.cssText = 'display:flex;align-items:center;gap:7px;margin-bottom:9px;cursor:pointer;';
+        const cb = document.createElement('input'); cb.type='checkbox'; cb.checked=ppgBadgeVisible;
+        cb.onchange=()=>{ ppgBadgeVisible=cb.checked; chrome.storage.local.set({ppgBadgeVisible}); updateAllPpgBadges(); };
+        visibleRow.appendChild(cb); visibleRow.appendChild(document.createTextNode('Показывать бейдж'));
+        menu.appendChild(visibleRow);
+        const posLabel=document.createElement('div'); posLabel.textContent='Угол области картинки:'; posLabel.style.cssText='font-size:11px;color:#777;margin-bottom:5px;'; menu.appendChild(posLabel);
+        const posGrid=document.createElement('div'); posGrid.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:5px;';
+        [
+            ['top-left','↖'],['top-right','↗'],['bottom-left','↙'],['bottom-right','↘']
+        ].forEach(([pos,icon])=>{
+            const b=document.createElement('button'); b.type='button'; b.textContent=icon; b.title=pos;
+            b.style.cssText=`padding:6px;border:1px solid ${ppgBadgePosition===pos?'#2196F3':'#ddd'};border-radius:6px;background:${ppgBadgePosition===pos?'#eef6ff':'#fff'};cursor:pointer;font-size:16px;`;
+            b.onclick=()=>{ ppgBadgePosition=pos; chrome.storage.local.set({ppgBadgePosition}); updateAllPpgBadges(); menu.querySelectorAll('[data-ppg-pos]').forEach(x=>{x.style.borderColor=x.dataset.ppgPos===pos?'#2196F3':'#ddd';x.style.background=x.dataset.ppgPos===pos?'#eef6ff':'#fff';}); };
+            b.dataset.ppgPos=pos; posGrid.appendChild(b);
+        });
+        menu.appendChild(posGrid);
+        document.body.appendChild(menu);
+        const close=ev=>{ if(!menu.contains(ev.target)&&ev.target!==badgeSettingsBtn){menu.remove();document.removeEventListener('mousedown',close);} };
+        setTimeout(()=>document.addEventListener('mousedown',close),0);
+    });
+
     toolBtnGroup.appendChild(refreshSearchImgBtn);
     toolBtnGroup.appendChild(refreshSavedImgBtn);
+    toolBtnGroup.appendChild(refreshAttrsBtn);
     toolBtnGroup.appendChild(diagBtn);
     toolBtnGroup.appendChild(debuggerBtn);
     toolBtnGroup.appendChild(pickerBtn);
+    toolBtnGroup.appendChild(badgeSettingsBtn);
     toolBtnGroup.appendChild(debugBtn);
     toolBtnGroup.appendChild(hoverBtn);
 
@@ -4548,6 +4654,7 @@ function createSortedProductsPopup(mode = 'asc') {
             productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
             productsContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
             productsContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
+            productsContainer.querySelectorAll('.ss-tile--search-custom').forEach(el => el.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px'));
             savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
             savedContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
             savedContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
@@ -4572,6 +4679,7 @@ function createSortedProductsPopup(mode = 'asc') {
         productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
         productsContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
         productsContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
+        productsContainer.querySelectorAll('.ss-tile--search-custom').forEach(el => el.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px'));
         savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
         savedContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
         savedContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
@@ -6307,7 +6415,8 @@ function createSortedProductsPopup(mode = 'asc') {
                         : '';
                     badge.innerHTML = `${ppg.value.toFixed(2)} ${priceLabel}${weightLabel ? `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">${weightLabel}</span>` : ''}`;
                     badge.style.whiteSpace = 'pre';
-                    wrap.appendChild(badge);
+                    applyPpgBadgeSettings(badge);
+wrap.appendChild(badge);
                 }
 
                 // ppg-debug
@@ -6846,7 +6955,19 @@ function createSortedProductsPopup(mode = 'asc') {
     });
 
     // ─── Toast-уведомление ─────────────────────────────────────────────────────
+    // Основные служебные кнопки вынесены в компактную панель слева от окна.
+    toolBtnGroup.style.cssText = `position:absolute;
+        left:max(4px, calc((100vw - min(95vw, 1400px))/2 - 48px)); top:50%; transform:translateY(-50%);
+        display:flex; flex-direction:column; align-items:center; gap:5px; padding:6px;
+        background:rgba(255,255,255,.96); border:1px solid #ddd; border-radius:10px;
+        box-shadow:0 6px 18px rgba(0,0,0,.18); z-index:2147483646;`;
+    toolBtnGroup.querySelectorAll('button').forEach(b => {
+        b.style.width='34px'; b.style.height='34px'; b.style.padding='0'; b.style.margin='0';
+    });
+
     overlay.appendChild(popup);
+    // Перемещаем боковую панель из шапки в overlay, чтобы она не обрезалась overflow:hidden окна.
+    overlay.appendChild(toolBtnGroup);
     document.body.appendChild(overlay);
 
     // Кастомный тултип для названий карточек
@@ -7328,6 +7449,7 @@ function createSortedProductsPopup(mode = 'asc') {
                     : '';
                 badge.innerHTML = `${ppg.value.toFixed(2)} ${priceLabel}${weightLabel ? `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">${weightLabel}</span>` : ''}`;
                 badge.style.whiteSpace = 'pre';
+                applyPpgBadgeSettings(badge);
                 wrap.appendChild(badge);
             }
 
@@ -7577,8 +7699,18 @@ function createSortedProductsPopup(mode = 'asc') {
     function restorePopup() {
         if (!isMinimized) return;
         isMinimized = false;
-        document.body.style.cssText += `position:fixed;top:-${scrollY}px;width:100%;`;
-        overlay.style.display = '';
+        document.body.style.position = 'fixed';
+        document.body.style.top = `-${scrollY}px`;
+        document.body.style.width = '100%';
+        // Явно возвращаем flex-центрирование, чтобы после сворачивания/разворачивания
+        // окно не «прилипало» к левому верхнему углу.
+        overlay.style.display = 'flex';
+        overlay.style.justifyContent = 'center';
+        overlay.style.alignItems = 'center';
+        popup.style.position = 'relative';
+        popup.style.left = 'auto';
+        popup.style.top = 'auto';
+        popup.style.margin = '0';
         miniBar.style.display = 'none';
         minimizeBtn.textContent = '— Свернуть';
     }
@@ -7626,11 +7758,16 @@ async function init() {
     // отрисованными» и isTileValid() их забракует.
     let mutationTimer = null;
     const observer = new MutationObserver((mutations) => {
-        if (!mutations.some(m => m.addedNodes.length > 0 || m.type === 'characterData' || (m.type === 'attributes' && ['class','style','src','srcset','data-src','data-id','data-product-id'].includes(m.attributeName)))) return;
+        // Динамические сайты часто меняют текст/атрибуты уже существующего узла
+        // (рейтинг, отзывы, цена), не добавляя новый DOM-элемент. Отслеживаем и эти случаи.
+        if (!mutations.some(m => m.addedNodes.length > 0 || m.type === 'characterData' || m.type === 'attributes')) return;
         clearTimeout(mutationTimer);
-        mutationTimer = setTimeout(() => collectTiles(), 200);
+        mutationTimer = setTimeout(() => collectTiles(), 220);
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, {
+        childList: true, subtree: true, characterData: true,
+        attributes: true, attributeFilter: ['class','style','title','aria-label','data-rating','data-reviews']
+    });
 
     let scrollTimer = null;
     window.addEventListener('scroll', () => {
@@ -7643,7 +7780,7 @@ async function init() {
     // узла — без вставки новых DOM-элементов — поэтому MutationObserver с
     // childList не всегда это ловит. Периодический collectTiles() постепенно
     // «дособирает» такие карточки, не полагаясь на точный тайминг мутаций/скролла.
-    setInterval(() => collectTiles(), 1800);
+    setInterval(() => collectTiles(), 2000);
 }
 
 init();
