@@ -3315,6 +3315,83 @@ function createSortedProductsPopup(mode = 'asc') {
 
     const noSearchTiles = seenTiles.size === 0;
 
+    // Инициализируем контейнеры до любых асинхронных callback'ов.
+    const productsContainer = document.createElement('div');
+    productsContainer.className = 'products-grid';
+    productsContainer.style.setProperty('--tile-img-height', '160px');
+    productsContainer.style.setProperty('--tile-font-scale', '1');
+
+    const savedContainer = document.createElement('div');
+    savedContainer.className = 'products-grid saved-grid';
+    savedContainer.style.cssText = `display:none; --tile-img-height: 160px; --tile-font-scale: 1;`;
+
+    // Инициализируем контейнеры до любых асинхронных callback'ов.
+    // Контейнеры и дополнительные фильтры должны быть инициализированы ДО
+    // любых асинхронных callback'ов и обработчиков внутри popup. Иначе быстрые
+    // callback'и могли обратиться к const в TDZ и ломать открытие поиска.
+    const extraFilterState = new Map();
+    let extraSortField = '';
+    let extraSortDir = 'asc';
+    const extraControls = document.createElement('div');
+    extraControls.style.cssText='display:flex;flex-direction:column;gap:6px;padding:6px 8px;border:1px dashed #d8dee6;border-radius:8px;background:#fbfcfd;';
+    const extraControlsTitle=document.createElement('div');
+    extraControlsTitle.textContent='🏷️ Доп. атрибуты и величины';
+    extraControlsTitle.style.cssText='font-size:11px;font-weight:700;color:#607D8B;';
+    extraControls.appendChild(extraControlsTitle);
+    const extraControlsBody=document.createElement('div');
+    extraControlsBody.style.cssText='display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;';
+    extraControls.appendChild(extraControlsBody);
+    const extraSortWrap=document.createElement('div');
+    extraSortWrap.style.cssText='display:flex;gap:5px;align-items:center;';
+    const extraSortLabel=document.createElement('span');
+    extraSortLabel.textContent='Сортировать величину:';
+    extraSortLabel.style.cssText='font-size:10px;color:#777;';
+    const extraSortSelect=document.createElement('select');
+    extraSortSelect.style.cssText='font-size:10px;padding:4px 6px;border:1px solid #ddd;border-radius:6px;background:#fff;';
+    extraSortWrap.append(extraSortLabel,extraSortSelect);
+    extraControls.appendChild(extraSortWrap);
+
+    function refreshExtraControls(tiles=[...seenTiles.values()]) {
+        const defs=getExtraDefinitions(tiles).filter(d=>d.kind==='quantity' || d.values.some(v=>parseExtraNumber(v)!=null));
+        const names=new Set(defs.map(d=>d.name));
+        extraControlsBody.querySelectorAll('[data-extra-filter]').forEach(el=>{if(!names.has(el.dataset.extraFilter)) el.remove();});
+        defs.forEach(def=>{
+            if(extraControlsBody.querySelector(`[data-extra-filter="${CSS.escape(def.name)}"]`)) return;
+            const wrap=document.createElement('div');
+            wrap.dataset.extraFilter=def.name;
+            wrap.style.cssText='display:flex;gap:4px;align-items:center;';
+            const lab=document.createElement('span');
+            lab.textContent=`${def.name}${def.unit?' ('+def.unit+')':''}:`;
+            lab.title='Фильтр по дополнительной величине';
+            lab.style.cssText='font-size:10px;color:#555;font-weight:600;';
+            const min=document.createElement('input');
+            min.type='number'; min.placeholder='от';
+            min.style.cssText='width:58px;padding:4px;border:1px solid #ddd;border-radius:5px;font-size:10px;';
+            const max=document.createElement('input');
+            max.type='number'; max.placeholder='до';
+            max.style.cssText='width:58px;padding:4px;border:1px solid #ddd;border-radius:5px;font-size:10px;';
+            min.value=extraFilterState.get(def.name)?.min ?? '';
+            max.value=extraFilterState.get(def.name)?.max ?? '';
+            const sync=()=>{extraFilterState.set(def.name,{min:min.value,max:max.value});scheduleApplyFilters();};
+            min.addEventListener('input',sync); max.addEventListener('input',sync);
+            wrap.append(lab,min,document.createTextNode('—'),max);
+            extraControlsBody.appendChild(wrap);
+        });
+        const prev=extraSortSelect.value;
+        extraSortSelect.innerHTML='<option value="">не сортировать</option>';
+        defs.forEach(def=>{
+            const o1=document.createElement('option'); o1.value=def.name+'::asc'; o1.textContent=def.name+' ↑'; extraSortSelect.appendChild(o1);
+            const o2=document.createElement('option'); o2.value=def.name+'::desc'; o2.textContent=def.name+' ↓'; extraSortSelect.appendChild(o2);
+        });
+        if([...extraSortSelect.options].some(o=>o.value===prev)) extraSortSelect.value=prev;
+        else extraSortSelect.value=extraSortField ? extraSortField+'::'+extraSortDir : '';
+    }
+    extraSortSelect.addEventListener('change',()=>{
+        const [n,d]=extraSortSelect.value.split('::');
+        extraSortField=n||''; extraSortDir=d||'asc'; applyFilters();
+    });
+    refreshExtraControls();
+
     const style = document.createElement('style');
     style.id = 'shopper-sorter-style';
     style.textContent = `
@@ -5491,15 +5568,6 @@ function createSortedProductsPopup(mode = 'asc') {
     header.appendChild(rangeRow2);
     header.appendChild(extraControls);
 
-    const productsContainer = document.createElement('div');
-    productsContainer.className = 'products-grid';
-    productsContainer.style.setProperty('--tile-img-height', '160px');
-    productsContainer.style.setProperty('--tile-font-scale', '1');
-
-    const savedContainer = document.createElement('div');
-    savedContainer.className = 'products-grid saved-grid';
-    savedContainer.style.cssText = `display:none; --tile-img-height: 160px; --tile-font-scale: 1;`;
-
     // ─── Панель выделения ──────────────────────────────────────────────────────────
     const selectionPanel = document.createElement('div');
     selectionPanel.style.cssText = `
@@ -7169,38 +7237,6 @@ wrap.appendChild(badge);
     savedContainer.addEventListener('mousemove', _onMouseMove);
 
     // ─── Фильтрация и сортировка ───────────────────────────────────────────────
-    const extraFilterState = new Map();
-    let extraSortField = '';
-    let extraSortDir = 'asc';
-    const extraControls = document.createElement('div');
-    extraControls.style.cssText='display:flex;flex-direction:column;gap:6px;padding:6px 8px;border:1px dashed #d8dee6;border-radius:8px;background:#fbfcfd;';
-    const extraControlsTitle=document.createElement('div'); extraControlsTitle.textContent='🏷️ Доп. атрибуты и величины'; extraControlsTitle.style.cssText='font-size:11px;font-weight:700;color:#607D8B;'; extraControls.appendChild(extraControlsTitle);
-    const extraControlsBody=document.createElement('div'); extraControlsBody.style.cssText='display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;'; extraControls.appendChild(extraControlsBody);
-    const extraSortWrap=document.createElement('div'); extraSortWrap.style.cssText='display:flex;gap:5px;align-items:center;';
-    const extraSortLabel=document.createElement('span'); extraSortLabel.textContent='Сортировать величину:'; extraSortLabel.style.cssText='font-size:10px;color:#777;';
-    const extraSortSelect=document.createElement('select'); extraSortSelect.style.cssText='font-size:10px;padding:4px 6px;border:1px solid #ddd;border-radius:6px;background:#fff;';
-    extraSortWrap.append(extraSortLabel,extraSortSelect); extraControls.appendChild(extraSortWrap);
-
-    function refreshExtraControls(tiles=[...seenTiles.values()]) {
-        const defs=getExtraDefinitions(tiles).filter(d=>d.kind==='quantity' || d.values.some(v=>parseExtraNumber(v)!=null));
-        const names=new Set(defs.map(d=>d.name));
-        extraControlsBody.querySelectorAll('[data-extra-filter]').forEach(el=>{if(!names.has(el.dataset.extraFilter)) el.remove();});
-        defs.forEach(def=>{
-            if(extraControlsBody.querySelector(`[data-extra-filter="${CSS.escape(def.name)}"]`)) return;
-            const wrap=document.createElement('div'); wrap.dataset.extraFilter=def.name; wrap.style.cssText='display:flex;gap:4px;align-items:center;';
-            const lab=document.createElement('span'); lab.textContent=`${def.name}${def.unit?' ('+def.unit+')':''}:`; lab.title='Фильтр по дополнительной величине'; lab.style.cssText='font-size:10px;color:#555;font-weight:600;';
-            const min=document.createElement('input'); min.type='number'; min.placeholder='от'; min.style.cssText='width:58px;padding:4px;border:1px solid #ddd;border-radius:5px;font-size:10px;';
-            const max=document.createElement('input'); max.type='number'; max.placeholder='до'; max.style.cssText='width:58px;padding:4px;border:1px solid #ddd;border-radius:5px;font-size:10px;';
-            min.value=extraFilterState.get(def.name)?.min ?? ''; max.value=extraFilterState.get(def.name)?.max ?? '';
-            const sync=()=>{extraFilterState.set(def.name,{min:min.value,max:max.value});scheduleApplyFilters();}; min.addEventListener('input',sync); max.addEventListener('input',sync);
-            wrap.append(lab,min,document.createTextNode('—'),max); extraControlsBody.appendChild(wrap);
-        });
-        const prev=extraSortSelect.value; extraSortSelect.innerHTML='<option value="">не сортировать</option>';
-        defs.forEach(def=>{ const o1=document.createElement('option'); o1.value=def.name+'::asc'; o1.textContent=def.name+' ↑'; extraSortSelect.appendChild(o1); const o2=document.createElement('option'); o2.value=def.name+'::desc'; o2.textContent=def.name+' ↓'; extraSortSelect.appendChild(o2); });
-        if([...extraSortSelect.options].some(o=>o.value===prev)) extraSortSelect.value=prev; else extraSortSelect.value=extraSortField ? extraSortField+'::'+extraSortDir : '';
-    }
-    extraSortSelect.addEventListener('change',()=>{ const [n,d]=extraSortSelect.value.split('::'); extraSortField=n||''; extraSortDir=d||'asc'; applyFilters(); });
-    refreshExtraControls();
 
     function getFilteredAndSorted(searchQuery, sourceTiles = null) {
         let tiles = sourceTiles ? [...sourceTiles] : [...seenTiles.values()];
