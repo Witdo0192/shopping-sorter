@@ -2457,7 +2457,9 @@ function pickerGetPath(el, root) {
 }
 
 function pickerRemoveChoice() {
-    document.getElementById('ss-picker-choice')?.remove();
+    const el = document.getElementById('ss-picker-choice');
+    el?._pickerChoiceCleanup?.();
+    el?.remove();
     pickerHideTreeHover();
 }
 
@@ -2487,12 +2489,45 @@ function pickerShowChoice({ field, clickedEl, tileRoot, candidates, onChoose, on
         display:flex;flex-direction:column;overflow:hidden;`;
 
     const head = document.createElement('div');
-    head.style.cssText = 'padding:12px 14px;background:#263238;color:#fff;display:flex;align-items:center;gap:10px;';
+    head.style.cssText = 'padding:12px 14px;background:#263238;color:#fff;display:flex;align-items:center;gap:10px;cursor:move;user-select:none;';
     head.innerHTML = `<span style="font-size:18px">🧩</span><div style="flex:1"><div style="font-weight:700;font-size:13px">Выберите элемент и селектор</div><div style="font-size:10px;opacity:.72">${tileRoot ? 'Наведите — подсветится на странице. Кликните — покажет варианты селекторов' : 'Можно подняться по дереву от случайно попавшего во вложенный тег'}</div></div>`;
     const x = document.createElement('button'); x.textContent = '✕';
     x.style.cssText = 'background:none;border:0;color:#fff;font-size:16px;cursor:pointer;padding:2px 5px;';
     x.onclick = () => { pickerRemoveChoice(); try { onAbort?.(); } catch { } };
     head.appendChild(x); box.appendChild(head);
+
+    // перетаскивание окна за шапку — центрируется один раз при открытии, дальше можно подвинуть
+    (function makeChoiceDraggable() {
+        let dragging = false, offX = 0, offY = 0;
+        function onDown(e) {
+            if (e.target === x) return;
+            const r = box.getBoundingClientRect();
+            // переходим с transform-центрирования на обычные left/top, чтобы двигать без прыжков
+            box.style.left = r.left + 'px';
+            box.style.top = r.top + 'px';
+            box.style.transform = 'none';
+            dragging = true;
+            offX = e.clientX - r.left;
+            offY = e.clientY - r.top;
+            e.preventDefault();
+        }
+        function onMove(e) {
+            if (!dragging) return;
+            const maxLeft = window.innerWidth - box.offsetWidth - 4;
+            const maxTop = window.innerHeight - box.offsetHeight - 4;
+            box.style.left = Math.min(Math.max(4, e.clientX - offX), Math.max(4, maxLeft)) + 'px';
+            box.style.top = Math.min(Math.max(4, e.clientY - offY), Math.max(4, maxTop)) + 'px';
+        }
+        function onUp() { dragging = false; }
+        head.addEventListener('mousedown', onDown);
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+        box._pickerChoiceCleanup = () => {
+            head.removeEventListener('mousedown', onDown);
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', onUp);
+        };
+    })();
 
     const main = document.createElement('div');
     main.style.cssText = 'display:grid;grid-template-columns:1fr 1.35fr;gap:12px;padding:12px;overflow:hidden;min-height:0;';
