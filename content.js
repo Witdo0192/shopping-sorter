@@ -1151,6 +1151,108 @@ function getExtraNumericValue(tile, name) {
     const values=getExtraNumericValues(tile,name);
     return values.length ? values[0] : null;
 }
+
+// Возвращает все настроенные дополнительные величины карточки.
+// В отличие от старой логики «первая найденная величина», здесь сохраняются
+// все совпадения селектора, чтобы одна карточка могла одновременно иметь,
+// например, вес, объём и количество.
+function getExtraQuantityData(tile) {
+    const profile = getSelectorProfileForTile(tile);
+    const result = [];
+    const seen = new Set();
+    for (const item of (profile?.extras || [])) {
+        if (item?.kind !== 'quantity') continue;
+        const name = String(item?.name || '').trim();
+        if (!name || !item?.selector) continue;
+        const unit = String(item?.unit || '').trim();
+        for (const el of findAllWithinTileOrSelf(tile, item.selector)) {
+            const raw = String(extractConfiguredElementValue(el) || '').trim();
+            if (!raw) continue;
+            const parsed = parseUnit(raw) || (unit && parseUnit(`${raw} ${unit}`));
+            const number = parseExtraNumber(raw);
+            if (number == null && !parsed) continue;
+            const value = parsed ? parsed.value : number;
+            const category = parsed?.category || '';
+            const base = parsed?.base || unit || '';
+            const display = raw;
+            // Для бейджа сохраняем числовое значение именно в указанной/найденной
+            // пользователем единице (1 кг → цена/кг, а не цена/г).
+            let displayUnit = unit || '';
+            if (!displayUnit && UNITS) {
+                outer: for (const cfg of Object.values(UNITS)) {
+                    for (const u of Object.keys(cfg.units || {})) {
+                        const re = new RegExp(`(?:^|\\s|[xх×])${u.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(?:$|\\s|\\.)`, 'i');
+                        if (re.test(raw)) { displayUnit = u; break outer; }
+                    }
+                }
+            }
+            const badgeNumber = number != null ? number : value;
+            const key = `${name}\u0000${display}\u0000${value}\u0000${base}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            result.push({name, raw, display, value, badgeNumber, category, base, unit:displayUnit || base});
+        }
+    }
+    return result;
+}
+
+function getPpgBadgeInfo(tile) {
+    const currency = detectCurrency();
+    const price = getPrice(tile);
+    if (price === 99999999 || price == null) return null;
+
+    const quantities = getExtraQuantityData(tile);
+    if (quantities.length) {
+        const ppgLines = [];
+        const valueLines = [];
+        const ppgSeen = new Set();
+
+        for (const q of quantities) {
+            if (!(q.value > 0)) continue;
+            const label = q.unit || q.base;
+            if (!label) continue;
+            const badgeNumber = q.badgeNumber > 0 ? q.badgeNumber : q.value;
+            if (!(badgeNumber > 0)) continue;
+            const ppg = price / badgeNumber;
+            const key = `${q.name}|${ppg}|${label}`;
+            if (!ppgSeen.has(key)) {
+                ppgSeen.add(key);
+                ppgLines.push(`${ppg.toFixed(2)} ${currency}/${label}`);
+            }
+
+            let display = q.display;
+            if (!/[A-Za-zА-Яа-яЁё]/.test(display) && label) display = `${fmtUnit(badgeNumber)} ${label}`;
+            valueLines.push(`${q.name}: ${display}`);
+        }
+
+        if (ppgLines.length || valueLines.length) {
+            return {
+                lines: ppgLines.length ? [ppgLines.join(' · '), valueLines.join(' · ')] : [valueLines.join(' · ')],
+                primary: quantities[0] || null,
+                multi: quantities.length > 1
+            };
+        }
+    }
+
+    // Старый режим остаётся полностью рабочим, если дополнительных величин
+    // не настроено: величина берётся из отдельного поля «вес» или названия.
+    const ppg = getPricePerUnit(tile);
+    if (!ppg) return null;
+    const result = getUnitResult(tile);
+    const weightLabel = result
+        ? `${result.value >= 1000 && ppg.base === 'г'
+            ? fmtUnit(result.value / 1000) + ' кг'
+            : result.value >= 1000 && ppg.base === 'мл'
+                ? fmtUnit(result.value / 1000) + ' л'
+                : result.value + ' ' + ppg.base}`
+        : '';
+    return {
+        lines: [`${ppg.value.toFixed(2)} ${currency}/${ppg.base}${weightLabel ? `\n${weightLabel}` : ''}`],
+        primary: result,
+        multi: false
+    };
+}
+
 function extraNumericMatchesRange(tile, name, min, max) {
     const values=getExtraNumericValues(tile,name);
     if(!values.length) return true;
@@ -3163,9 +3265,26 @@ function openSelectorPickerPanel(hooks) {
                 });
                 if(found){
                     const samples=[];
-                    tiles.slice(0,12).forEach(t=>{ for(const ss of arr){ try{const el=t.matches?.(ss)?t:t.querySelector(ss); if(el){const v=extractConfiguredElementValue(el); if(v) samples.push(String(v).trim()); break;} }catch{} } });
-                    const uniq=[...new Set(samples)].slice(0,3);
-                    status.innerHTML=`<span style="color:#2e7d32">✅ найдено в ${found}/${tiles.length} карточках</span>${uniq.length?`<br><span style="color:#607D8B">Примеры: ${uniq.map(v=>String(v).replace(/[&<>\"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]))).join(' · ')}</span>`:''}`;
+                    // Примеры берём со всех найденных элементов, а не только с первых
+                    // 12 карточек. Это важно для атрибутов вроде «Брэнд», где вариантов
+                    // может быть десятки. При вводе селектора блок обновляется сразу.
+                    tiles.forEach(t=>{
+                        for(const ss of arr){
+                            try{
+                                const elements = t.matches?.(ss) ? [t] : [...t.querySelectorAll(ss)];
+                                elements.forEach(el=>{
+                                    const v=extractConfiguredElementValue(el);
+                                    if(v) samples.push(String(v).trim());
+                                });
+                            }catch{}
+                        }
+                    });
+                    const uniqueSamples=[...new Set(samples.filter(Boolean))];
+                    const shown=uniqueSamples.slice(0,5);
+                    const more=uniqueSamples.length>shown.length ? ` · +${uniqueSamples.length-shown.length}` : '';
+                    const esc=v=>String(v).replace(/[&<>\"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+                    status.innerHTML=`<span style="color:#2e7d32">✅ найдено в ${found}/${tiles.length} карточках</span>` +
+                        `<br><span style="color:#607D8B">Примеры (${uniqueSamples.length} знач.): ${shown.map(esc).join(' · ')}${more}</span>`;
                     status.style.color='#2e7d32';
                 }
                 else{status.textContent='⚠️ не найдено в карточках'; status.style.color='#e53935';}
@@ -6805,25 +6924,19 @@ function createSortedProductsPopup(mode = 'asc') {
 
                 const clone = tile.cloneNode(true);
 
-                // ppg-badge
+                // ppg-badge — учитывает все настроенные дополнительные величины.
+                const ppgInfo = getPpgBadgeInfo(tile);
                 const ppg = getPricePerUnit(tile);
-                if (ppg !== null) {
-                    const currency = detectCurrency();
+                if (ppgInfo) {
                     const badge = document.createElement('div');
                     badge.className = 'ppg-badge';
-                    const priceLabel = `${currency}/${ppg.base}`;
-                    const result = getUnitResult(tile);
-                    const weightLabel = result
-                        ? `${result.value >= 1000 && ppg.base === 'г'
-                            ? fmtUnit(result.value / 1000) + ' кг'
-                            : result.value >= 1000 && ppg.base === 'мл'
-                                ? fmtUnit(result.value / 1000) + ' л'
-                                : result.value + ' ' + ppg.base}`
-                        : '';
-                    badge.innerHTML = `${ppg.value.toFixed(2)} ${priceLabel}${weightLabel ? `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">${weightLabel}</span>` : ''}`;
+                    badge.innerHTML = ppgInfo.lines.map((line, i) => i === 0
+                        ? line
+                        : `<span style="font-weight:normal;font-size:10px;opacity:0.85">${line}</span>`).join('\n');
                     badge.style.whiteSpace = 'pre';
+                    badge.title = ppgInfo.multi ? 'Рассчитано по нескольким дополнительным величинам' : '';
                     applyPpgBadgeSettings(badge);
-wrap.appendChild(badge);
+                    wrap.appendChild(badge);
                 }
 
                 // ppg-debug
@@ -7828,22 +7941,16 @@ wrap.appendChild(badge);
             // без height даёт карточке расти только под своё содержимое.
             wrap.style.cssText = 'position:relative; display:flex; flex-direction:column; align-self:start;';
 
+            const ppgInfo = getPpgBadgeInfo(tile);
             const ppg = getPricePerUnit(tile);
-            if (ppg !== null) {
-                const currency = detectCurrency();
+            if (ppgInfo) {
                 const badge = document.createElement('div');
                 badge.className = 'ppg-badge';
-                const priceLabel = `${currency}/${ppg.base}`;
-                const result = getUnitResult(tile);
-                const weightLabel = result
-                    ? `${result.value >= 1000 && ppg.base === 'г'
-                        ? fmtUnit(result.value / 1000) + ' кг'
-                        : result.value >= 1000 && ppg.base === 'мл'
-                            ? fmtUnit(result.value / 1000) + ' л'
-                            : result.value + ' ' + ppg.base}`
-                    : '';
-                badge.innerHTML = `${ppg.value.toFixed(2)} ${priceLabel}${weightLabel ? `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">${weightLabel}</span>` : ''}`;
+                badge.innerHTML = ppgInfo.lines.map((line, i) => i === 0
+                    ? line
+                    : `<span style="font-weight:normal;font-size:10px;opacity:0.85">${line}</span>`).join('\n');
                 badge.style.whiteSpace = 'pre';
+                badge.title = ppgInfo.multi ? 'Рассчитано по нескольким дополнительным величинам' : '';
                 applyPpgBadgeSettings(badge);
                 wrap.appendChild(badge);
             }
