@@ -3524,6 +3524,9 @@ function createSortedProductsPopup(mode = 'asc') {
     function setExtraControlsCollapsed(collapsed){
         extraControlsCollapsed=!!collapsed;
         extraControlsBody.hidden=extraControlsCollapsed;
+        // Не полагаемся только на hidden: у body задан inline display:flex,
+        // который в некоторых стилях страницы может переопределить [hidden].
+        extraControlsBody.style.display=extraControlsCollapsed?'none':'flex';
         extraControls.style.padding=extraControlsCollapsed?'2px 7px':'3px 7px';
         extraControls.style.gap=extraControlsCollapsed?'0':'4px';
         extraControlsTitle.textContent=extraControlsCollapsed
