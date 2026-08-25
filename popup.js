@@ -17,6 +17,24 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
+    // Переключатель самого расширения: в выключенном состоянии content script
+    // прекращает наблюдать страницу и выполнять периодические пересборы.
+    const extensionEnabledToggle = document.getElementById('extensionEnabledToggle');
+    const extensionStatusLabel = document.getElementById('extensionStatusLabel');
+    function updateExtensionLabel(enabled) {
+        extensionStatusLabel.textContent = enabled ? 'Расширение включено' : 'Расширение выключено';
+    }
+    chrome.storage.local.get(['extensionEnabled'], d => {
+        const enabled = d.extensionEnabled !== false;
+        extensionEnabledToggle.checked = enabled;
+        updateExtensionLabel(enabled);
+    });
+    extensionEnabledToggle.addEventListener('change', () => {
+        const enabled = extensionEnabledToggle.checked;
+        chrome.storage.local.set({ extensionEnabled: enabled });
+        updateExtensionLabel(enabled);
+    });
+
     // Чекбокс «Показывать счётчик найденных карточек на странице»
     const liveCounterToggle = document.getElementById('liveCounterToggle');
     chrome.storage.local.get(['liveCounterEnabled'], d => {
@@ -35,7 +53,9 @@ document.addEventListener('DOMContentLoaded', function () {
                     status.textContent = '❌ Ошибка: обновите страницу';
                     return;
                 }
-                if (response?.reason === 'unsupported') {
+                if (response?.reason === 'disabled') {
+                    status.textContent = '⏸️ Расширение выключено';
+                } else if (response?.reason === 'unsupported') {
                     status.textContent = '⚠️ Сайт не поддерживается — доступны только сохранённые';
                 } else if (response?.success) {
                     status.textContent = response.count > 0

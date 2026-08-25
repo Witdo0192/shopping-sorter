@@ -8,6 +8,52 @@ let UNITS = null;
 
 const CURRENT_PAGE_LINK_SELECTOR = '__CURRENT_PAGE__';
 
+// Глобальный переключатель расширения. В выключенном состоянии content script
+// остаётся загруженным браузером, но тяжёлая инициализация, наблюдатели,
+// периодические пересборы и живой счётчик не работают.
+let extensionEnabled = true;
+let extensionInitialized = false;
+let extensionInitInProgress = false;
+let ssMutationObserver = null;
+let ssMutationTimer = null;
+let ssScrollTimer = null;
+let ssPeriodicTimer = null;
+
+function removeExtensionRuntime() {
+    if (ssMutationTimer) { clearTimeout(ssMutationTimer); ssMutationTimer = null; }
+    if (ssScrollTimer) { clearTimeout(ssScrollTimer); ssScrollTimer = null; }
+    if (ssPeriodicTimer) { clearInterval(ssPeriodicTimer); ssPeriodicTimer = null; }
+    if (ssMutationObserver) { try { ssMutationObserver.disconnect(); } catch {} ssMutationObserver = null; }
+    try { window.removeEventListener('scroll', window._ssCollectOnScroll); } catch {}
+    if (window._ssClosePopup) { try { window._ssClosePopup(); } catch {} }
+    window._ssCollectOnScroll = null;
+    try { liveCounterEnabled = false; } catch {}
+    try { liveCounterEl?.remove(); } catch {}
+    liveCounterEl = null;
+    try { rejectedPanelEl?.remove(); } catch {}
+    rejectedPanelEl = null;
+    extensionInitialized = false;
+}
+
+function setExtensionEnabled(enabled) {
+    extensionEnabled = enabled !== false;
+    if (!extensionEnabled) {
+        removeExtensionRuntime();
+        return;
+    }
+    if (!extensionInitialized && !extensionInitInProgress) init();
+}
+
+chrome.storage.local.get(['extensionEnabled'], d => {
+    extensionEnabled = d.extensionEnabled !== false;
+    if (extensionEnabled) init();
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.extensionEnabled) return;
+    setExtensionEnabled(changes.extensionEnabled.newValue !== false);
+});
+
 // Настройки бейджа цены/единицы (ppg-badge).
 let ppgBadgeVisible = true;
 let ppgBadgePosition = 'top-left';
@@ -1712,6 +1758,10 @@ function getSortModeLabel(mode) {
 // ─── Обработчик сообщений от popup.js ─────────────────────────────────────────
 chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     if (message.action === 'sortProducts') {
+        if (!extensionEnabled) {
+            sendResponse({ success: false, count: 0, reason: 'disabled' });
+            return true;
+        }
         if (!SELECTORS) {
             createSortedProductsPopup(message.mode || 'asc');
             sendResponse({ success: true, count: 0, reason: 'unsupported' });
@@ -3459,20 +3509,28 @@ function createSortedProductsPopup(mode = 'asc') {
     // callback'и могли обратиться к const в TDZ и ломать открытие поиска.
     // Компактная статистика по дополнительным атрибутам.
     // Фильтрация дополнительных атрибутов выполняется через основную строку поиска;
-    // здесь показываем только наличие/отсутствие атрибутов у карточек.
+    // здесь показываем наличие/отсутствие и распределение найденных значений.
     const extraControls = document.createElement('div');
-    extraControls.style.cssText='display:flex;flex-direction:column;gap:6px;padding:6px 8px;border:1px dashed #d8dee6;border-radius:8px;background:#fbfcfd;';
+    extraControls.style.cssText='display:flex;flex-direction:column;gap:4px;padding:3px 7px;border:1px dashed #d8dee6;border-radius:7px;background:#fbfcfd;';
     const extraControlsTitle=document.createElement('div');
     extraControlsTitle.textContent='🏷️ Доп. атрибуты и величины';
-    extraControlsTitle.style.cssText='font-size:11px;font-weight:700;color:#607D8B;cursor:pointer;user-select:none;';
+    extraControlsTitle.style.cssText='font-size:11px;font-weight:700;color:#607D8B;cursor:pointer;user-select:none;min-height:18px;line-height:18px;';
     extraControls.appendChild(extraControlsTitle);
     const extraControlsBody=document.createElement('div');
     extraControlsBody.style.cssText='display:flex;flex-direction:column;gap:4px;';
     extraControls.appendChild(extraControlsBody);
-    extraControlsTitle.addEventListener('click',()=>{
-        extraControlsBody.hidden=!extraControlsBody.hidden;
-        extraControlsTitle.textContent=extraControlsBody.hidden?'🏷️ Доп. атрибуты и величины ▸':'🏷️ Доп. атрибуты и величины ▾';
-    });
+    let extraControlsCollapsed=false;
+
+    function setExtraControlsCollapsed(collapsed){
+        extraControlsCollapsed=!!collapsed;
+        extraControlsBody.hidden=extraControlsCollapsed;
+        extraControls.style.padding=extraControlsCollapsed?'2px 7px':'3px 7px';
+        extraControls.style.gap=extraControlsCollapsed?'0':'4px';
+        extraControlsTitle.textContent=extraControlsCollapsed
+            ? '🏷️ Доп. атрибуты и величины ▸'
+            : '🏷️ Доп. атрибуты и величины ▾';
+    }
+    extraControlsTitle.addEventListener('click',()=>setExtraControlsCollapsed(!extraControlsCollapsed));
 
     function refreshExtraControls(tiles=[...seenTiles.values()]) {
         extraControlsBody.innerHTML='';
@@ -3485,15 +3543,13 @@ function createSortedProductsPopup(mode = 'asc') {
             return;
         }
 
-        // Собираем именно настроенные доп. атрибуты, даже если пока ни в одной
-        // карточке значение не найдено — такой атрибут должен быть виден как 0/N.
         const defs=new Map();
         for(const tile of tiles){
             const profile=getSelectorProfileForTile(tile);
             for(const item of (profile?.extras || [])){
                 const name=String(item?.name||'').trim();
                 if(!name) continue;
-                if(!defs.has(name)) defs.set(name,{name,kind:item?.kind==='quantity'?'quantity':'text',unit:String(item?.unit||'').trim(),found:0,examples:[]});
+                if(!defs.has(name)) defs.set(name,{name,kind:item?.kind==='quantity'?'quantity':'text',unit:String(item?.unit||'').trim()});
             }
         }
 
@@ -3507,18 +3563,23 @@ function createSortedProductsPopup(mode = 'asc') {
 
         for(const def of defs.values()){
             let found=0;
-            const examples=[];
+            const frequencies=new Map();
             for(const tile of tiles){
                 const attrs=getExtraTileAttributes(tile);
                 const raw=String(attrs[def.name]||'').trim();
-                if(raw){
-                    found++;
-                    if(examples.length<3) examples.push(...raw.split(' | ').map(v=>v.trim()).filter(Boolean));
+                if(!raw) continue;
+                found++;
+                for(const value of raw.split(' | ').map(v=>v.trim()).filter(Boolean)){
+                    frequencies.set(value,(frequencies.get(value)||0)+1);
                 }
             }
-            def.found=found;
             const absent=Math.max(0,total-found);
             const pct=Math.round(found/total*100);
+            const topValues=[...frequencies.entries()]
+                .sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0]))
+                .slice(0,6);
+            const distinct=frequencies.size;
+
             const row=document.createElement('div');
             row.style.cssText='display:flex;align-items:center;gap:7px;min-height:20px;font-size:10px;';
 
@@ -3540,14 +3601,19 @@ function createSortedProductsPopup(mode = 'asc') {
             const percent=document.createElement('span');
             percent.textContent=`${pct}%`;
             percent.style.cssText='color:#777;min-width:32px;white-space:nowrap;';
+            percent.title=`Заполненность: ${pct}%`;
 
-            const examplesEl=document.createElement('span');
-            const uniqueExamples=[...new Set(examples)].slice(0,3);
-            examplesEl.textContent=uniqueExamples.length?uniqueExamples.join(' · '):'—';
-            examplesEl.style.cssText='color:#888;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:80px;';
-            examplesEl.title=uniqueExamples.length?`Примеры: ${uniqueExamples.join(' · ')}`:'Значений не найдено';
+            const valuesEl=document.createElement('span');
+            const valueText=topValues.length
+                ? topValues.map(([value,count])=>`${value} ×${count}`).join(' · ') + (distinct>topValues.length?` · +${distinct-topValues.length}`:'')
+                : '—';
+            valuesEl.textContent=valueText;
+            valuesEl.style.cssText='color:#666;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:100px;';
+            valuesEl.title=topValues.length
+                ? `Уникальных значений: ${distinct}. Частые значения: ${topValues.map(([value,count])=>`${value} — ${count}`).join('; ')}${distinct>topValues.length?'; и другие':''}`
+                : 'Значений не найдено';
 
-            row.append(name,foundEl,absentEl,percent,examplesEl);
+            row.append(name,foundEl,absentEl,percent,valuesEl);
             extraControlsBody.appendChild(row);
         }
     }
@@ -8062,8 +8128,10 @@ wrap.appendChild(badge);
         if (pickerActive) stopCardPicker();
         document.removeEventListener('keydown', escHandler);
         updateLiveCounterBadge(); // возвращаем плашку счётчика, если она включена
+        if (window._ssClosePopup === closePopup) window._ssClosePopup = null;
     }
 
+    window._ssClosePopup = closePopup;
     closeBtn.onclick = closePopup;
 
     function escHandler(e) {
@@ -8079,41 +8147,45 @@ wrap.appendChild(badge);
 
 // ─── Инициализация ─────────────────────────────────────────────────────────────
 async function init() {
-    await loadSelectors();
-    if (!SELECTORS) return;
+    if (!extensionEnabled || extensionInitialized || extensionInitInProgress) return;
+    extensionInitInProgress = true;
+    try {
+        await loadSelectors();
+        if (!extensionEnabled || !SELECTORS) return;
 
-    collectTiles();
+        collectTiles();
 
-    // Мутации, добавляющие узлы, дебаунсим — на SPA-сайтах (Vue/React) один
-    // «батч» рендера часто приходит несколькими последовательными мутациями,
-    // и дебаунс даёт DOM'у время дорисоваться (проставить цену/название) перед
-    // тем как мы его сканируем — иначе часть карточек попадёт в скан «наполовину
-    // отрисованными» и isTileValid() их забракует.
-    let mutationTimer = null;
-    const observer = new MutationObserver((mutations) => {
-        // Динамические сайты часто меняют текст/атрибуты уже существующего узла
-        // (рейтинг, отзывы, цена), не добавляя новый DOM-элемент. Отслеживаем и эти случаи.
-        if (!mutations.some(m => m.addedNodes.length > 0 || m.type === 'characterData' || m.type === 'attributes')) return;
-        clearTimeout(mutationTimer);
-        mutationTimer = setTimeout(() => collectTiles(), 220);
-    });
-    observer.observe(document.body, {
-        childList: true, subtree: true, characterData: true,
-        attributes: true, attributeFilter: ['class','style','title','aria-label','data-rating','data-reviews']
-    });
+        // Мутации, добавляющие узлы, дебаунсим — на SPA-сайтах один
+        // «батч» рендера часто приходит несколькими последовательными мутациями.
+        ssMutationObserver = new MutationObserver((mutations) => {
+            if (!extensionEnabled) return;
+            if (!mutations.some(m => m.addedNodes.length > 0 || m.type === 'characterData' || m.type === 'attributes')) return;
+            clearTimeout(ssMutationTimer);
+            ssMutationTimer = setTimeout(() => {
+                if (extensionEnabled) collectTiles();
+            }, 220);
+        });
+        if (document.body) {
+            ssMutationObserver.observe(document.body, {
+                childList: true, subtree: true, characterData: true,
+                attributes: true, attributeFilter: ['class','style','title','aria-label','data-rating','data-reviews']
+            });
+        }
 
-    let scrollTimer = null;
-    window.addEventListener('scroll', () => {
-        clearTimeout(scrollTimer);
-        scrollTimer = setTimeout(() => collectTiles(), 150);
-    }, { passive: true });
+        window._ssCollectOnScroll = () => {
+            if (!extensionEnabled) return;
+            clearTimeout(ssScrollTimer);
+            ssScrollTimer = setTimeout(() => { if (extensionEnabled) collectTiles(); }, 150);
+        };
+        window.addEventListener('scroll', window._ssCollectOnScroll, { passive: true });
 
-    // Подстраховочный периодический пересбор: некоторые сайты дорисовывают
-    // содержимое карточки (цену, название, рейтинг) внутри УЖЕ существующего
-    // узла — без вставки новых DOM-элементов — поэтому MutationObserver с
-    // childList не всегда это ловит. Периодический collectTiles() постепенно
-    // «дособирает» такие карточки, не полагаясь на точный тайминг мутаций/скролла.
-    setInterval(() => collectTiles(), 2000);
+        // Подстраховочный периодический пересбор.
+        ssPeriodicTimer = setInterval(() => {
+            if (extensionEnabled) collectTiles();
+        }, 2000);
+
+        extensionInitialized = true;
+    } finally {
+        extensionInitInProgress = false;
+    }
 }
-
-init();
