@@ -182,21 +182,42 @@ function splitByPipe(str) {
 function parseSearchQuery(searchQuery) {
     const tokens = [];
     let i = 0;
-    const s = searchQuery.trim();
+    const s = String(searchQuery ?? '').trim();
 
     while (i < s.length) {
-        if (s[i] === ' ') { i++; continue; }
+        if (/\s/.test(s[i])) { i++; continue; }
 
-        const exclude = s[i] === '!';
-        if (exclude) i++;
+        let exclude = false;
+        if (s[i] === '!') { exclude = true; i++; while (i < s.length && /\s/.test(s[i])) i++; }
 
-        // Диапазон чисел: {5...7} или {5..7} или {5.5...10.2}
+        // Атрибут имеет строго ограниченную область запроса:
+        // @имя_атрибута(поисковый запрос)
+        // Внутри скобок используется тот же синтаксис, включая !, (), |, "", {}, *, ?.
+        if (!exclude && s[i] === '@') {
+            let j = i + 1;
+            while (j < s.length && /[\p{L}\p{N}_-]/u.test(s[j])) j++;
+            const name = s.slice(i + 1, j).trim();
+            if (name && s[j] === '(') {
+                const pe = findMatchingParen(s, j);
+                if (pe !== -1) {
+                    const innerText = s.slice(j + 1, pe).trim();
+                    tokens.push({
+                        type: 'field',
+                        name,
+                        innerTokens: parseSearchQuery(innerText)
+                    });
+                    i = pe + 1;
+                    continue;
+                }
+            }
+        }
+
+        // Диапазон чисел: {5...7}, {5..7}, {5.5-10.2}, {5 до 7}
         if (s[i] === '{') {
-            const end = s.indexOf('}', i);
+            const end = s.indexOf('}', i + 1);
             if (end !== -1) {
                 const inner = s.slice(i + 1, end).trim();
-                // Поддерживаем разделители: ..., .., –, -, до
-                const rangeMatch = inner.match(/^(\d+(?:[.,]\d+)?)\s*(?:\.{2,3}|[–-]|до)\s*(\d+(?:[.,]\d+)?)$/);
+                const rangeMatch = inner.match(/^(-?\d+(?:[.,]\d+)?)\s*(?:\.{2,3}|[–-]|до)\s*(-?\d+(?:[.,]\d+)?)$/i);
                 if (rangeMatch) {
                     const min = parseFloat(rangeMatch[1].replace(',', '.'));
                     const max = parseFloat(rangeMatch[2].replace(',', '.'));
@@ -207,67 +228,71 @@ function parseSearchQuery(searchQuery) {
             }
         }
 
+        // Группа OR: (a|b|c), с поддержкой вложенных групп.
         if (s[i] === '(') {
-            const end = s.indexOf(')', i);
+            const end = findMatchingParen(s, i);
             if (end !== -1) {
                 const inner = s.slice(i + 1, end);
-                const variants = splitByPipe(inner);
+                const variants = splitTopLevelExpression(inner).map(part => {
+                    const partTokens = parseSearchQuery(part.trim());
+                    return { type: 'query-group', tokens: partTokens };
+                });
                 tokens.push({ type: 'or-group', variants, exclude });
                 i = end + 1;
                 continue;
             }
         }
 
-        // Фильтр по дополнительному атрибуту: @имя:запрос
-        if (s[i] === '@') {
-            let j=i+1;
-            while(j<s.length && /[\p{L}\p{N}_-]/u.test(s[j])) j++;
-            if (j>s.index && s[j]===':') {
-                const name=s.slice(i+1,j).trim();
-                j++;
-                while(j<s.length && /\s/.test(s[j])) j++;
-                let end=j;
-                if(s[j]==='"'){
-                    end=s.indexOf('"',j+1);
-                    if(end!==-1){
-                        const value=s.slice(j+1,end);
-                        const inner = /[{}()|~]/.test(value) ? {type:'flex',expr:value} : {type:'phrase',value:value.toLowerCase()};
-                        tokens.push({type:'field',name,inner,exclude});
-                        i=end+1; continue;
-                    }
-                } else if(s[j]==='('){
-                    const pe=findMatchingParen(s,j);
-                    if(pe!==-1){ tokens.push({type:'field',name,inner:{type:'flex',expr:s.slice(j+1,pe)},exclude}); i=pe+1; continue; }
-                } else if(s[j]==='{'){
-                    const be=s.indexOf('}',j+1);
-                    if(be!==-1){ const inner={type:'range',...(()=>{const m=s.slice(j+1,be).match(/^(\d+(?:[.,]\d+)?)\s*(?:\.{2,3}|[–-]|до)\s*(\d+(?:[.,]\d+)?)$/); return m?{min:parseFloat(m[1].replace(',','.')),max:parseFloat(m[2].replace(',','.'))}:{min:NaN,max:NaN};})()}; tokens.push({type:'field',name,inner,exclude}); i=be+1; continue; }
-                } else {
-                    while(end<s.length && !/\s/.test(s[end])) end++;
-                    if(end>j){ const value=s.slice(j,end); tokens.push({type:'field',name,inner:{type:'word',regex:wordToRegex(value).regex},exclude}); i=end; continue; }
-                }
-            }
-        }
-
         if (s[i] === '"') {
             const end = s.indexOf('"', i + 1);
             if (end !== -1) {
-                const value=s.slice(i + 1, end);
-                if (/[{}()|~]/.test(value)) tokens.push({ type:'flex', expr:value, exclude });
+                const value = s.slice(i + 1, end);
+                if (/[{}()|~]/.test(value)) tokens.push({ type: 'flex', expr: value, exclude });
                 else tokens.push({ type: 'phrase', value: value.toLowerCase(), exclude });
                 i = end + 1;
                 continue;
             }
         }
 
-        const spaceIdx = s.indexOf(' ', i);
-        const word = spaceIdx === -1 ? s.slice(i) : s.slice(i, spaceIdx);
-        // ✅ exclude берём из wordToRegex для обычных слов с !
+        // Обычное слово. Для ! сохраняем отрицание в token.exclude.
+        let end = i;
+        while (end < s.length && !/\s/.test(s[end])) end++;
+        const word = s.slice(i, end);
         const parsed = wordToRegex(word);
         tokens.push({ type: 'word', regex: parsed.regex, exclude: exclude || parsed.exclude });
-        i = spaceIdx === -1 ? s.length : spaceIdx;
+        i = end;
     }
 
     return tokens;
+}
+
+function matchesQueryTokens(text, tokens) {
+    const t = normalizeNumberText(String(text ?? ''));
+    return tokens.every(token => {
+        if (token.type === 'or-group') {
+            const matched = token.variants.some(v => matchesQueryTokens(t, v.tokens));
+            return token.exclude ? !matched : matched;
+        }
+        const matched = matchesToken(t, token);
+        return token.exclude ? !matched : matched;
+    });
+}
+
+function matchesTileSearchTokens(tile, tokens) {
+    const title = getTileTitle?.(tile) || '';
+    return tokens.every(token => {
+        if (token.type === 'field') {
+            const extra = getExtraTileAttributes?.(tile) || {};
+            const values = Object.entries(extra)
+                .filter(([name]) => String(name).trim().toLowerCase() === String(token.name).trim().toLowerCase())
+                .flatMap(([, value]) => Array.isArray(value) ? value : [value])
+                .filter(v => v != null && String(v).trim() !== '');
+            const fieldText = values.join(' | ');
+            return matchesQueryTokens(fieldText, token.innerTokens);
+        }
+        const matched = matchesToken(title, token);
+        return token.exclude ? !matched : matched;
+    });
 }
 
 function matchesToken(text, token) {
@@ -276,9 +301,9 @@ function matchesToken(text, token) {
     const t = normalizeNumberText(text);
     if (token.type === 'phrase') return t.includes(token.value);
     if (token.type === 'flex') return matchesFlexibleExpression(t, token.expr);
-    if (token.type === 'field') return matchesToken(t, token.inner);
+    if (token.type === 'field') return matchesQueryTokens(t, token.innerTokens || []);
     if (token.type === 'word') return token.regex.test(t);
     if (token.type === 'range') return textContainsNumberInRange(t, token.min, token.max);
-    if (token.type === 'or-group') return token.variants.some(v => matchesToken(t, v));
+    if (token.type === 'or-group') return token.variants.some(v => matchesQueryTokens(t, v.tokens || []));
     return true;
 }

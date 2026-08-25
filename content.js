@@ -3457,69 +3457,100 @@ function createSortedProductsPopup(mode = 'asc') {
     // Контейнеры и дополнительные фильтры должны быть инициализированы ДО
     // любых асинхронных callback'ов и обработчиков внутри popup. Иначе быстрые
     // callback'и могли обратиться к const в TDZ и ломать открытие поиска.
-    const extraFilterState = new Map();
-    let extraSortField = '';
-    let extraSortDir = 'asc';
+    // Компактная статистика по дополнительным атрибутам.
+    // Фильтрация дополнительных атрибутов выполняется через основную строку поиска;
+    // здесь показываем только наличие/отсутствие атрибутов у карточек.
     const extraControls = document.createElement('div');
     extraControls.style.cssText='display:flex;flex-direction:column;gap:6px;padding:6px 8px;border:1px dashed #d8dee6;border-radius:8px;background:#fbfcfd;';
     const extraControlsTitle=document.createElement('div');
     extraControlsTitle.textContent='🏷️ Доп. атрибуты и величины';
-    extraControlsTitle.style.cssText='font-size:11px;font-weight:700;color:#607D8B;';
+    extraControlsTitle.style.cssText='font-size:11px;font-weight:700;color:#607D8B;cursor:pointer;user-select:none;';
     extraControls.appendChild(extraControlsTitle);
     const extraControlsBody=document.createElement('div');
-    extraControlsBody.style.cssText='display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;';
+    extraControlsBody.style.cssText='display:flex;flex-direction:column;gap:4px;';
     extraControls.appendChild(extraControlsBody);
-    const extraSortWrap=document.createElement('div');
-    extraSortWrap.style.cssText='display:flex;gap:5px;align-items:center;';
-    const extraSortLabel=document.createElement('span');
-    extraSortLabel.textContent='Сортировать величину:';
-    extraSortLabel.style.cssText='font-size:10px;color:#777;';
-    const extraSortSelect=document.createElement('select');
-    extraSortSelect.style.cssText='font-size:10px;padding:4px 6px;border:1px solid #ddd;border-radius:6px;background:#fff;';
-    extraSortWrap.append(extraSortLabel,extraSortSelect);
-    extraControls.appendChild(extraSortWrap);
-    extraControlsBody.hidden=false;
-    extraControlsTitle.addEventListener('click',()=>{ extraControlsBody.hidden=!extraControlsBody.hidden; extraSortWrap.hidden=extraControlsBody.hidden; extraControlsTitle.textContent=extraControlsBody.hidden?'🏷️ Доп. атрибуты и величины ▸':'🏷️ Доп. атрибуты и величины ▾'; });
+    extraControlsTitle.addEventListener('click',()=>{
+        extraControlsBody.hidden=!extraControlsBody.hidden;
+        extraControlsTitle.textContent=extraControlsBody.hidden?'🏷️ Доп. атрибуты и величины ▸':'🏷️ Доп. атрибуты и величины ▾';
+    });
 
     function refreshExtraControls(tiles=[...seenTiles.values()]) {
-        const defs=getExtraDefinitions(tiles).filter(d=>d.kind==='quantity' || d.values.some(v=>parseExtraNumber(v)!=null));
-        const names=new Set(defs.map(d=>d.name));
-        extraControlsBody.querySelectorAll('[data-extra-filter]').forEach(el=>{if(!names.has(el.dataset.extraFilter)) el.remove();});
-        defs.forEach(def=>{
-            if(extraControlsBody.querySelector(`[data-extra-filter="${CSS.escape(def.name)}"]`)) return;
-            const wrap=document.createElement('div');
-            wrap.dataset.extraFilter=def.name;
-            wrap.style.cssText='display:flex;gap:4px;align-items:center;';
-            const lab=document.createElement('span');
-            lab.textContent=`${def.name}${def.unit?' ('+def.unit+')':''}:`;
-            lab.title='Фильтр по дополнительной величине';
-            lab.style.cssText='font-size:10px;color:#555;font-weight:600;';
-            const min=document.createElement('input');
-            min.type='number'; min.placeholder='от';
-            min.style.cssText='width:58px;padding:4px;border:1px solid #ddd;border-radius:5px;font-size:10px;';
-            const max=document.createElement('input');
-            max.type='number'; max.placeholder='до';
-            max.style.cssText='width:58px;padding:4px;border:1px solid #ddd;border-radius:5px;font-size:10px;';
-            min.value=extraFilterState.get(def.name)?.min ?? '';
-            max.value=extraFilterState.get(def.name)?.max ?? '';
-            const sync=()=>{extraFilterState.set(def.name,{min:min.value,max:max.value});scheduleApplyFilters();};
-            min.addEventListener('input',sync); max.addEventListener('input',sync);
-            wrap.append(lab,min,document.createTextNode('—'),max);
-            extraControlsBody.appendChild(wrap);
-        });
-        const prev=extraSortSelect.value;
-        extraSortSelect.innerHTML='<option value="">не сортировать</option>';
-        defs.forEach(def=>{
-            const o1=document.createElement('option'); o1.value=def.name+'::asc'; o1.textContent=def.name+' ↑'; extraSortSelect.appendChild(o1);
-            const o2=document.createElement('option'); o2.value=def.name+'::desc'; o2.textContent=def.name+' ↓'; extraSortSelect.appendChild(o2);
-        });
-        if([...extraSortSelect.options].some(o=>o.value===prev)) extraSortSelect.value=prev;
-        else extraSortSelect.value=extraSortField ? extraSortField+'::'+extraSortDir : '';
+        extraControlsBody.innerHTML='';
+        const total=tiles.length;
+        if(!total){
+            const empty=document.createElement('div');
+            empty.textContent='Нет карточек для анализа';
+            empty.style.cssText='font-size:10px;color:#999;padding:2px 0;';
+            extraControlsBody.appendChild(empty);
+            return;
+        }
+
+        // Собираем именно настроенные доп. атрибуты, даже если пока ни в одной
+        // карточке значение не найдено — такой атрибут должен быть виден как 0/N.
+        const defs=new Map();
+        for(const tile of tiles){
+            const profile=getSelectorProfileForTile(tile);
+            for(const item of (profile?.extras || [])){
+                const name=String(item?.name||'').trim();
+                if(!name) continue;
+                if(!defs.has(name)) defs.set(name,{name,kind:item?.kind==='quantity'?'quantity':'text',unit:String(item?.unit||'').trim(),found:0,examples:[]});
+            }
+        }
+
+        if(!defs.size){
+            const empty=document.createElement('div');
+            empty.textContent='Дополнительные атрибуты не настроены';
+            empty.style.cssText='font-size:10px;color:#999;padding:2px 0;';
+            extraControlsBody.appendChild(empty);
+            return;
+        }
+
+        for(const def of defs.values()){
+            let found=0;
+            const examples=[];
+            for(const tile of tiles){
+                const attrs=getExtraTileAttributes(tile);
+                const raw=String(attrs[def.name]||'').trim();
+                if(raw){
+                    found++;
+                    if(examples.length<3) examples.push(...raw.split(' | ').map(v=>v.trim()).filter(Boolean));
+                }
+            }
+            def.found=found;
+            const absent=Math.max(0,total-found);
+            const pct=Math.round(found/total*100);
+            const row=document.createElement('div');
+            row.style.cssText='display:flex;align-items:center;gap:7px;min-height:20px;font-size:10px;';
+
+            const name=document.createElement('span');
+            name.textContent=def.name+(def.unit?' ('+def.unit+')':'');
+            name.style.cssText='min-width:110px;max-width:180px;font-weight:600;color:#555;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+            name.title=def.name+(def.unit?' ('+def.unit+')':'');
+
+            const foundEl=document.createElement('span');
+            foundEl.textContent=`✓ ${found}`;
+            foundEl.style.cssText='color:#2e7d32;font-weight:600;white-space:nowrap;';
+            foundEl.title=`Найден у ${found} из ${total} карточек`;
+
+            const absentEl=document.createElement('span');
+            absentEl.textContent=`✕ ${absent}`;
+            absentEl.style.cssText='color:#c62828;font-weight:600;white-space:nowrap;';
+            absentEl.title=`Не найден у ${absent} из ${total} карточек`;
+
+            const percent=document.createElement('span');
+            percent.textContent=`${pct}%`;
+            percent.style.cssText='color:#777;min-width:32px;white-space:nowrap;';
+
+            const examplesEl=document.createElement('span');
+            const uniqueExamples=[...new Set(examples)].slice(0,3);
+            examplesEl.textContent=uniqueExamples.length?uniqueExamples.join(' · '):'—';
+            examplesEl.style.cssText='color:#888;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:80px;';
+            examplesEl.title=uniqueExamples.length?`Примеры: ${uniqueExamples.join(' · ')}`:'Значений не найдено';
+
+            row.append(name,foundEl,absentEl,percent,examplesEl);
+            extraControlsBody.appendChild(row);
+        }
     }
-    extraSortSelect.addEventListener('change',()=>{
-        const [n,d]=extraSortSelect.value.split('::');
-        extraSortField=n||''; extraSortDir=d||'asc'; applyFilters();
-    });
     refreshExtraControls();
 
     const style = document.createElement('style');
@@ -5296,11 +5327,14 @@ function createSortedProductsPopup(mode = 'asc') {
   !(a|b|c) — исключить группу
 
 Дополнительные атрибуты:
-  @имя:запрос — фильтр по дополнительному атрибуту
-  @бренд:apple
-  @цвет:"тёмно синий"
-  @вес:{1-2}
-  !@вес:{1-2} — исключить товары с таким значением
+  @имя(запрос) — фильтр только по указанному атрибуту
+  @бренд(apple)
+  @цвет("тёмно синий")
+  @вес({1-2})
+  @бренд(!apple !samsung (xiaomi|honor) обязательно)
+  • область атрибута всегда ограничена скобками: @имя(...)
+  • ! внутри скобок исключает значение только для этого атрибута
+  • @атрибут(...) можно сочетать с названием и другими атрибутами
 
 Гибкие фразы:
   "({1-2} кг|{1000-2000} (гр|грамм|г))"
@@ -5320,7 +5354,7 @@ function createSortedProductsPopup(mode = 'asc') {
   farm* !собак*
   к[ио]т {0.4...1.5}кг
   "корм для кошек" !("сухой"|"гранулы")
-  @бренд:(hill*|royal*) @вес:{0.4-1.5}
+  iphone @бренд(hill*|royal*) @вес({0.4-1.5})
   !"({1-2} кг|{1000-2000} (гр|грамм|г))"`;
 
     hint.appendChild(searchTooltip);
@@ -5697,7 +5731,6 @@ function createSortedProductsPopup(mode = 'asc') {
         reviewsMax.value = '';
         deliveryMin.value = '';
         deliveryMax.value = '';
-        extraFilterState.clear(); extraSortField=''; extraSortDir='asc'; extraSortSelect.value='';
         // Сброс строки поиска
         searchInput.value = '';
         // Сброс кэша групп
@@ -7400,21 +7433,7 @@ wrap.appendChild(badge);
             return typeFilter[result.category] ?? true;
         });
 
-        // Фильтры по дополнительным числовым величинам
-        for (const [name, range] of extraFilterState.entries()) {
-            const min = parseFloat(range.min), max = parseFloat(range.max);
-            if (isNaN(min) && isNaN(max)) continue;
-            tiles = tiles.filter(tile => {
-                return extraNumericMatchesRange(tile, name, min, max);
-            });
-        }
-
         tiles.sort((a, b) => {
-            if (extraSortField) {
-                const va=getExtraNumericValue(a,extraSortField), vb=getExtraNumericValue(b,extraSortField);
-                if (va!=null && vb==null) return -1; if (va==null && vb!=null) return 1; if (va==null && vb==null) return 0;
-                return extraSortDir==='desc' ? vb-va : va-vb;
-            }
             const isPerUnit = currentMode.includes('per-gram');
             const isReviews = currentMode.startsWith('reviews');
             const isRating = currentMode.startsWith('rating');
@@ -7534,12 +7553,7 @@ wrap.appendChild(badge);
         if (searchInput.value.trim()) {
             const tokens = parseSearchQuery(searchInput.value);
             allFiltered = allFiltered.filter(tile => {
-                const extraText = Object.values(getExtraTileAttributes(tile)).join(' ');
-                const text = [getTileTitle(tile) || '', extraText].join(' ').toLowerCase();
-                return tokens.every(token => {
-                    const matches = matchesToken(text, token);
-                    return token.exclude ? !matches : matches;
-                });
+                return matchesTileSearchTokens(tile, tokens);
             });
         }
 
