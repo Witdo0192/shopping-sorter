@@ -1156,44 +1156,133 @@ function getExtraNumericValue(tile, name) {
 // В отличие от старой логики «первая найденная величина», здесь сохраняются
 // все совпадения селектора, чтобы одна карточка могла одновременно иметь,
 // например, вес, объём и количество.
-function getExtraQuantityData(tile) {
-    const profile = getSelectorProfileForTile(tile);
-    const result = [];
-    const seen = new Set();
-    for (const item of (profile?.extras || [])) {
-        if (item?.kind !== 'quantity') continue;
-        const name = String(item?.name || '').trim();
-        if (!name || !item?.selector) continue;
-        const unit = String(item?.unit || '').trim();
-        for (const el of findAllWithinTileOrSelf(tile, item.selector)) {
-            const raw = String(extractConfiguredElementValue(el) || '').trim();
-            if (!raw) continue;
-            const parsed = parseUnit(raw) || (unit && parseUnit(`${raw} ${unit}`));
-            const number = parseExtraNumber(raw);
-            if (number == null && !parsed) continue;
-            const value = parsed ? parsed.value : number;
-            const category = parsed?.category || '';
-            const base = parsed?.base || unit || '';
-            const display = raw;
-            // Для бейджа сохраняем числовое значение именно в указанной/найденной
-            // пользователем единице (1 кг → цена/кг, а не цена/г).
-            let displayUnit = unit || '';
-            if (!displayUnit && UNITS) {
-                outer: for (const cfg of Object.values(UNITS)) {
-                    for (const u of Object.keys(cfg.units || {})) {
-                        const re = new RegExp(`(?:^|\\s|[xх×])${u.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(?:$|\\s|\\.)`, 'i');
-                        if (re.test(raw)) { displayUnit = u; break outer; }
-                    }
+function getAllUnitResultsFromText(text) {
+    if (!text || !UNITS) return [];
+    const t = normalizeUnitText(String(text));
+    const allUnits = [];
+    for (const [category, config] of Object.entries(UNITS)) {
+        for (const [unit, multiplier] of Object.entries(config.units || {})) {
+            allUnits.push({unit, multiplier:Number(multiplier)||1, category, base:config.base});
+        }
+    }
+    allUnits.sort((a,b)=>b.unit.length-a.unit.length);
+    const escapedUnits = allUnits.map(u=>u.unit.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+    if (!escapedUnits.length) return [];
+    const unitRe = new RegExp(`(-?\\d+(?:[\\.,]\\d+)?)\\s*(${escapedUnits.join('|')})(?![A-Za-zА-Яа-яЁё])`, 'giu');
+    const out=[];
+    let m;
+    while ((m=unitRe.exec(t))) {
+        const unit = allUnits.find(u=>u.unit.toLowerCase()===m[2].toLowerCase());
+        if (!unit) continue;
+        const number = parseFloat(m[1].replace(',','.'));
+        if (!Number.isFinite(number)) continue;
+        out.push({value:number*unit.multiplier, badgeNumber:number, category:unit.category, base:unit.base, unit:unit.unit, raw:m[0]});
+    }
+
+    // 85 г × 30 шт / 3 x 100 г / 2 шт по 400 г:
+    // сохраняем обе независимые величины — массу/объём и количество.
+    const addPieces = count => {
+        const n = Number(count);
+        if (Number.isFinite(n) && n > 0) out.push({value:n,badgeNumber:n,category:'pieces',base:'шт',unit:'шт',raw:`${n} шт`});
+    };
+    const multiMeasuredCategories = new Set();
+    const addMeasured = (number, unitText, multiplierCount=1) => {
+        const n = parseFloat(String(number).replace(',','.'));
+        const u = allUnits.find(x => x.unit.toLowerCase() === String(unitText).toLowerCase());
+        if (u && Number.isFinite(n) && n > 0) {
+            const total = n * u.multiplier * (Number(multiplierCount)||1);
+            out.push({value:total,badgeNumber:n*(Number(multiplierCount)||1),category:u.category,base:u.base,unit:u.unit,raw:`${n*(Number(multiplierCount)||1)} ${u.unit}`});
+        }
+    };
+
+    const weightXPieces = new RegExp(`(-?\\d+(?:[\\.,]\\d+)?)\\s*(${escapedUnits.join('|')})\\s*[xх×]\\s*(\\d+)\\s*(шт|штук|уп|упаковки|упаковок)`, 'giu');
+    let mm;
+    while ((mm = weightXPieces.exec(t))) {
+        addMeasured(mm[1], mm[2], mm[3]);
+        multiMeasuredCategories.add(allUnits.find(u=>u.unit.toLowerCase()===String(mm[2]).toLowerCase())?.category || '');
+        addPieces(mm[3]);
+    }
+
+    const piecesXWeight = new RegExp(`(\\d+)\\s*[xх×]\\s*(-?\\d+(?:[\\.,]\\d+)?)\\s*(${escapedUnits.join('|')})`, 'giu');
+    while ((mm = piecesXWeight.exec(t))) {
+        addPieces(mm[1]);
+        addMeasured(mm[2], mm[3], mm[1]);
+        multiMeasuredCategories.add(allUnits.find(u=>u.unit.toLowerCase()===String(mm[3]).toLowerCase())?.category || '');
+    }
+
+    const piecesThenWeight = new RegExp(`(\\d+)\\s*(шт|штук|уп|упаковки|упаковок)\\s*(?:[xх×]|по)\\s*(-?\\d+(?:[\\.,]\\d+)?)\\s*(${escapedUnits.join('|')})`, 'giu');
+    while ((mm = piecesThenWeight.exec(t))) {
+        addPieces(mm[1]);
+        addMeasured(mm[3], mm[4], mm[1]);
+        multiMeasuredCategories.add(allUnits.find(u=>u.unit.toLowerCase()===String(mm[4]).toLowerCase())?.category || '');
+    }
+
+    const seen=new Set();
+    return out.filter(x=>{
+        // Если в карточке явно указано «85 г × 30 шт», показываем величину
+        // упаковки (2550 г) и количество (30 шт), а не только 85 г.
+        if (multiMeasuredCategories.has(x.category) && x.category !== 'pieces') {
+            const hasLarger = out.some(y => y !== x && y.category === x.category && y.value > x.value);
+            if (hasLarger) return false;
+        }
+        const key=`${x.category}|${x.value}|${x.base}`;
+        if(seen.has(key)) return false; seen.add(key); return true;
+    });
+}
+
+function getAllUnitResults(tile) {
+    if (!tile) return [];
+    const result=[];
+    const seen=new Set();
+    const add=(q, sourceName='')=>{
+        if(!q || !(q.value>0)) return;
+        const key=`${q.category}|${q.value}|${q.base}|${q.name||''}`;
+        if(seen.has(key)) return; seen.add(key);
+        result.push({...q, sourceName});
+    };
+
+    // Сначала явное поле «вес», если оно настроено.
+    const weightText=getWeightFieldText(tile);
+    if(weightText) getAllUnitResultsFromText(weightText).forEach(q=>add(q,'вес'));
+
+    // Затем название — здесь может быть одновременно «85 г × 30 шт».
+    getAllUnitResultsFromText(getTileTitle(tile)).forEach(q=>add(q,'название'));
+
+    // И, наконец, настроенные дополнительные величины. Один селектор может
+    // вернуть несколько элементов/значений, поэтому каждое значение разбираем отдельно.
+    const profile=getSelectorProfileForTile(tile);
+    for(const item of (profile?.extras || [])) {
+        if(item?.kind!=='quantity') continue;
+        const name=String(item?.name||'').trim();
+        if(!name || !item?.selector) continue;
+        const configuredUnit=String(item?.unit||'').trim();
+        for(const el of findAllWithinTileOrSelf(tile,item.selector)) {
+            const raw=String(extractConfiguredElementValue(el)||'').trim();
+            if(!raw) continue;
+            const parsed=getAllUnitResultsFromText(configuredUnit && !/[A-Za-zА-Яа-яЁё]/.test(raw) ? `${raw} ${configuredUnit}` : raw);
+            if(parsed.length) parsed.forEach(q=>add({...q,unit:configuredUnit||q.unit,raw,name},name));
+            else {
+                const n=parseExtraNumber(raw);
+                if(n!=null && configuredUnit) {
+                    const byUnit=getAllUnitResultsFromText(`${n} ${configuredUnit}`)[0];
+                    if(byUnit) add({...byUnit,unit:configuredUnit,raw,name},name);
                 }
             }
-            const badgeNumber = number != null ? number : value;
-            const key = `${name}\u0000${display}\u0000${value}\u0000${base}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            result.push({name, raw, display, value, badgeNumber, category, base, unit:displayUnit || base});
         }
     }
     return result;
+}
+
+function getExtraQuantityData(tile) {
+    const priority={weight:0,volume:1,pieces:2,length:3};
+    return getAllUnitResults(tile)
+        .filter(q=>q.name || q.sourceName==='вес' || q.sourceName==='название')
+        .sort((a,b)=>(priority[a.category]??9)-(priority[b.category]??9) || String(a.name||'').localeCompare(String(b.name||'')))
+        .map(q=>({
+            name:q.name || (q.category==='weight'?'Вес':q.category==='volume'?'Объём':q.category==='pieces'?'Количество':'Величина'),
+            raw:q.raw || '', display:q.raw || `${fmtUnit(q.badgeNumber)} ${q.unit||q.base}`,
+            value:q.value, badgeNumber:q.badgeNumber, category:q.category, base:q.base, unit:q.unit||q.base
+        }));
 }
 
 function getPpgBadgeInfo(tile) {
@@ -1414,7 +1503,8 @@ function collectTiles() {
                         || getReviewsCount(tile) !== getReviewsCount(oldClone)
                         || getDeliveryDate(tile) !== getDeliveryDate(oldClone)
                         || getPrice(tile) !== getPrice(oldClone)
-                        || getTileTitle(tile) !== getTileTitle(oldClone);
+                        || getTileTitle(tile) !== getTileTitle(oldClone)
+                        || JSON.stringify(getExtraTileAttributes(tile)) !== JSON.stringify(getExtraTileAttributes(oldClone));
                     if (shouldUpdate) {
                         const clone = tile.cloneNode(true);
                         clone.style.width = '';
@@ -1519,7 +1609,7 @@ function parseReviewsCount(text) {
     const t = text.trim().toLowerCase();
 
     // Сокращённая запись тысяч: «1,2 тыс.», «3.4k», «5к»
-    const kMatch = t.match(/(\d+(?:[.,]\d+)?)\s*(?:тыс\.?|тысяч[а-я]*|k\b|к\b)/);
+    const kMatch = t.match(/(\d+(?:[.,]\d+)?)\\s*(?:тыс\.?|тысяч[а-я]*|k\b|к\b)/);
     if (kMatch) {
         return Math.round(parseFloat(kMatch[1].replace(',', '.')) * 1000);
     }
@@ -1538,7 +1628,7 @@ function parseReviewsCount(text) {
     if (bracket) return parseInt(bracket[1], 10);
 
     // Число рядом со словом «отзыв»/«оцен»/«review» (до или после числа)
-    const keywordAfter = merged.match(/(\d+)\s*(?:отзыв|оцен|review)/);
+    const keywordAfter = merged.match(/(\d+)\\s*(?:отзыв|оцен|review)/);
     if (keywordAfter) return parseInt(keywordAfter[1], 10);
     const keywordBefore = merged.match(/(?:отзыв\w*|оцен\w*|reviews?)\D{0,3}(\d+)/);
     if (keywordBefore) return parseInt(keywordBefore[1], 10);
@@ -1757,7 +1847,7 @@ function parseUnit(title) {
     }
 
     // ( 3 уп. х 160 гр. ) — количество × вес в скобках
-    const bracketMultiMatch = t.match(/\(\s*(\d+)\s*(?:уп\.?|шт\.?|штук|пак\.?)\s*[xх×]\s*(\d+[\.,]?\d*)\s*(кг|г|гр|грамм|мл|л)\.?\s*\)/);
+    const bracketMultiMatch = t.match(/\(\s*(\d+)\\s*(?:уп\.?|шт\.?|штук|пак\.?)\\s*[xх×]\\s*(\d+[\.,]?\d*)\\s*(кг|г|гр|грамм|мл|л)\.?\s*\)/);
     if (bracketMultiMatch) {
         const count = parseFloat(bracketMultiMatch[1]);
         const weight = parseFloat(bracketMultiMatch[2].replace(',', '.'));
@@ -1814,12 +1904,8 @@ function getWeightFieldText(tile) {
 // Величина (вес/объём/штучность) карточки: сперва пробуем отдельное поле «вес»
 // из настроек сайта (если оно указано), иначе — как раньше, ищем в названии.
 function getUnitResult(tile) {
-    const weightText = getWeightFieldText(tile);
-    if (weightText) {
-        const result = parseUnit(weightText);
-        if (result) return result;
-    }
-    return parseUnit(getTileTitle(tile));
+    const all = getAllUnitResults(tile);
+    return all[0] || null;
 }
 
 function getPricePerUnit(tile) {
@@ -3280,11 +3366,13 @@ function openSelectorPickerPanel(hooks) {
                         }
                     });
                     const uniqueSamples=[...new Set(samples.filter(Boolean))];
-                    const shown=uniqueSamples.slice(0,5);
+                    const shown=uniqueSamples.slice(0,8);
                     const more=uniqueSamples.length>shown.length ? ` · +${uniqueSamples.length-shown.length}` : '';
                     const esc=v=>String(v).replace(/[&<>\"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
-                    status.innerHTML=`<span style="color:#2e7d32">✅ найдено в ${found}/${tiles.length} карточках</span>` +
-                        `<br><span style="color:#607D8B">Примеры (${uniqueSamples.length} знач.): ${shown.map(esc).join(' · ')}${more}</span>`;
+                    const preview = shown.length ? shown.map(esc).join(' · ') : '—';
+                    status.innerHTML=`<span style="color:#2e7d32;font-weight:600">✅ найдено в ${found}/${tiles.length} карточках</span>` +
+                        `<br><span style="color:#607D8B">Примеры значений (${uniqueSamples.length} уник.): ${preview}${more}</span>` +
+                        `<br><span style="color:#9E9E9E;font-size:9.5px">Проверяется по карточкам выше · обновляется сразу</span>`;
                     status.style.color='#2e7d32';
                 }
                 else{status.textContent='⚠️ не найдено в карточках'; status.style.color='#e53935';}
@@ -7610,9 +7698,12 @@ function createSortedProductsPopup(mode = 'asc') {
 
         tiles = tiles.filter(tile => {
             if (getPrice(tile) === 99999999) return typeFilter.noPrice ?? true;
-            const result = getUnitResult(tile);
-            if (!result) return typeFilter.none;
-            return typeFilter[result.category] ?? true;
+            const results = getAllUnitResults(tile);
+            if (!results.length) return typeFilter.none;
+            const categories = new Set(results.map(r=>r.category).filter(Boolean));
+            // Карточка с несколькими величинами принадлежит сразу нескольким
+            // категориям: «85 г × 30 шт» одновременно видна в «По весу» и «Штучные».
+            return [...categories].some(category => typeFilter[category] ?? true);
         });
 
         tiles.sort((a, b) => {
@@ -7734,9 +7825,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
         if (searchInput.value.trim()) {
             const tokens = parseSearchQuery(searchInput.value);
-            allFiltered = allFiltered.filter(tile => {
-                return matchesTileSearchTokens(tile, tokens);
-            });
+            allFiltered = allFiltered.filter(tile => matchesTileSearchTokens(tile, tokens));
         }
 
         const counts = { none: 0, noPrice: 0 };
@@ -7744,9 +7833,10 @@ function createSortedProductsPopup(mode = 'asc') {
 
         allFiltered.forEach(tile => {
             if (getPrice(tile) === 99999999) { counts.noPrice++; return; }
-            const result = getUnitResult(tile);
-            if (!result) counts.none++;
-            else counts[result.category] = (counts[result.category] || 0) + 1;
+            const results = getAllUnitResults(tile);
+            const categories = new Set(results.map(r=>r.category).filter(Boolean));
+            if (!categories.size) counts.none++;
+            else categories.forEach(category => { if (category in counts) counts[category]++; });
         });
 
         for (const [category, btn] of Object.entries(typeBtns)) {

@@ -287,6 +287,8 @@ function matchesTileSearchTokens(tile, tokens) {
                 .filter(([name]) => String(name).trim().toLowerCase() === String(token.name).trim().toLowerCase())
                 .flatMap(([, value]) => Array.isArray(value) ? value : [value])
                 .filter(v => v != null && String(v).trim() !== '');
+            // У дополнительного атрибута может быть несколько элементов/значений.
+            // Условие атрибута выполняется по всему набору значений карточки.
             const fieldText = values.join(' | ');
             return matchesQueryTokens(fieldText, token.innerTokens);
         }
