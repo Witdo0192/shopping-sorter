@@ -1048,6 +1048,18 @@ function getTileId(tile) {
     return null;
 }
 
+function findAllWithinTileOrSelf(tile, selector) {
+    if (!tile || !selector) return [];
+    const selectors = selectorValueArray(selector).flatMap(v => String(v).split(/\\r?\\n/).map(s=>s.trim()).filter(Boolean));
+    const found=[]; const seen=new Set();
+    for(const sel of selectors){
+        try{
+            if(tile.matches?.(sel) && !seen.has(tile)){ found.push(tile); seen.add(tile); }
+            tile.querySelectorAll?.(sel).forEach(el=>{ if(!seen.has(el)){found.push(el);seen.add(el);} });
+        }catch{}
+    }
+    return found;
+}
 function getExtraTileAttributes(tile) {
     const profile = getSelectorProfileForTile(tile);
     const out = {};
@@ -1055,9 +1067,9 @@ function getExtraTileAttributes(tile) {
         const name = String(item?.name || '').trim();
         const sel = item?.selector;
         if (!name || !sel) continue;
-        const el = findWithinTileOrSelf(tile, sel);
-        if (!el) continue;
-        out[name] = extractConfiguredElementValue(el);
+        const els = findAllWithinTileOrSelf(tile, sel);
+        const values = els.map(extractConfiguredElementValue).map(v=>String(v||'').trim()).filter(Boolean);
+        if (values.length) out[name] = [...new Set(values)].join(' | ');
     }
     return out;
 }
@@ -1071,9 +1083,8 @@ function getExtraDefinitions(tileOrTiles=[...seenTiles.values()]) {
             if (!name) continue;
             const kind = item?.kind === 'quantity' ? 'quantity' : 'text';
             if (!map.has(name)) map.set(name, {name, kind, unit:String(item?.unit||'').trim(), values:[]});
-            const el = findWithinTileOrSelf(tile, item.selector);
-            const raw = el ? extractConfiguredElementValue(el) : '';
-            if (raw) map.get(name).values.push(raw);
+            const els = findAllWithinTileOrSelf(tile, item.selector);
+            els.map(extractConfiguredElementValue).map(v=>String(v||'').trim()).filter(Boolean).forEach(raw=>map.get(name).values.push(raw));
         }
     }
     return [...map.values()];
@@ -1083,12 +1094,21 @@ function parseExtraNumber(raw) {
     const m = String(raw).replace(/\u00A0/g,' ').replace(/,/g,'.').match(/-?\d+(?:\.\d+)?/);
     return m ? parseFloat(m[0]) : null;
 }
-function getExtraNumericValue(tile, name) {
+function getExtraNumericValues(tile, name) {
     const p = getSelectorProfileForTile(tile);
     const item = (p?.extras || []).find(x => String(x?.name||'').trim() === String(name));
-    if (!item) return null;
-    const el = findWithinTileOrSelf(tile, item.selector);
-    return el ? parseExtraNumber(extractConfiguredElementValue(el)) : null;
+    if (!item) return [];
+    return findAllWithinTileOrSelf(tile, item.selector)
+        .map(extractConfiguredElementValue).map(parseExtraNumber).filter(v=>v!=null);
+}
+function getExtraNumericValue(tile, name) {
+    const values=getExtraNumericValues(tile,name);
+    return values.length ? values[0] : null;
+}
+function extraNumericMatchesRange(tile, name, min, max) {
+    const values=getExtraNumericValues(tile,name);
+    if(!values.length) return true;
+    return values.some(value => (isNaN(min)||value>=min) && (isNaN(max)||value<=max));
 }
 
 function getTileKey(tile) {
@@ -3066,7 +3086,7 @@ function openSelectorPickerPanel(hooks) {
             selectorLine.append(sel,pick,toggle);
 
             const status=document.createElement('div');
-            status.style.cssText='font-size:10.5px;color:#999;min-height:15px;';
+            status.style.cssText='font-size:10.5px;color:#999;min-height:15px;line-height:1.35;';
             const key=`extra:${idx}`;
 
             const sync=()=>{
@@ -3091,7 +3111,13 @@ function openSelectorPickerPanel(hooks) {
                         }catch{}
                     }
                 });
-                if(found){status.textContent=`✅ найдено в ${found}/${tiles.length} карточках`; status.style.color='#2e7d32';}
+                if(found){
+                    const samples=[];
+                    tiles.slice(0,12).forEach(t=>{ for(const ss of arr){ try{const el=t.matches?.(ss)?t:t.querySelector(ss); if(el){const v=extractConfiguredElementValue(el); if(v) samples.push(String(v).trim()); break;} }catch{} } });
+                    const uniq=[...new Set(samples)].slice(0,3);
+                    status.innerHTML=`<span style="color:#2e7d32">✅ найдено в ${found}/${tiles.length} карточках</span>${uniq.length?`<br><span style="color:#607D8B">Примеры: ${uniq.map(v=>String(v).replace(/[&<>\"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]))).join(' · ')}</span>`:''}`;
+                    status.style.color='#2e7d32';
+                }
                 else{status.textContent='⚠️ не найдено в карточках'; status.style.color='#e53935';}
                 if(_pickerActiveHighlights.has(key)) pickerRedrawHighlights();
             };
@@ -3452,6 +3478,8 @@ function createSortedProductsPopup(mode = 'asc') {
     extraSortSelect.style.cssText='font-size:10px;padding:4px 6px;border:1px solid #ddd;border-radius:6px;background:#fff;';
     extraSortWrap.append(extraSortLabel,extraSortSelect);
     extraControls.appendChild(extraSortWrap);
+    extraControlsBody.hidden=false;
+    extraControlsTitle.addEventListener('click',()=>{ extraControlsBody.hidden=!extraControlsBody.hidden; extraSortWrap.hidden=extraControlsBody.hidden; extraControlsTitle.textContent=extraControlsBody.hidden?'🏷️ Доп. атрибуты и величины ▸':'🏷️ Доп. атрибуты и величины ▾'; });
 
     function refreshExtraControls(tiles=[...seenTiles.values()]) {
         const defs=getExtraDefinitions(tiles).filter(d=>d.kind==='quantity' || d.values.some(v=>parseExtraNumber(v)!=null));
@@ -7345,14 +7373,7 @@ wrap.appendChild(badge);
 
         if (searchQuery.trim()) {
             const tokens = parseSearchQuery(searchQuery);
-            tiles = tiles.filter(tile => {
-                const extraText = Object.values(getExtraTileAttributes(tile)).join(' ');
-                const text = [getTileTitle(tile) || '', extraText].join(' ').toLowerCase();
-                return tokens.every(token => {
-                    const matches = matchesToken(text, token);
-                    return token.exclude ? !matches : matches;
-                });
-            });
+            tiles = tiles.filter(tile => matchesTileSearchTokens(tile, tokens));
         }
 
         tiles = tiles.filter(tile => {
@@ -7367,11 +7388,7 @@ wrap.appendChild(badge);
             const min = parseFloat(range.min), max = parseFloat(range.max);
             if (isNaN(min) && isNaN(max)) continue;
             tiles = tiles.filter(tile => {
-                const value = getExtraNumericValue(tile, name);
-                if (value == null) return true;
-                if (!isNaN(min) && value < min) return false;
-                if (!isNaN(max) && value > max) return false;
-                return true;
+                return extraNumericMatchesRange(tile, name, min, max);
             });
         }
 
@@ -7552,11 +7569,7 @@ wrap.appendChild(badge);
             const searchTokens = searchInput.value.trim() ? parseSearchQuery(searchInput.value) : null;
             function tileMatchesSearch(tile) {
                 if (!searchTokens) return true;
-                const text = (getTileTitle(tile) || '').toLowerCase();
-                return searchTokens.every(token => {
-                    const m = matchesToken(text, token);
-                    return token.exclude ? !m : m;
-                });
+                return matchesTileSearchTokens(tile, searchTokens);
             }
 
             function makeSepSearch(text, color, isSolo, isRef) {

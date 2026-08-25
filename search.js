@@ -67,6 +67,100 @@ function textContainsNumberInRange(text, min, max) {
     return false;
 }
 
+
+// Гибкое выражение внутри кавычек:
+// !"({1-2} кг|{1000-2000} (гр|грамм|г))"
+// Пробелы в таком выражении трактуются как \s*, а '~' — явный необязательный пробел.
+// Диапазоны проверяются по фактическим числам после совпадения regex.
+function splitTopLevelExpression(str, separator='|') {
+    const out=[]; let start=0, depth=0, quote=false, brace=0;
+    for(let i=0;i<str.length;i++){
+        const ch=str[i];
+        if(ch==='"'){ quote=!quote; continue; }
+        if(quote) continue;
+        if(ch==='(') depth++;
+        else if(ch===')') depth=Math.max(0,depth-1);
+        else if(ch==='{') brace++;
+        else if(ch==='}') brace=Math.max(0,brace-1);
+        else if(ch===separator && depth===0 && brace===0){ out.push(str.slice(start,i)); start=i+1; }
+    }
+    out.push(str.slice(start));
+    return out;
+}
+function findMatchingParen(str, start) {
+    let depth=0, quote=false;
+    for(let i=start;i<str.length;i++){
+        if(str[i]==='"'){quote=!quote;continue;}
+        if(quote) continue;
+        if(str[i]==='(') depth++;
+        else if(str[i]===')' && --depth===0) return i;
+    }
+    return -1;
+}
+function compileFlexibleExpression(expr) {
+    const ranges=[];
+    let groupCount=0;
+    function compileSeq(src) {
+        let out='';
+        for(let i=0;i<src.length;){
+            const ch=src[i];
+            if(ch==='('){
+                const end=findMatchingParen(src,i);
+                if(end!==-1){
+                    const inner=src.slice(i+1,end);
+                    const parts=splitTopLevelExpression(inner);
+                    out += '(?:' + parts.map(compileSeq).join('|') + ')';
+                    i=end+1; continue;
+                }
+            }
+            if(ch==='{'){
+                const end=src.indexOf('}',i+1);
+                if(end!==-1){
+                    const inner=src.slice(i+1,end).trim();
+                    const m=inner.match(/^(-?\d+(?:[.,]\d+)?)\s*(?:\.{2,3}|[–-]|до)\s*(-?\d+(?:[.,]\d+)?)$/i);
+                    if(m){
+                        const min=parseFloat(m[1].replace(',','.')), max=parseFloat(m[2].replace(',','.'));
+                        ranges.push({min,max});
+                        groupCount++;
+                        out += '(-?\\d+(?:[.,]\\d+)?)';
+                        i=end+1; continue;
+                    }
+                }
+            }
+            if(ch==='~'){ out+='\\s*'; i++; continue; }
+            if(/\s/.test(ch)){
+                while(i<src.length && /\s/.test(src[i])) i++;
+                out+='\\s*'; continue;
+            }
+            // обычный текст до следующего спецсимвола
+            let j=i;
+            while(j<src.length && !/[(){}~\s]/.test(src[j])) j++;
+            out += src.slice(i,j).replace(/[.+^$\\[\]]/g,'\\$&');
+            i=j;
+        }
+        return out;
+    }
+    const parts=splitTopLevelExpression(expr);
+    const pattern=parts.map(compileSeq).join('|');
+    if(!pattern) return null;
+    try { return {regex:new RegExp(pattern,'i'), ranges}; } catch { return null; }
+}
+function matchesFlexibleExpression(text, expr) {
+    const t=normalizeNumberText(text);
+    const compiled=compileFlexibleExpression(expr);
+    if(!compiled) return false;
+    const m=compiled.regex.exec(t);
+    if(!m) return false;
+    let group=1;
+    for(const r of compiled.ranges){
+        const raw=m[group++];
+        if(raw==null) continue; // диапазон находится в другой ветке OR
+        const value=parseFloat(raw.replace(',','.'));
+        if(!Number.isFinite(value) || value<r.min || value>r.max) return false;
+    }
+    return true;
+}
+
 function splitByPipe(str) {
     const parts = [];
     let current = '';
@@ -124,10 +218,42 @@ function parseSearchQuery(searchQuery) {
             }
         }
 
+        // Фильтр по дополнительному атрибуту: @имя:запрос
+        if (s[i] === '@') {
+            let j=i+1;
+            while(j<s.length && /[\p{L}\p{N}_-]/u.test(s[j])) j++;
+            if (j>s.index && s[j]===':') {
+                const name=s.slice(i+1,j).trim();
+                j++;
+                while(j<s.length && /\s/.test(s[j])) j++;
+                let end=j;
+                if(s[j]==='"'){
+                    end=s.indexOf('"',j+1);
+                    if(end!==-1){
+                        const value=s.slice(j+1,end);
+                        const inner = /[{}()|~]/.test(value) ? {type:'flex',expr:value} : {type:'phrase',value:value.toLowerCase()};
+                        tokens.push({type:'field',name,inner,exclude});
+                        i=end+1; continue;
+                    }
+                } else if(s[j]==='('){
+                    const pe=findMatchingParen(s,j);
+                    if(pe!==-1){ tokens.push({type:'field',name,inner:{type:'flex',expr:s.slice(j+1,pe)},exclude}); i=pe+1; continue; }
+                } else if(s[j]==='{'){
+                    const be=s.indexOf('}',j+1);
+                    if(be!==-1){ const inner={type:'range',...(()=>{const m=s.slice(j+1,be).match(/^(\d+(?:[.,]\d+)?)\s*(?:\.{2,3}|[–-]|до)\s*(\d+(?:[.,]\d+)?)$/); return m?{min:parseFloat(m[1].replace(',','.')),max:parseFloat(m[2].replace(',','.'))}:{min:NaN,max:NaN};})()}; tokens.push({type:'field',name,inner,exclude}); i=be+1; continue; }
+                } else {
+                    while(end<s.length && !/\s/.test(s[end])) end++;
+                    if(end>j){ const value=s.slice(j,end); tokens.push({type:'field',name,inner:{type:'word',regex:wordToRegex(value).regex},exclude}); i=end; continue; }
+                }
+            }
+        }
+
         if (s[i] === '"') {
             const end = s.indexOf('"', i + 1);
             if (end !== -1) {
-                tokens.push({ type: 'phrase', value: s.slice(i + 1, end).toLowerCase(), exclude });
+                const value=s.slice(i + 1, end);
+                if (/[{}()|~]/.test(value)) tokens.push({ type:'flex', expr:value, exclude });
+                else tokens.push({ type: 'phrase', value: value.toLowerCase(), exclude });
                 i = end + 1;
                 continue;
             }
@@ -149,6 +275,8 @@ function matchesToken(text, token) {
     // чтобы поиск работал даже если сайт не использует точку в числах
     const t = normalizeNumberText(text);
     if (token.type === 'phrase') return t.includes(token.value);
+    if (token.type === 'flex') return matchesFlexibleExpression(t, token.expr);
+    if (token.type === 'field') return matchesToken(t, token.inner);
     if (token.type === 'word') return token.regex.test(t);
     if (token.type === 'range') return textContainsNumberInRange(t, token.min, token.max);
     if (token.type === 'or-group') return token.variants.some(v => matchesToken(t, v));
