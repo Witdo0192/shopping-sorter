@@ -57,6 +57,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // Настройки бейджа цены/единицы (ppg-badge).
 let ppgBadgeVisible = true;
 let ppgBadgePosition = 'top-left';
+let ppgBadgeMode = 'all'; // all = все уникальные варианты, current = только выбранная приоритетная величина
 const PPG_BADGE_POSITIONS = {
     'top-left':    { top: '8px', bottom: 'auto', left: '8px', right: 'auto' },
     'top-right':   { top: '8px', bottom: 'auto', left: 'auto', right: '8px' },
@@ -64,9 +65,10 @@ const PPG_BADGE_POSITIONS = {
     'bottom-right':{ top: 'auto', bottom: '8px', left: 'auto', right: '8px' },
 };
 
-chrome.storage.local.get(['ppgBadgeVisible', 'ppgBadgePosition'], d => {
+chrome.storage.local.get(['ppgBadgeVisible', 'ppgBadgePosition', 'ppgBadgeMode'], d => {
     ppgBadgeVisible = d.ppgBadgeVisible !== false;
     if (PPG_BADGE_POSITIONS[d.ppgBadgePosition]) ppgBadgePosition = d.ppgBadgePosition;
+    if (d.ppgBadgeMode === 'current' || d.ppgBadgeMode === 'all') ppgBadgeMode = d.ppgBadgeMode;
 });
 
 function applyPpgBadgeSettings(badge) {
@@ -1383,7 +1385,15 @@ function getUnitPricePriorityLabel(priority = unitPricePriority) {
 
 function getPpgBadgeInfo(tile) {
     const currency = detectCurrency();
-    const options = getUnitPriceOptions(tile);
+    const allOptions = getUnitPriceOptions(tile);
+    if (!allOptions.length) return null;
+
+    // В режиме current показываем только ту же величину, которую использует
+    // фильтр/сортировка. В режиме all показываем все уникальные единицы.
+    const preferred = getPreferredUnitPriceOption(tile, unitPricePriority);
+    const options = ppgBadgeMode === 'current'
+        ? (preferred ? [preferred] : [])
+        : allOptions;
     if (!options.length) return null;
 
     const lines = options.map(o => `${o.pricePerUnit.toFixed(2)} ${currency}/${o.unit}`);
@@ -3929,8 +3939,9 @@ function createSortedProductsPopup(mode = 'asc') {
             font-size: 11px; line-height: 1.25; font-weight: bold; font-family: sans-serif;
             pointer-events: none;
             box-sizing: border-box;
-            max-width: min(92%, 240px);
-            max-height: 64px;
+            width: min(92%, 220px);
+            max-width: min(92%, 220px);
+            max-height: 56px;
             overflow: hidden;
             white-space: normal;
             overflow-wrap: anywhere;
@@ -5218,6 +5229,32 @@ function createSortedProductsPopup(mode = 'asc') {
         cb.onchange=()=>{ ppgBadgeVisible=cb.checked; chrome.storage.local.set({ppgBadgeVisible}); updateAllPpgBadges(); };
         visibleRow.appendChild(cb); visibleRow.appendChild(document.createTextNode('Показывать бейдж'));
         menu.appendChild(visibleRow);
+
+        const modeLabel = document.createElement('div');
+        modeLabel.textContent = 'Что показывать в бейдже:';
+        modeLabel.style.cssText = 'font-size:11px;color:#777;margin-bottom:5px;';
+        menu.appendChild(modeLabel);
+        const modeSelect = document.createElement('select');
+        modeSelect.style.cssText = 'width:100%;padding:5px 7px;border:1px solid #ddd;border-radius:6px;font-size:11px;background:#fff;margin-bottom:9px;';
+        [['all','Все уникальные величины'],['current','Только текущая величина']].forEach(([value,label]) => {
+            const o=document.createElement('option'); o.value=value; o.textContent=label; modeSelect.appendChild(o);
+        });
+        modeSelect.value = ppgBadgeMode;
+        modeSelect.title = 'Текущая величина — та же, которая выбрана для фильтрации и сортировки по цене/ед.';
+        modeSelect.onchange = () => {
+            ppgBadgeMode = modeSelect.value === 'current' ? 'current' : 'all';
+            chrome.storage.local.set({ppgBadgeMode});
+            updateAllPpgBadges();
+            // Бейджи уже отрендерены, поэтому пересоздаём карточки с новым содержимым.
+            try { applyFilters(); } catch (_) {}
+        };
+        menu.appendChild(modeSelect);
+
+        const currentHint = document.createElement('div');
+        currentHint.style.cssText = 'font-size:9.5px;color:#999;line-height:1.3;margin:-3px 0 9px;';
+        currentHint.textContent = '«Текущая» = выбранный приоритет (или Авто для каждой карточки).';
+        menu.appendChild(currentHint);
+
         const posLabel=document.createElement('div'); posLabel.textContent='Угол области картинки:'; posLabel.style.cssText='font-size:11px;color:#777;margin-bottom:5px;'; menu.appendChild(posLabel);
         const posGrid=document.createElement('div'); posGrid.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:5px;';
         [
