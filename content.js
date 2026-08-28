@@ -1340,16 +1340,26 @@ function getUnitPriceOptions(tile) {
     );
 }
 
-// Основная величина карточки — первый канонический вариант.
-// Оставлена как совместимый адаптер для остального кода расширения.
-function getUnitResult(tile) {
-    return getUnitPriceOptions(tile)[0]?.source || null;
+// Приоритет для цены за единицу.
+// auto = вес → объём → штуки → длина; конкретная категория означает,
+// что для фильтра/сортировки используются только товары с этой величиной.
+let unitPricePriority = 'auto';
+
+function getPreferredUnitPriceOption(tile, priority = unitPricePriority) {
+    const options = getUnitPriceOptions(tile);
+    if (!options.length) return null;
+    if (!priority || priority === 'auto') return options[0];
+    return options.find(o => o.category === priority) || null;
 }
 
-// Основной вариант цены за единицу — первый канонический вариант.
-// Этот же объект используется фильтром и сортировкой.
-function getPricePerUnit(tile) {
-    const option = getUnitPriceOptions(tile)[0];
+// Основная величина карточки — с учётом выбранного пользователем приоритета.
+function getUnitResult(tile, priority = unitPricePriority) {
+    return getPreferredUnitPriceOption(tile, priority)?.source || null;
+}
+
+// Единый источник истины для цены за единицу: фильтр, сортировка и связанные UI.
+function getPricePerUnit(tile, priority = unitPricePriority) {
+    const option = getPreferredUnitPriceOption(tile, priority);
     if (!option) return null;
     return {
         value: option.pricePerUnit,
@@ -1359,6 +1369,16 @@ function getPricePerUnit(tile) {
         quantity: option.quantity,
         source: option.source,
     };
+}
+
+function getUnitPricePriorityLabel(priority = unitPricePriority) {
+    return ({
+        auto: 'Авто',
+        weight: 'Вес (₽/кг)',
+        volume: 'Объём (₽/л)',
+        pieces: 'Штуки (₽/шт)',
+        length: 'Длина (₽/м)',
+    })[priority] || 'Авто';
 }
 
 function getPpgBadgeInfo(tile) {
@@ -1965,7 +1985,7 @@ function getSortValue(tile, mode) {
 
 // Короткая подпись для текущего режима сортировки (используется в счётчиках)
 function getSortModeLabel(mode) {
-    if (mode.startsWith('per-gram')) return '⚖️ цена/ед.';
+    if (mode.startsWith('per-gram')) return `⚖️ ${getUnitPricePriorityLabel()}`;
     if (mode.startsWith('reviews')) return '💬 отзывы';
     if (mode.startsWith('rating')) return '⭐ рейтинг';
     if (mode.startsWith('delivery')) return '🚚 доставка';
@@ -5288,8 +5308,8 @@ function createSortedProductsPopup(mode = 'asc') {
     const sortBtnDefs = [
         ['asc', '💰 Цена ↑', 'Сортировать по цене от меньшей к большей'],
         ['desc', '💰 Цена ↓', 'Сортировать по цене от большей к меньшей'],
-        ['per-gram-asc', '⚖️ Цена/вел. ↑', 'Сортировать по цене за единицу (г/мл/шт…) от меньшей к большей\nТовары без величины — в конце'],
-        ['per-gram-desc', '⚖️ Цена/вел. ↓', 'Сортировать по цене за единицу (г/мл/шт…) от большей к меньшей\nТовары без величины — в конце'],
+        ['per-gram-asc', '⚖️ Цена/ед. ↑', 'Сортировать по выбранному приоритету цены/ед. от меньшей к большей\nВеличина выбирается в поле «Цена/ед.»'],
+        ['per-gram-desc', '⚖️ Цена/ед. ↓', 'Сортировать по выбранному приоритету цены/ед. от большей к меньшей\nВеличина выбирается в поле «Цена/ед.»'],
         ['reviews-desc', '💬 Отзывы ↓', 'Сортировать по количеству отзывов от большего к меньшему\nТовары без данных — в конце'],
         ['reviews-asc', '💬 Отзывы ↑', 'Сортировать по количеству отзывов от меньшего к большему\nТовары без данных — в конце'],
         ['rating-desc', '⭐ Рейтинг ↓', 'Сортировать по рейтингу от большего к меньшему\nТовары без данных — в конце'],
@@ -5867,7 +5887,44 @@ function createSortedProductsPopup(mode = 'asc') {
     priceUnitMax.type = 'number';
     priceUnitMax.style.cssText = 'width:80px; padding:5px 8px; border:1px solid #A5D6A7; border-radius:6px; font-size:13px;';
 
+    const unitPrioritySelect = document.createElement('select');
+    unitPrioritySelect.title = 'По какой величине сравнивать цену/ед. при фильтрации и сортировке';
+    unitPrioritySelect.style.cssText = 'padding:5px 7px; border:1px solid #A5D6A7; border-radius:6px; font-size:12px; background:#fff;';
+    [
+        ['auto', 'Авто'],
+        ['weight', 'Вес · ₽/кг'],
+        ['volume', 'Объём · ₽/л'],
+        ['pieces', 'Штуки · ₽/шт'],
+        ['length', 'Длина · ₽/м'],
+    ].forEach(([value, label]) => {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        unitPrioritySelect.appendChild(option);
+    });
+
     priceFilterByUnit = false; // оставляем переменную для совместимости, но она больше не используется
+
+    chrome.storage.local.get(['unitPricePriority'], d => {
+        unitPricePriority = d.unitPricePriority || 'auto';
+        unitPrioritySelect.value = unitPricePriority;
+        updatePriceUnitUI();
+    });
+    unitPrioritySelect.addEventListener('change', () => {
+        unitPricePriority = unitPrioritySelect.value || 'auto';
+        chrome.storage.local.set({ unitPricePriority });
+        updatePriceUnitUI();
+        scheduleApplyFilters();
+    });
+
+    function updatePriceUnitUI() {
+        const label = getUnitPricePriorityLabel();
+        priceUnitLabel.textContent = `⚖️ Цена/ед. (${label}):`;
+        priceUnitLabel.title = unitPricePriority === 'auto'
+            ? 'Авто: приоритет Вес → Объём → Штуки → Длина. Если выбранная величина отсутствует, товар не участвует в сравнении по цене/ед.'
+            : `Фильтр и сортировка только по выбранной величине: ${label}`;
+        updatePricePlaceholders([...seenTiles.values()]);
+    }
 
     priceRow.appendChild(priceLabel);
     priceRow.appendChild(priceMin);
@@ -5878,6 +5935,7 @@ function createSortedProductsPopup(mode = 'asc') {
     priceRow.appendChild(priceUnitMin);
     priceRow.appendChild(priceUnitSep);
     priceRow.appendChild(priceUnitMax);
+    priceRow.appendChild(unitPrioritySelect);
 
     // ── Вторая строка фильтров: рейтинг и отзывы ──
     const rangeRow2 = document.createElement('div');
@@ -5994,10 +6052,13 @@ function createSortedProductsPopup(mode = 'asc') {
             priceMax.placeholder = Math.max(...priceVals).toFixed(0);
         }
         // Цены/ед.
-        const unitVals = tiles.map(t => getPricePerUnit(t)?.value).filter(v => v != null);
+        const unitVals = tiles.map(t => getPricePerUnit(t)?.value).filter(v => v != null && Number.isFinite(v));
         if (unitVals.length > 0) {
             priceUnitMin.placeholder = Math.min(...unitVals).toFixed(2);
             priceUnitMax.placeholder = Math.max(...unitVals).toFixed(2);
+        } else {
+            priceUnitMin.placeholder = '';
+            priceUnitMax.placeholder = '';
         }
         // Рейтинг
         const ratingVals = tiles.map(t => getRating(t)).filter(v => v != null);
@@ -6060,6 +6121,10 @@ function createSortedProductsPopup(mode = 'asc') {
         priceMax.value = '';
         priceUnitMin.value = '';
         priceUnitMax.value = '';
+        unitPricePriority = 'auto';
+        unitPrioritySelect.value = 'auto';
+        chrome.storage.local.set({ unitPricePriority: 'auto' });
+        updatePriceUnitUI();
         ratingMin.value = '';
         ratingMax.value = '';
         reviewsMin.value = '';
