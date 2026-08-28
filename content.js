@@ -1285,61 +1285,105 @@ function getExtraQuantityData(tile) {
         }));
 }
 
-function getPpgBadgeInfo(tile) {
-    const currency = detectCurrency();
+// Единый расчёт цены за единицу для бейджа, фильтра и сортировки.
+// Внутренняя величина q.value всегда хранится в базовых единицах категории
+// (г / мл / шт / мм). Для сравнения и отображения используем одну каноническую
+// единицу: кг / л / шт / м.
+function getCanonicalUnitInfo(q) {
+    if (!q || !(q.value > 0)) return null;
+    const category = q.category || '';
+    const map = {
+        weight: { unit: 'кг', factor: 1000 },
+        volume: { unit: 'л', factor: 1000 },
+        pieces: { unit: 'шт', factor: 1 },
+        length: { unit: 'м', factor: 1000 },
+    };
+    const cfg = map[category];
+    if (!cfg) return null;
+    const quantityInCanonical = q.value / cfg.factor;
+    if (!(quantityInCanonical > 0)) return null;
+    return {
+        category,
+        unit: cfg.unit,
+        factor: cfg.factor,
+        quantity: quantityInCanonical,
+        pricePerUnit: null,
+        source: q,
+    };
+}
+
+// Возвращает уникальные варианты цены за каноническую единицу.
+// Если карточка содержит несколько одинаковых величин (например, 8 шт,
+// 6 шт и 48 шт), для одной единицы измерения оставляем наиболее крупную
+// величину: она обычно соответствует итоговому количеству упаковки.
+function getUnitPriceOptions(tile) {
     const price = getPrice(tile);
-    if (price === 99999999 || price == null) return null;
+    if (price == null || price === 99999999) return [];
 
-    const quantities = getExtraQuantityData(tile);
-    if (quantities.length) {
-        const ppgLines = [];
-        const valueLines = [];
-        const ppgSeen = new Set();
+    const byUnit = new Map();
+    for (const q of getAllUnitResults(tile)) {
+        const info = getCanonicalUnitInfo(q);
+        if (!info) continue;
+        info.pricePerUnit = price / info.quantity;
+        if (!Number.isFinite(info.pricePerUnit)) continue;
 
-        for (const q of quantities) {
-            if (!(q.value > 0)) continue;
-            const label = q.unit || q.base;
-            if (!label) continue;
-            const badgeNumber = q.badgeNumber > 0 ? q.badgeNumber : q.value;
-            if (!(badgeNumber > 0)) continue;
-            const ppg = price / badgeNumber;
-            const key = `${q.name}|${ppg}|${label}`;
-            if (!ppgSeen.has(key)) {
-                ppgSeen.add(key);
-                ppgLines.push(`${ppg.toFixed(2)} ${currency}/${label}`);
-            }
-
-            let display = q.display;
-            if (!/[A-Za-zА-Яа-яЁё]/.test(display) && label) display = `${fmtUnit(badgeNumber)} ${label}`;
-            valueLines.push(`${q.name}: ${display}`);
-        }
-
-        if (ppgLines.length || valueLines.length) {
-            return {
-                lines: ppgLines.length ? [ppgLines.join(' · '), valueLines.join(' · ')] : [valueLines.join(' · ')],
-                primary: quantities[0] || null,
-                multi: quantities.length > 1
-            };
+        const existing = byUnit.get(info.unit);
+        if (!existing || info.quantity > existing.quantity) {
+            byUnit.set(info.unit, info);
         }
     }
 
-    // Старый режим остаётся полностью рабочим, если дополнительных величин
-    // не настроено: величина берётся из отдельного поля «вес» или названия.
-    const ppg = getPricePerUnit(tile);
-    if (!ppg) return null;
-    const result = getUnitResult(tile);
-    const weightLabel = result
-        ? `${result.value >= 1000 && ppg.base === 'г'
-            ? fmtUnit(result.value / 1000) + ' кг'
-            : result.value >= 1000 && ppg.base === 'мл'
-                ? fmtUnit(result.value / 1000) + ' л'
-                : result.value + ' ' + ppg.base}`
-        : '';
+    const priority = { weight: 0, volume: 1, pieces: 2, length: 3 };
+    return [...byUnit.values()].sort((a, b) =>
+        (priority[a.category] ?? 9) - (priority[b.category] ?? 9) ||
+        a.unit.localeCompare(b.unit)
+    );
+}
+
+// Основная величина карточки — первый канонический вариант.
+// Оставлена как совместимый адаптер для остального кода расширения.
+function getUnitResult(tile) {
+    return getUnitPriceOptions(tile)[0]?.source || null;
+}
+
+// Основной вариант цены за единицу — первый канонический вариант.
+// Этот же объект используется фильтром и сортировкой.
+function getPricePerUnit(tile) {
+    const option = getUnitPriceOptions(tile)[0];
+    if (!option) return null;
     return {
-        lines: [`${ppg.value.toFixed(2)} ${currency}/${ppg.base}${weightLabel ? `\n${weightLabel}` : ''}`],
-        primary: result,
-        multi: false
+        value: option.pricePerUnit,
+        category: option.category,
+        base: option.unit,
+        unit: option.unit,
+        quantity: option.quantity,
+        source: option.source,
     };
+}
+
+function getPpgBadgeInfo(tile) {
+    const currency = detectCurrency();
+    const options = getUnitPriceOptions(tile);
+    if (!options.length) return null;
+
+    const lines = options.map(o => `${o.pricePerUnit.toFixed(2)} ${currency}/${o.unit}`);
+    const valueLines = options.map(o => {
+        const q = o.source;
+        const name = q.name || (q.category === 'weight' ? 'Вес' : q.category === 'volume' ? 'Объём' : q.category === 'pieces' ? 'Количество' : 'Величина');
+        return `${name}: ${fmtUnit(q.badgeNumber > 0 ? q.badgeNumber : q.value)} ${q.unit || q.base}`;
+    });
+
+    return {
+        lines: [lines.join(' · '), valueLines.join(' · ')],
+        primary: options[0].source || null,
+        multi: options.length > 1,
+        options,
+    };
+}
+
+// Форматирует значение единицы: убирает лишние нули (1.000→1, 1.040→1.04, 1.500→1.5)
+function fmtUnit(val) {
+    return parseFloat(Number(val).toFixed(3)).toString();
 }
 
 function extraNumericMatchesRange(tile, name, min, max) {
@@ -1901,21 +1945,6 @@ function getWeightFieldText(tile) {
     return null;
 }
 
-// Величина (вес/объём/штучность) карточки: сперва пробуем отдельное поле «вес»
-// из настроек сайта (если оно указано), иначе — как раньше, ищем в названии.
-function getUnitResult(tile) {
-    const all = getAllUnitResults(tile);
-    return all[0] || null;
-}
-
-function getPricePerUnit(tile) {
-    if (!SELECTORS) return null;
-    const price = getPrice(tile);
-    const result = getUnitResult(tile);
-    if (!result || price === 99999999) return null;
-    return { value: price / result.value, category: result.category, base: result.base };
-}
-
 function getSortValue(tile, mode) {
     if (mode === 'asc' || mode === 'desc') return getPrice(tile);
     if (mode === 'per-gram-asc' || mode === 'per-gram-desc') {
@@ -1936,7 +1965,7 @@ function getSortValue(tile, mode) {
 
 // Короткая подпись для текущего режима сортировки (используется в счётчиках)
 function getSortModeLabel(mode) {
-    if (mode.startsWith('per-gram')) return '⚖️ цена/г';
+    if (mode.startsWith('per-gram')) return '⚖️ цена/ед.';
     if (mode.startsWith('reviews')) return '💬 отзывы';
     if (mode.startsWith('rating')) return '⭐ рейтинг';
     if (mode.startsWith('delivery')) return '🚚 доставка';
@@ -2656,73 +2685,34 @@ function pickerBuildRelativeSelector(el, root) {
     return chain.join(' > ') || pickerBuildSegment(el);
 }
 
-function pickerExtractPreviewValue(el, fieldKey = '') {
-    if (!el) return '';
-    if (fieldKey === 'link') return (el.getAttribute('href') || '').trim();
-    return extractConfiguredElementValue(el);
-}
-
-// Единая проверка селектора и предпросмотр значений для всех полей пикера.
-// Важно: проверяем все найденные карточки, а не только первые 40, чтобы X/Y
-// действительно отражало всю выборку. Для каждой карточки учитываем только
-// первый успешно найденный элемент по списку fallback-селекторов.
-function pickerValidateSelector(selectorText, tileSelector, fieldKey = '') {
-    if (!selectorText || !tileSelector) return { count: 0, total: 0, previews: [], uniqueCount: 0 };
-    let tiles = [];
-    try {
-        tiles = [...document.querySelectorAll(tileSelector)];
-    } catch {
-        return { count: 0, total: 0, previews: [], uniqueCount: 0, error: 'Неверный селектор карточки' };
-    }
-
-    const selectors = Array.isArray(selectorText)
-        ? selectorText.map(s => String(s).trim()).filter(Boolean)
-        : String(selectorText).split('\n').map(s => s.trim()).filter(Boolean);
-    if (!selectors.length) return { count: 0, total: tiles.length, previews: [], uniqueCount: 0 };
-
-    let matched = 0;
-    const values = [];
-
-    for (const tile of tiles) {
-        let value = '';
-        for (const sel of selectors) {
-            try {
-                const found = tile.matches?.(sel) ? tile : tile.querySelector(sel);
-                if (!found) continue;
-                value = pickerExtractPreviewValue(found, fieldKey);
-                if (value) break;
-            } catch {
-                return { count: 0, total: tiles.length, previews: [], uniqueCount: 0, error: 'Неверный селектор' };
-            }
-        }
-        if (value) {
-            matched++;
-            values.push(String(value).trim());
-        }
-    }
-
-    const uniqueValues = [...new Set(values.filter(Boolean))];
-    return {
-        count: matched,
-        total: tiles.length,
-        previews: uniqueValues.slice(0, 5).map(v => v.slice(0, 90)),
-        uniqueCount: uniqueValues.length
-    };
-}
-
 function pickerValidateField(fieldKey, selectorText, tileSelector) {
     if (fieldKey === 'tile') {
         let n = 0;
-        try {
-            n = selectorText ? document.querySelectorAll(selectorText).length : 0;
-        } catch {
-            return { count: 0, total: 0, previews: [], uniqueCount: 0, error: 'Неверный селектор' };
-        }
-        return { count: n, total: n, previews: [], uniqueCount: 0 };
+        try { n = selectorText ? document.querySelectorAll(selectorText).length : 0; } catch { return { count: 0, total: 0, previews: [], error: 'Неверный селектор' }; }
+        return { count: n, total: n, previews: [] };
     }
-    return pickerValidateSelector(selectorText, tileSelector, fieldKey);
+    if (!selectorText || !tileSelector) return { count: 0, total: 0, previews: [] };
+    let tiles = [];
+    try { tiles = [...document.querySelectorAll(tileSelector)]; } catch { return { count: 0, total: 0, previews: [], error: 'Неверный селектор карточки' }; }
+    let matched = 0;
+    const previews = [];
+    const selectors = Array.isArray(selectorText) ? selectorText : String(selectorText).split('\n').map(s => s.trim()).filter(Boolean);
+    for (const t of tiles.slice(0, 40)) {
+        let val = null;
+        for (const sel of (selectors.length ? selectors : [selectorText])) {
+            try {
+                // Поддерживаем параметр, заданный на самой карточке.
+                const found = (t.matches?.(sel) ? t : t.querySelector(sel));
+                if (found) {
+                    val = fieldKey === 'link' ? (found.getAttribute('href') || '') : (found.textContent || '').trim();
+                    if (val) break;
+                }
+            } catch { return { count: 0, total: tiles.length, previews: [], error: 'Неверный селектор' }; }
+        }
+        if (val) { matched++; if (previews.length < 5) previews.push(val.slice(0, 90)); }
+    }
+    return { count: matched, total: tiles.length, previews };
 }
-
 
 // ── подсветка на странице ──
 let _pickerActiveHighlights = new Map(); // key -> {color, getEls}
@@ -3381,34 +3371,55 @@ function openSelectorPickerPanel(hooks) {
                 const raw=sel.value.trim();
                 if(!tileSel){ status.textContent='⚠️ сначала выберите карточку'; status.style.color='#e53935'; return; }
                 if(!raw){ status.textContent='не задано'; status.style.color='#999'; return; }
-
-                const res=pickerValidateSelector(raw,tileSel,'extra');
-                if(res.error){
-                    status.textContent='⚠️ '+res.error;
-                    status.style.color='#e53935';
-                } else if(res.count){
-                    status.textContent=`✅ найдено в ${res.count}/${res.total} карточках`;
+                const arr=pickerParseMultiline(raw);
+                let tiles=[]; try{tiles=[...document.querySelectorAll(tileSel)];}catch{tiles=[];}
+                if(!tiles.length){ status.textContent='⚠️ карточки не найдены'; status.style.color='#e53935'; return; }
+                let found=0;
+                tiles.forEach(t=>{
+                    for(const s of arr){
+                        try{
+                            const el=t.matches?.(s)?t:t.querySelector(s);
+                            if(el){found++;break;}
+                        }catch{}
+                    }
+                });
+                if(found){
+                    status.textContent=`✅ найдено в ${found}/${tiles.length} карточках`;
                     status.style.color='#2e7d32';
-                } else {
-                    status.textContent='⚠️ не найдено в карточках';
-                    status.style.color='#e53935';
-                }
-
-                if(res.previews?.length){
-                    previewBox.style.display='flex';
-                    res.previews.forEach(v=>{
-                        const line=document.createElement('div');
-                        line.style.cssText='font-family:monospace;font-size:10px;color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
-                        line.textContent='→ '+v;
-                        previewBox.appendChild(line);
+                    const samples=[];
+                    // Примеры берём со всех найденных элементов, а не только с первых
+                    // 12 карточек. Это важно для атрибутов вроде «Брэнд», где вариантов
+                    // может быть десятки. При вводе селектора блок обновляется сразу.
+                    tiles.forEach(t=>{
+                        for(const ss of arr){
+                            try{
+                                const elements = t.matches?.(ss) ? [t] : [...t.querySelectorAll(ss)];
+                                elements.forEach(el=>{
+                                    const v=extractConfiguredElementValue(el);
+                                    if(v) samples.push(String(v).trim());
+                                });
+                            }catch{}
+                        }
                     });
-                    if(res.uniqueCount>res.previews.length){
-                        const more=document.createElement('div');
-                        more.style.cssText='font-size:9.5px;color:#9E9E9E;';
-                        more.textContent=`+${res.uniqueCount-res.previews.length} ещё (всего ${res.uniqueCount} уник.)`;
-                        previewBox.appendChild(more);
+                    const uniqueSamples=[...new Set(samples.filter(Boolean))];
+                    const shown=uniqueSamples.slice(0,5);
+                    if(shown.length){
+                        previewBox.style.display='flex';
+                        shown.forEach(v=>{
+                            const line=document.createElement('div');
+                            line.style.cssText='font-family:monospace;font-size:10px;color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+                            line.textContent='→ '+v.slice(0,90);
+                            previewBox.appendChild(line);
+                        });
+                        if(uniqueSamples.length>shown.length){
+                            const more=document.createElement('div');
+                            more.style.cssText='font-size:9.5px;color:#9E9E9E;';
+                            more.textContent=`+${uniqueSamples.length-shown.length} ещё (всего ${uniqueSamples.length} уник.)`;
+                            previewBox.appendChild(more);
+                        }
                     }
                 }
+                else{status.textContent='⚠️ не найдено в карточках'; status.style.color='#e53935';}
                 if(_pickerActiveHighlights.has(key)) pickerRedrawHighlights();
             };
 
@@ -3894,9 +3905,24 @@ function createSortedProductsPopup(mode = 'asc') {
         #products-sorted-popup .ppg-badge {
             position: absolute; top: 8px; left: 8px; z-index: 10;
             background: rgba(0,0,0,0.75); color: white;
-            padding: 3px 7px; border-radius: 4px;
-            font-size: 11px; font-weight: bold; font-family: sans-serif;
+            padding: 3px 6px; border-radius: 4px;
+            font-size: 11px; line-height: 1.25; font-weight: bold; font-family: sans-serif;
             pointer-events: none;
+            box-sizing: border-box;
+            max-width: min(92%, 240px);
+            max-height: 64px;
+            overflow: hidden;
+            white-space: normal;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+        #products-sorted-popup .ppg-badge span {
+            display: block;
+            margin-top: 2px;
+            line-height: 1.2;
+            white-space: normal;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
         #products-sorted-popup .ppg-debug {
             display: none;
@@ -7054,7 +7080,7 @@ function createSortedProductsPopup(mode = 'asc') {
                     badge.innerHTML = ppgInfo.lines.map((line, i) => i === 0
                         ? line
                         : `<span style="font-weight:normal;font-size:10px;opacity:0.85">${line}</span>`).join('\n');
-                    badge.style.whiteSpace = 'pre';
+                    badge.style.whiteSpace = 'normal';
                     badge.title = ppgInfo.multi ? 'Рассчитано по нескольким дополнительным величинам' : '';
                     applyPpgBadgeSettings(badge);
                     wrap.appendChild(badge);
@@ -7747,10 +7773,12 @@ function createSortedProductsPopup(mode = 'asc') {
             const desc = currentMode.includes('desc');
 
             if (isPerUnit) {
-                const unitA = getUnitResult(a);
-                const unitB = getUnitResult(b);
-                const hasA = !!unitA;
-                const hasB = !!unitB;
+                // Сортировка использует ровно тот же канонический расчёт,
+                // что и фильтр/бейдж: ₽/кг, ₽/л, ₽/шт или ₽/м.
+                const ppgA = getPricePerUnit(a);
+                const ppgB = getPricePerUnit(b);
+                const hasA = !!ppgA;
+                const hasB = !!ppgB;
 
                 // Товары без величины — в конец
                 if (hasA && !hasB) return -1;
@@ -7761,6 +7789,9 @@ function createSortedProductsPopup(mode = 'asc') {
                     const diff = getPrice(a) - getPrice(b);
                     return desc ? -diff : diff;
                 }
+
+                const diff = ppgA.value - ppgB.value;
+                if (diff !== 0) return desc ? -diff : diff;
             }
 
             if (isReviews || isRating || isDelivery) {
@@ -8072,7 +8103,7 @@ function createSortedProductsPopup(mode = 'asc') {
                 badge.innerHTML = ppgInfo.lines.map((line, i) => i === 0
                     ? line
                     : `<span style="font-weight:normal;font-size:10px;opacity:0.85">${line}</span>`).join('\n');
-                badge.style.whiteSpace = 'pre';
+                badge.style.whiteSpace = 'normal';
                 badge.title = ppgInfo.multi ? 'Рассчитано по нескольким дополнительным величинам' : '';
                 applyPpgBadgeSettings(badge);
                 wrap.appendChild(badge);
