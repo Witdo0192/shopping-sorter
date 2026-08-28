@@ -1096,7 +1096,7 @@ function getTileId(tile) {
 
 function findAllWithinTileOrSelf(tile, selector) {
     if (!tile || !selector) return [];
-    const selectors = selectorValueArray(selector).flatMap(v => String(v).split(/\\r?\\n/).map(s=>s.trim()).filter(Boolean));
+    const selectors = selectorValueArray(selector).flatMap(v => String(v).split(/\r?\n/).map(s=>s.trim()).filter(Boolean));
     const found=[]; const seen=new Set();
     for(const sel of selectors){
         try{
@@ -1609,7 +1609,7 @@ function parseReviewsCount(text) {
     const t = text.trim().toLowerCase();
 
     // Сокращённая запись тысяч: «1,2 тыс.», «3.4k», «5к»
-    const kMatch = t.match(/(\d+(?:[.,]\d+)?)\\s*(?:тыс\.?|тысяч[а-я]*|k\b|к\b)/);
+    const kMatch = t.match(/(\d+(?:[.,]\d+)?)\s*(?:тыс\.?|тысяч[а-я]*|k\b|к\b)/);
     if (kMatch) {
         return Math.round(parseFloat(kMatch[1].replace(',', '.')) * 1000);
     }
@@ -1628,7 +1628,7 @@ function parseReviewsCount(text) {
     if (bracket) return parseInt(bracket[1], 10);
 
     // Число рядом со словом «отзыв»/«оцен»/«review» (до или после числа)
-    const keywordAfter = merged.match(/(\d+)\\s*(?:отзыв|оцен|review)/);
+    const keywordAfter = merged.match(/(\d+)\s*(?:отзыв|оцен|review)/);
     if (keywordAfter) return parseInt(keywordAfter[1], 10);
     const keywordBefore = merged.match(/(?:отзыв\w*|оцен\w*|reviews?)\D{0,3}(\d+)/);
     if (keywordBefore) return parseInt(keywordBefore[1], 10);
@@ -1847,7 +1847,7 @@ function parseUnit(title) {
     }
 
     // ( 3 уп. х 160 гр. ) — количество × вес в скобках
-    const bracketMultiMatch = t.match(/\(\s*(\d+)\\s*(?:уп\.?|шт\.?|штук|пак\.?)\\s*[xх×]\\s*(\d+[\.,]?\d*)\\s*(кг|г|гр|грамм|мл|л)\.?\s*\)/);
+    const bracketMultiMatch = t.match(/\(\s*(\d+)\s*(?:уп\.?|шт\.?|штук|пак\.?)\s*[xх×]\s*(\d+[\.,]?\d*)\s*(кг|г|гр|грамм|мл|л)\.?\s*\)/);
     if (bracketMultiMatch) {
         const count = parseFloat(bracketMultiMatch[1]);
         const weight = parseFloat(bracketMultiMatch[2].replace(',', '.'));
@@ -2806,14 +2806,14 @@ function pickerElLabel(el) {
     const tag = el.tagName.toLowerCase();
     let extra = '';
     if (el.id) extra += `#${el.id}`;
-    const cls = [...el.classList].filter(c => c.length > 1 && c.length < 34 && !/\\d{3,}/.test(c)).slice(0, 2);
+    const cls = [...el.classList].filter(c => c.length > 1 && c.length < 34 && !/\d{3,}/.test(c)).slice(0, 2);
     if (cls.length) extra += '.' + cls.join('.');
-    const text = (el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 42);
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 42);
     return `${tag}${extra}${text ? ` — ${text}` : ''}`;
 }
 
 function pickerIsStableClass(c) {
-    return !!c && c.length > 1 && c.length < 60 && !/\\d{3,}/.test(c) && !/^[_\\d]/.test(c) && !c.includes('--');
+    return !!c && c.length > 1 && c.length < 60 && !/\d{3,}/.test(c) && !/^[_\d]/.test(c) && !c.includes('--');
 }
 
 function pickerAttrCandidate(el, tag) {
@@ -2840,7 +2840,7 @@ function pickerBuildCandidates(el, root, fieldKey) {
     const attr = pickerAttrCandidate(el, tag);
     if (attr) add(attr, 'стабильный атрибут');
 
-    if (el.id && /^[a-zA-Z][a-zA-Z0-9_-]*$/.test(el.id) && !/\\d{4,}/.test(el.id)) {
+    if (el.id && /^[a-zA-Z][a-zA-Z0-9_-]*$/.test(el.id) && !/\d{4,}/.test(el.id)) {
         try { add(`#${CSS.escape(el.id)}`, 'id'); } catch { }
     }
 
@@ -3325,6 +3325,10 @@ function openSelectorPickerPanel(hooks) {
 
             const status=document.createElement('div');
             status.style.cssText='font-size:10.5px;color:#999;min-height:15px;line-height:1.35;';
+            // Такой же блок предпросмотра найденных значений, как у остальных атрибутов
+            // (см. previewBox в makeField/revalidateField) — отдельные строки моноширинным шрифтом.
+            const previewBox=document.createElement('div');
+            previewBox.style.cssText='display:none;background:#fafafa;border-radius:6px;padding:5px 7px;gap:2px;flex-direction:column;';
             const key=`extra:${idx}`;
 
             const sync=()=>{
@@ -3333,6 +3337,7 @@ function openSelectorPickerPanel(hooks) {
                 validateExtra();
             };
             const validateExtra=()=>{
+                previewBox.innerHTML=''; previewBox.style.display='none';
                 const tileSel=getTileSelectorValue();
                 const raw=sel.value.trim();
                 if(!tileSel){ status.textContent='⚠️ сначала выберите карточку'; status.style.color='#e53935'; return; }
@@ -3350,6 +3355,8 @@ function openSelectorPickerPanel(hooks) {
                     }
                 });
                 if(found){
+                    status.textContent=`✅ найдено в ${found}/${tiles.length} карточках`;
+                    status.style.color='#2e7d32';
                     const samples=[];
                     // Примеры берём со всех найденных элементов, а не только с первых
                     // 12 карточек. Это важно для атрибутов вроде «Брэнд», где вариантов
@@ -3366,14 +3373,22 @@ function openSelectorPickerPanel(hooks) {
                         }
                     });
                     const uniqueSamples=[...new Set(samples.filter(Boolean))];
-                    const shown=uniqueSamples.slice(0,8);
-                    const more=uniqueSamples.length>shown.length ? ` · +${uniqueSamples.length-shown.length}` : '';
-                    const esc=v=>String(v).replace(/[&<>\"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
-                    const preview = shown.length ? shown.map(esc).join(' · ') : '—';
-                    status.innerHTML=`<span style="color:#2e7d32;font-weight:600">✅ найдено в ${found}/${tiles.length} карточках</span>` +
-                        `<br><span style="color:#607D8B">Примеры значений (${uniqueSamples.length} уник.): ${preview}${more}</span>` +
-                        `<br><span style="color:#9E9E9E;font-size:9.5px">Проверяется по карточкам выше · обновляется сразу</span>`;
-                    status.style.color='#2e7d32';
+                    const shown=uniqueSamples.slice(0,5);
+                    if(shown.length){
+                        previewBox.style.display='flex';
+                        shown.forEach(v=>{
+                            const line=document.createElement('div');
+                            line.style.cssText='font-family:monospace;font-size:10px;color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+                            line.textContent='→ '+v.slice(0,90);
+                            previewBox.appendChild(line);
+                        });
+                        if(uniqueSamples.length>shown.length){
+                            const more=document.createElement('div');
+                            more.style.cssText='font-size:9.5px;color:#9E9E9E;';
+                            more.textContent=`+${uniqueSamples.length-shown.length} ещё (всего ${uniqueSamples.length} уник.)`;
+                            previewBox.appendChild(more);
+                        }
+                    }
                 }
                 else{status.textContent='⚠️ не найдено в карточках'; status.style.color='#e53935';}
                 if(_pickerActiveHighlights.has(key)) pickerRedrawHighlights();
@@ -3427,7 +3442,7 @@ function openSelectorPickerPanel(hooks) {
                 pickerEnsureScrollSync(); pickerRedrawHighlights();
             };
 
-            row.append(top,selectorLine,status);
+            row.append(top,selectorLine,status,previewBox);
             extrasList.appendChild(row);
             validateExtra();
         });
