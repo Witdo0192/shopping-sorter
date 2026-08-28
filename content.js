@@ -2656,34 +2656,73 @@ function pickerBuildRelativeSelector(el, root) {
     return chain.join(' > ') || pickerBuildSegment(el);
 }
 
+function pickerExtractPreviewValue(el, fieldKey = '') {
+    if (!el) return '';
+    if (fieldKey === 'link') return (el.getAttribute('href') || '').trim();
+    return extractConfiguredElementValue(el);
+}
+
+// Единая проверка селектора и предпросмотр значений для всех полей пикера.
+// Важно: проверяем все найденные карточки, а не только первые 40, чтобы X/Y
+// действительно отражало всю выборку. Для каждой карточки учитываем только
+// первый успешно найденный элемент по списку fallback-селекторов.
+function pickerValidateSelector(selectorText, tileSelector, fieldKey = '') {
+    if (!selectorText || !tileSelector) return { count: 0, total: 0, previews: [], uniqueCount: 0 };
+    let tiles = [];
+    try {
+        tiles = [...document.querySelectorAll(tileSelector)];
+    } catch {
+        return { count: 0, total: 0, previews: [], uniqueCount: 0, error: 'Неверный селектор карточки' };
+    }
+
+    const selectors = Array.isArray(selectorText)
+        ? selectorText.map(s => String(s).trim()).filter(Boolean)
+        : String(selectorText).split('\n').map(s => s.trim()).filter(Boolean);
+    if (!selectors.length) return { count: 0, total: tiles.length, previews: [], uniqueCount: 0 };
+
+    let matched = 0;
+    const values = [];
+
+    for (const tile of tiles) {
+        let value = '';
+        for (const sel of selectors) {
+            try {
+                const found = tile.matches?.(sel) ? tile : tile.querySelector(sel);
+                if (!found) continue;
+                value = pickerExtractPreviewValue(found, fieldKey);
+                if (value) break;
+            } catch {
+                return { count: 0, total: tiles.length, previews: [], uniqueCount: 0, error: 'Неверный селектор' };
+            }
+        }
+        if (value) {
+            matched++;
+            values.push(String(value).trim());
+        }
+    }
+
+    const uniqueValues = [...new Set(values.filter(Boolean))];
+    return {
+        count: matched,
+        total: tiles.length,
+        previews: uniqueValues.slice(0, 5).map(v => v.slice(0, 90)),
+        uniqueCount: uniqueValues.length
+    };
+}
+
 function pickerValidateField(fieldKey, selectorText, tileSelector) {
     if (fieldKey === 'tile') {
         let n = 0;
-        try { n = selectorText ? document.querySelectorAll(selectorText).length : 0; } catch { return { count: 0, total: 0, previews: [], error: 'Неверный селектор' }; }
-        return { count: n, total: n, previews: [] };
-    }
-    if (!selectorText || !tileSelector) return { count: 0, total: 0, previews: [] };
-    let tiles = [];
-    try { tiles = [...document.querySelectorAll(tileSelector)]; } catch { return { count: 0, total: 0, previews: [], error: 'Неверный селектор карточки' }; }
-    let matched = 0;
-    const previews = [];
-    const selectors = Array.isArray(selectorText) ? selectorText : String(selectorText).split('\n').map(s => s.trim()).filter(Boolean);
-    for (const t of tiles.slice(0, 40)) {
-        let val = null;
-        for (const sel of (selectors.length ? selectors : [selectorText])) {
-            try {
-                // Поддерживаем параметр, заданный на самой карточке.
-                const found = (t.matches?.(sel) ? t : t.querySelector(sel));
-                if (found) {
-                    val = fieldKey === 'link' ? (found.getAttribute('href') || '') : (found.textContent || '').trim();
-                    if (val) break;
-                }
-            } catch { return { count: 0, total: tiles.length, previews: [], error: 'Неверный селектор' }; }
+        try {
+            n = selectorText ? document.querySelectorAll(selectorText).length : 0;
+        } catch {
+            return { count: 0, total: 0, previews: [], uniqueCount: 0, error: 'Неверный селектор' };
         }
-        if (val) { matched++; if (previews.length < 5) previews.push(val.slice(0, 90)); }
+        return { count: n, total: n, previews: [], uniqueCount: 0 };
     }
-    return { count: matched, total: tiles.length, previews };
+    return pickerValidateSelector(selectorText, tileSelector, fieldKey);
 }
+
 
 // ── подсветка на странице ──
 let _pickerActiveHighlights = new Map(); // key -> {color, getEls}
@@ -3342,55 +3381,34 @@ function openSelectorPickerPanel(hooks) {
                 const raw=sel.value.trim();
                 if(!tileSel){ status.textContent='⚠️ сначала выберите карточку'; status.style.color='#e53935'; return; }
                 if(!raw){ status.textContent='не задано'; status.style.color='#999'; return; }
-                const arr=pickerParseMultiline(raw);
-                let tiles=[]; try{tiles=[...document.querySelectorAll(tileSel)];}catch{tiles=[];}
-                if(!tiles.length){ status.textContent='⚠️ карточки не найдены'; status.style.color='#e53935'; return; }
-                let found=0;
-                tiles.forEach(t=>{
-                    for(const s of arr){
-                        try{
-                            const el=t.matches?.(s)?t:t.querySelector(s);
-                            if(el){found++;break;}
-                        }catch{}
-                    }
-                });
-                if(found){
-                    status.textContent=`✅ найдено в ${found}/${tiles.length} карточках`;
+
+                const res=pickerValidateSelector(raw,tileSel,'extra');
+                if(res.error){
+                    status.textContent='⚠️ '+res.error;
+                    status.style.color='#e53935';
+                } else if(res.count){
+                    status.textContent=`✅ найдено в ${res.count}/${res.total} карточках`;
                     status.style.color='#2e7d32';
-                    const samples=[];
-                    // Примеры берём со всех найденных элементов, а не только с первых
-                    // 12 карточек. Это важно для атрибутов вроде «Брэнд», где вариантов
-                    // может быть десятки. При вводе селектора блок обновляется сразу.
-                    tiles.forEach(t=>{
-                        for(const ss of arr){
-                            try{
-                                const elements = t.matches?.(ss) ? [t] : [...t.querySelectorAll(ss)];
-                                elements.forEach(el=>{
-                                    const v=extractConfiguredElementValue(el);
-                                    if(v) samples.push(String(v).trim());
-                                });
-                            }catch{}
-                        }
+                } else {
+                    status.textContent='⚠️ не найдено в карточках';
+                    status.style.color='#e53935';
+                }
+
+                if(res.previews?.length){
+                    previewBox.style.display='flex';
+                    res.previews.forEach(v=>{
+                        const line=document.createElement('div');
+                        line.style.cssText='font-family:monospace;font-size:10px;color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+                        line.textContent='→ '+v;
+                        previewBox.appendChild(line);
                     });
-                    const uniqueSamples=[...new Set(samples.filter(Boolean))];
-                    const shown=uniqueSamples.slice(0,5);
-                    if(shown.length){
-                        previewBox.style.display='flex';
-                        shown.forEach(v=>{
-                            const line=document.createElement('div');
-                            line.style.cssText='font-family:monospace;font-size:10px;color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
-                            line.textContent='→ '+v.slice(0,90);
-                            previewBox.appendChild(line);
-                        });
-                        if(uniqueSamples.length>shown.length){
-                            const more=document.createElement('div');
-                            more.style.cssText='font-size:9.5px;color:#9E9E9E;';
-                            more.textContent=`+${uniqueSamples.length-shown.length} ещё (всего ${uniqueSamples.length} уник.)`;
-                            previewBox.appendChild(more);
-                        }
+                    if(res.uniqueCount>res.previews.length){
+                        const more=document.createElement('div');
+                        more.style.cssText='font-size:9.5px;color:#9E9E9E;';
+                        more.textContent=`+${res.uniqueCount-res.previews.length} ещё (всего ${res.uniqueCount} уник.)`;
+                        previewBox.appendChild(more);
                     }
                 }
-                else{status.textContent='⚠️ не найдено в карточках'; status.style.color='#e53935';}
                 if(_pickerActiveHighlights.has(key)) pickerRedrawHighlights();
             };
 
