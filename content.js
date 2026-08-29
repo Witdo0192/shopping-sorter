@@ -79,13 +79,21 @@ chrome.storage.local.get(['ppgBadgeVisible', 'ppgBadgePosition', 'ppgBadgeMode',
 
 // Список единиц, между которыми можно переключаться для категории — по одной
 // «представительнице» на каждый множитель (г/гр/грамм/g — это одно и то же, показываем один раз).
+// Представитель выбирается не по порядку ключей (он не гарантирован — старые сохранённые в
+// chrome.storage данные могут иметь другой порядок), а по правилу «короткое кириллическое
+// написание побеждает»: г лучше гр/грамм/g, л лучше литр/литра/литров.
+function unitWordScore(word) {
+    const hasLatin = /[A-Za-z]/.test(word);
+    return (hasLatin ? 1000 : 0) + word.length;
+}
 function getCategoryUnitChoices(category) {
     const cat = UNITS?.[category];
     if (!cat) return [];
-    const byMultiplier = new Map();
+    const byMultiplier = new Map(); // multiplier -> лучшее слово-представитель
     for (const [word, entry] of Object.entries(cat.units || {})) {
         const multiplier = (entry && typeof entry === 'object') ? Number(entry.multiplier) || 1 : Number(entry) || 1;
-        if (!byMultiplier.has(multiplier)) byMultiplier.set(multiplier, word);
+        const current = byMultiplier.get(multiplier);
+        if (!current || unitWordScore(word) < unitWordScore(current)) byMultiplier.set(multiplier, word);
     }
     return [...byMultiplier.entries()]
         .sort((a, b) => a[0] - b[0])
