@@ -86,23 +86,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.action === 'openSettings') {
         chrome.tabs.create({ url: chrome.runtime.getURL('settings.html') });
     }
-    if (msg.action === 'openDebugger') {
-        // Сохраняем карточки — storage.onChanged в дебаггере подхватит их сразу
-        chrome.storage.local.set({ _debuggerCards: msg.cards || [] }, () => {
-            const debuggerUrl = chrome.runtime.getURL('debugger.html');
-            // Если вкладка дебаггера уже открыта — переключаемся на неё
-            chrome.tabs.query({ url: debuggerUrl }, tabs => {
-                if (tabs.length > 0) {
-                    chrome.tabs.update(tabs[0].id, { active: true });
-                    chrome.windows.update(tabs[0].windowId, { focused: true });
-                } else {
-                    chrome.tabs.create({ url: debuggerUrl });
-                }
-            });
-        });
-        sendResponse({ ok: true });
-        return true;
-    }
     if (msg.action === 'fetchImageAsBase64') {
         fetch(msg.url, { credentials: 'omit' })
             .then(r => r.ok ? r.blob() : Promise.reject('HTTP ' + r.status))
