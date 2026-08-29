@@ -3,53 +3,53 @@
         "label": "⚖️ По весу",
         "base": "г",
         "units": {
-            "кг": 1000,
-            "г": 1,
-            "гр": 1,
-            "грамм": 1,
-            "g": 1
+            "кг": { "multiplier": 1000, "decimals": 2 },
+            "г": { "multiplier": 1, "decimals": 2 },
+            "гр": { "multiplier": 1, "decimals": 2 },
+            "грамм": { "multiplier": 1, "decimals": 2 },
+            "g": { "multiplier": 1, "decimals": 2 }
         }
     },
     "volume": {
         "label": "💧 По объёму",
         "base": "мл",
         "units": {
-            "л": 1000,
-            "мл": 1,
-            "литр": 1000,
-            "литра": 1000,
-            "литров": 1000
+            "л": { "multiplier": 1000, "decimals": 2 },
+            "мл": { "multiplier": 1, "decimals": 2 },
+            "литр": { "multiplier": 1000, "decimals": 2 },
+            "литра": { "multiplier": 1000, "decimals": 2 },
+            "литров": { "multiplier": 1000, "decimals": 2 }
         }
     },
     "pieces": {
         "label": "🔢 Штучные",
         "base": "шт",
         "units": {
-            "шт": 1,
-            "штук": 1,
-            "штуки": 1,
-            "таблеток": 1,
-            "таблетки": 1,
-            "табл": 1,
-            "капсул": 1,
-            "капсулы": 1,
-            "саше": 1,
-            "пакетик": 1,
-            "пакетиков": 1,
-            "порций": 1,
-            "порции": 1,
-            "упаковок": 1,
-            "упаковки": 1,
-            "уп": 1
+            "шт": { "multiplier": 1, "decimals": 0 },
+            "штук": { "multiplier": 1, "decimals": 0 },
+            "штуки": { "multiplier": 1, "decimals": 0 },
+            "таблеток": { "multiplier": 1, "decimals": 0 },
+            "таблетки": { "multiplier": 1, "decimals": 0 },
+            "табл": { "multiplier": 1, "decimals": 0 },
+            "капсул": { "multiplier": 1, "decimals": 0 },
+            "капсулы": { "multiplier": 1, "decimals": 0 },
+            "саше": { "multiplier": 1, "decimals": 0 },
+            "пакетик": { "multiplier": 1, "decimals": 0 },
+            "пакетиков": { "multiplier": 1, "decimals": 0 },
+            "порций": { "multiplier": 1, "decimals": 0 },
+            "порции": { "multiplier": 1, "decimals": 0 },
+            "упаковок": { "multiplier": 1, "decimals": 0 },
+            "упаковки": { "multiplier": 1, "decimals": 0 },
+            "уп": { "multiplier": 1, "decimals": 0 }
         }
     },
     "length": {
         "label": "📏 По длине",
         "base": "мм",
         "units": {
-            "м": 1000,
-            "см": 10,
-            "мм": 1
+            "м": { "multiplier": 1000, "decimals": 2 },
+            "см": { "multiplier": 10, "decimals": 2 },
+            "мм": { "multiplier": 1, "decimals": 2 }
         }
     }
 }

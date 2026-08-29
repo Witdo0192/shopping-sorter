@@ -300,18 +300,26 @@ function makeUnitCard(catKey, config) {
     // Units table
     const tableWrap = document.createElement('div');
     tableWrap.className = 'field-group';
-    tableWrap.innerHTML = `<div class="field-label">Единицы измерения <span class="field-hint">— слово из названия → множитель к базовой единице</span></div>`;
+    tableWrap.innerHTML = `<div class="field-label" title="Словарь единиц, которые распознаёт парсер в названии товара и которые доступны для расчёта цены/ед.">Единицы измерения <span class="field-hint">— слово из названия → множитель к базовой единице и знаки после запятой при отображении</span></div>`;
+
+    // decimals по умолчанию для новых строк: у штучных величин — 0, у остальных — 2
+    const defaultDecimals = catKey === 'pieces' ? 0 : 2;
 
     const table = document.createElement('table');
     table.className = 'units-table';
     table.dataset.cat = catKey;
     table.innerHTML = `<thead><tr>
-        <th style="width:55%">Слово в названии товара</th>
-        <th style="width:30%">Множитель</th>
-        <th style="width:15%"></th>
+        <th style="width:40%">Слово в названии товара</th>
+        <th style="width:25%" title="Коэффициент приведения к базовой единице. Одинаковый множитель у двух единиц означает, что для расчётов они полностью равнозначны.">Множитель</th>
+        <th style="width:25%" title="Сколько цифр после запятой показывать в бейдже, фильтре и сортировке для этой единицы. Влияет только на отображение — на сам расчёт, фильтрацию и сортировку не влияет.">Знаков после запятой</th>
+        <th style="width:10%"></th>
     </tr></thead>`;
     const tbody = document.createElement('tbody');
-    Object.entries(config.units || {}).forEach(([word, mult]) => tbody.appendChild(makeUnitRow(word, mult)));
+    Object.entries(config.units || {}).forEach(([word, val]) => {
+        const mult = (val && typeof val === 'object') ? val.multiplier : val;
+        const dec  = (val && typeof val === 'object' && val.decimals != null) ? val.decimals : defaultDecimals;
+        tbody.appendChild(makeUnitRow(word, mult, dec));
+    });
     table.appendChild(tbody);
     tableWrap.appendChild(table);
 
@@ -323,7 +331,7 @@ function makeUnitCard(catKey, config) {
     addRowBtn.type = 'button';
     addRowBtn.addEventListener('click', e => {
         e.stopPropagation();
-        tbody.appendChild(makeUnitRow('', 1));
+        tbody.appendChild(makeUnitRow('', 1, defaultDecimals));
         readUnitCard(card, catKey);
         syncUnitsJsonEditor(); markChanged();
     });
@@ -350,11 +358,12 @@ function makeUnitCard(catKey, config) {
     return card;
 }
 
-function makeUnitRow(word, multiplier) {
+function makeUnitRow(word, multiplier, decimals = 2) {
     const tr = document.createElement('tr');
     tr.innerHTML = `
         <td><input class="unit-input" data-role="word" value="${esc(String(word))}" placeholder="кг"></td>
         <td><input class="unit-input multiplier" data-role="mult" value="${esc(String(multiplier))}" placeholder="1000"></td>
+        <td><input class="unit-input" data-role="decimals" type="number" min="0" max="6" step="1" value="${esc(String(decimals))}" placeholder="2" title="0–6 знаков. Только для отображения — расчёт и сортировку не меняет."></td>
         <td style="text-align:center">
             <button class="btn-icon" type="button" title="Удалить" style="margin:0 auto">✕</button>
         </td>`;
@@ -379,7 +388,10 @@ function readUnitCard(card, catKey) {
     body.querySelectorAll('table tbody tr').forEach(tr => {
         const word = tr.querySelector('[data-role="word"]')?.value?.trim();
         const mult = parseFloat(tr.querySelector('[data-role="mult"]')?.value) || 1;
-        if (word) units[word] = mult;
+        let dec = parseInt(tr.querySelector('[data-role="decimals"]')?.value, 10);
+        if (!Number.isFinite(dec)) dec = 2;
+        dec = Math.max(0, Math.min(6, dec));
+        if (word) units[word] = { multiplier: mult, decimals: dec };
     });
 
     currentUnits[catKey] = { label, base, units };

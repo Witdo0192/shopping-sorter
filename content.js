@@ -159,6 +159,37 @@ function findWithinTileOrSelf(tile, selector) {
     try { return tile.querySelector(selector); } catch { return null; }
 }
 
+// ─── Знаков после запятой для единиц измерения ─────────────────────────────
+// Настройка чисто визуальная: внутренние расчёты (сравнение, фильтрация,
+// сортировка) всегда используют точное значение q.value / pricePerUnit;
+// decimals влияет только на то, сколько цифр показывается в бейдже/фильтре.
+function defaultDecimalsForCategory(catKey) { return catKey === 'pieces' ? 0 : 2; }
+
+function clampDecimals(d, catKey) {
+    const n = Number(d);
+    if (!Number.isFinite(n)) return defaultDecimalsForCategory(catKey);
+    return Math.max(0, Math.min(6, Math.round(n)));
+}
+
+// Приводит units.json (или сохранённые в chrome.storage настройки) к единому
+// виду: каждая единица — {multiplier, decimals}. Поддерживает старый формат
+// (единица → просто множитель), чтобы не ломать уже сохранённые у пользователя данные.
+function normalizeUnitsConfig(raw) {
+    const out = {};
+    for (const [catKey, cat] of Object.entries(raw || {})) {
+        const units = {};
+        for (const [word, val] of Object.entries(cat?.units || {})) {
+            if (val && typeof val === 'object') {
+                units[word] = { multiplier: Number(val.multiplier) || 1, decimals: clampDecimals(val.decimals, catKey) };
+            } else {
+                units[word] = { multiplier: Number(val) || 1, decimals: defaultDecimalsForCategory(catKey) };
+            }
+        }
+        out[catKey] = { ...cat, units };
+    }
+    return out;
+}
+
 async function loadSelectors() {
     try {
         const [defaultSites, defaultUnits] = await Promise.all([
@@ -167,7 +198,7 @@ async function loadSelectors() {
         ]);
         const stored = await new Promise(resolve => chrome.storage.local.get(['sites', 'units'], resolve));
         const sites = stored.sites ?? defaultSites;
-        UNITS = stored.units ?? defaultUnits;
+        UNITS = normalizeUnitsConfig(stored.units ?? defaultUnits);
         const hostname = window.location.hostname;
 
         function tryConfig(config) {
@@ -1163,8 +1194,10 @@ function getAllUnitResultsFromText(text) {
     const t = normalizeUnitText(String(text));
     const allUnits = [];
     for (const [category, config] of Object.entries(UNITS)) {
-        for (const [unit, multiplier] of Object.entries(config.units || {})) {
-            allUnits.push({unit, multiplier:Number(multiplier)||1, category, base:config.base});
+        for (const [unit, entry] of Object.entries(config.units || {})) {
+            const multiplier = (entry && typeof entry === 'object') ? Number(entry.multiplier) || 1 : Number(entry) || 1;
+            const decimals = (entry && typeof entry === 'object') ? clampDecimals(entry.decimals, category) : defaultDecimalsForCategory(category);
+            allUnits.push({unit, multiplier, decimals, category, base:config.base});
         }
     }
     allUnits.sort((a,b)=>b.unit.length-a.unit.length);
@@ -1178,14 +1211,17 @@ function getAllUnitResultsFromText(text) {
         if (!unit) continue;
         const number = parseFloat(m[1].replace(',','.'));
         if (!Number.isFinite(number)) continue;
-        out.push({value:number*unit.multiplier, badgeNumber:number, category:unit.category, base:unit.base, unit:unit.unit, raw:m[0]});
+        out.push({value:number*unit.multiplier, badgeNumber:number, category:unit.category, base:unit.base, unit:unit.unit, decimals:unit.decimals, raw:m[0]});
     }
 
     // 85 г × 30 шт / 3 x 100 г / 2 шт по 400 г:
     // сохраняем обе независимые величины — массу/объём и количество.
     const addPieces = count => {
         const n = Number(count);
-        if (Number.isFinite(n) && n > 0) out.push({value:n,badgeNumber:n,category:'pieces',base:'шт',unit:'шт',raw:`${n} шт`});
+        if (Number.isFinite(n) && n > 0) {
+            const piecesDecimals = UNITS?.pieces?.units?.['шт']?.decimals ?? 0;
+            out.push({value:n,badgeNumber:n,category:'pieces',base:'шт',unit:'шт',decimals:piecesDecimals,raw:`${n} шт`});
+        }
     };
     const multiMeasuredCategories = new Set();
     const addMeasured = (number, unitText, multiplierCount=1) => {
@@ -1193,7 +1229,7 @@ function getAllUnitResultsFromText(text) {
         const u = allUnits.find(x => x.unit.toLowerCase() === String(unitText).toLowerCase());
         if (u && Number.isFinite(n) && n > 0) {
             const total = n * u.multiplier * (Number(multiplierCount)||1);
-            out.push({value:total,badgeNumber:n*(Number(multiplierCount)||1),category:u.category,base:u.base,unit:u.unit,raw:`${n*(Number(multiplierCount)||1)} ${u.unit}`});
+            out.push({value:total,badgeNumber:n*(Number(multiplierCount)||1),category:u.category,base:u.base,unit:u.unit,decimals:u.decimals,raw:`${n*(Number(multiplierCount)||1)} ${u.unit}`});
         }
     };
 
@@ -1282,7 +1318,7 @@ function getExtraQuantityData(tile) {
         .sort((a,b)=>(priority[a.category]??9)-(priority[b.category]??9) || String(a.name||'').localeCompare(String(b.name||'')))
         .map(q=>({
             name:q.name || (q.category==='weight'?'Вес':q.category==='volume'?'Объём':q.category==='pieces'?'Количество':'Величина'),
-            raw:q.raw || '', display:q.raw || `${fmtUnit(q.badgeNumber)} ${q.unit||q.base}`,
+            raw:q.raw || '', display:q.raw || `${fmtUnit(q.badgeNumber, q.decimals)} ${q.unit||q.base}`,
             value:q.value, badgeNumber:q.badgeNumber, category:q.category, base:q.base, unit:q.unit||q.base
         }));
 }
@@ -1304,12 +1340,14 @@ function getCanonicalUnitInfo(q) {
     if (!cfg) return null;
     const quantityInCanonical = q.value / cfg.factor;
     if (!(quantityInCanonical > 0)) return null;
+    const decimals = UNITS?.[category]?.units?.[cfg.unit]?.decimals ?? defaultDecimalsForCategory(category);
     return {
         category,
         unit: cfg.unit,
         factor: cfg.factor,
         quantity: quantityInCanonical,
         pricePerUnit: null,
+        decimals,
         source: q,
     };
 }
@@ -1369,8 +1407,17 @@ function getPricePerUnit(tile, priority = unitPricePriority) {
         base: option.unit,
         unit: option.unit,
         quantity: option.quantity,
+        decimals: option.decimals,
         source: option.source,
     };
+}
+
+// Сколько знаков после запятой показывать в фильтре «Цена/ед.» для выбранного приоритета.
+// В режиме auto разные товары могут сравниваться по разным величинам — берём стандартные 2 знака.
+function getUnitPriceDecimalsForPriority(priority = unitPricePriority) {
+    const canonicalUnit = { weight: 'кг', volume: 'л', pieces: 'шт', length: 'м' }[priority];
+    if (!canonicalUnit) return 2;
+    return UNITS?.[priority]?.units?.[canonicalUnit]?.decimals ?? defaultDecimalsForCategory(priority);
 }
 
 function getUnitPricePriorityLabel(priority = unitPricePriority) {
@@ -1396,11 +1443,11 @@ function getPpgBadgeInfo(tile) {
         : allOptions;
     if (!options.length) return null;
 
-    const lines = options.map(o => `${o.pricePerUnit.toFixed(2)} ${currency}/${o.unit}`);
+    const lines = options.map(o => `${o.pricePerUnit.toFixed(o.decimals ?? 2)} ${currency}/${o.unit}`);
     const valueLines = options.map(o => {
         const q = o.source;
         const name = q.name || (q.category === 'weight' ? 'Вес' : q.category === 'volume' ? 'Объём' : q.category === 'pieces' ? 'Количество' : 'Величина');
-        return `${name}: ${fmtUnit(q.badgeNumber > 0 ? q.badgeNumber : q.value)} ${q.unit || q.base}`;
+        return `${name}: ${fmtUnit(q.badgeNumber > 0 ? q.badgeNumber : q.value, q.decimals)} ${q.unit || q.base}`;
     });
 
     return {
@@ -1411,9 +1458,11 @@ function getPpgBadgeInfo(tile) {
     };
 }
 
-// Форматирует значение единицы: убирает лишние нули (1.000→1, 1.040→1.04, 1.500→1.5)
-function fmtUnit(val) {
-    return parseFloat(Number(val).toFixed(3)).toString();
+// Форматирует значение единицы: убирает лишние нули (1.000→1, 1.040→1.04, 1.500→1.5).
+// decimals — предел знаков после запятой из настроек единицы (визуальный, на расчёт не влияет).
+function fmtUnit(val, decimals) {
+    const d = Number.isFinite(decimals) ? decimals : 3;
+    return parseFloat(Number(val).toFixed(d)).toString();
 }
 
 function extraNumericMatchesRange(tile, name, min, max) {
@@ -1875,8 +1924,10 @@ function parseUnit(title) {
     // Строим объединённый список всех единиц с их категорией и множителем
     const allUnits = [];
     for (const [category, config] of Object.entries(UNITS)) {
-        for (const [unit, multiplier] of Object.entries(config.units)) {
-            allUnits.push({ unit, multiplier, category, base: config.base });
+        for (const [unit, entry] of Object.entries(config.units)) {
+            const multiplier = (entry && typeof entry === 'object') ? Number(entry.multiplier) || 1 : Number(entry) || 1;
+            const decimals = (entry && typeof entry === 'object') ? entry.decimals : undefined;
+            allUnits.push({ unit, multiplier, decimals, category, base: config.base });
         }
     }
 
@@ -1959,11 +2010,6 @@ function parseUnit(title) {
     }
 
     return null;
-}
-
-// Форматирует значение единицы: убирает лишние нули (1.000→1, 1.040→1.04, 1.500→1.5)
-function fmtUnit(val) {
-    return parseFloat(val.toFixed(3)).toString();
 }
 
 function getWeightFieldText(tile) {
@@ -5148,9 +5194,10 @@ function createSortedProductsPopup(mode = 'asc') {
     function updatePriceUnitUI() {
         const label = getUnitPricePriorityLabel();
         priceUnitLabel.textContent = `⚖️ Цена/ед. (${label}):`;
-        priceUnitLabel.title = unitPricePriority === 'auto'
+        priceUnitLabel.title = (unitPricePriority === 'auto'
             ? 'Авто: приоритет Вес → Объём → Штуки → Длина. Если выбранная величина отсутствует, товар не участвует в сравнении по цене/ед.'
-            : `Фильтр и сортировка только по выбранной величине: ${label}`;
+            : `Фильтр и сортировка только по выбранной величине: ${label}`)
+            + ' Знаков после запятой в настройках единиц влияет только на отображение, точность фильтра не меняет.';
         updatePricePlaceholders([...seenTiles.values()]);
     }
 
@@ -5282,8 +5329,9 @@ function createSortedProductsPopup(mode = 'asc') {
         // Цены/ед.
         const unitVals = tiles.map(t => getPricePerUnit(t)?.value).filter(v => v != null && Number.isFinite(v));
         if (unitVals.length > 0) {
-            priceUnitMin.placeholder = Math.min(...unitVals).toFixed(2);
-            priceUnitMax.placeholder = Math.max(...unitVals).toFixed(2);
+            const d = getUnitPriceDecimalsForPriority();
+            priceUnitMin.placeholder = Math.min(...unitVals).toFixed(d);
+            priceUnitMax.placeholder = Math.max(...unitVals).toFixed(d);
         } else {
             priceUnitMin.placeholder = '';
             priceUnitMax.placeholder = '';
