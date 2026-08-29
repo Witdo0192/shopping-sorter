@@ -3,6 +3,24 @@ let defaultUnits = null;
 let currentSites = null;
 let currentUnits = null;
 
+const SITE_VIEW_PREF_KEY = 'shopping-sorter-site-view';
+let siteViewPrefs = loadSiteViewPrefs();
+
+function loadSiteViewPrefs() {
+    try {
+        const raw = localStorage.getItem(SITE_VIEW_PREF_KEY);
+        const p = raw ? JSON.parse(raw) : {};
+        return {
+            sort: ['order','name','domain','key'].includes(p.sort) ? p.sort : 'order',
+            dir: p.dir === -1 ? -1 : 1,
+        };
+    } catch { return { sort: 'order', dir: 1 }; }
+}
+
+function saveSiteViewPrefs() {
+    try { localStorage.setItem(SITE_VIEW_PREF_KEY, JSON.stringify(siteViewPrefs)); } catch {}
+}
+
 // ─── Init ──────────────────────────────────────────────────────────────────────
 
 async function init() {
@@ -62,10 +80,154 @@ const FIELD_META = {
     weight:   { label: 'Вес/объём',       hint: 'Необязательно — если вес/объём не в названии, а в отдельном элементе (напр. «380 гр»)', placeholder: 'span.product-weight' },
 };
 
+function getSiteDisplayName(key, config) {
+    return String(config?.displayName || key);
+}
+
+function getSiteEntriesForView() {
+    const entries = Object.entries(currentSites || {});
+    if (siteViewPrefs.sort === 'order') return siteViewPrefs.dir === 1 ? entries : entries.reverse();
+
+    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    const value = ([key, config]) => {
+        if (siteViewPrefs.sort === 'name') return getSiteDisplayName(key, config);
+        if (siteViewPrefs.sort === 'domain') return (config?.domains || []).join(' ');
+        return key;
+    };
+    return entries.sort((a, b) => {
+        const d = collator.compare(value(a), value(b));
+        return d * siteViewPrefs.dir;
+    });
+}
+
+function updateSiteViewControls() {
+    const search = document.getElementById('siteSearch');
+    const sort = document.getElementById('siteSort');
+    const dir = document.getElementById('siteSortDir');
+    if (sort) sort.value = siteViewPrefs.sort;
+    if (dir) {
+        dir.textContent = siteViewPrefs.dir === 1 ? '↑' : '↓';
+        dir.title = siteViewPrefs.dir === 1 ? 'По возрастанию' : 'По убыванию';
+    }
+    if (search && search.value == null) search.value = '';
+}
+
 function renderSiteList() {
     const list = document.getElementById('siteList');
     list.innerHTML = '';
-    Object.entries(currentSites).forEach(([key, config]) => list.appendChild(makeSiteCard(key, config)));
+    const query = (document.getElementById('siteSearch')?.value || '').trim().toLocaleLowerCase();
+    let shown = 0;
+    for (const [key, config] of getSiteEntriesForView()) {
+        const haystack = [key, getSiteDisplayName(key, config), ...(config?.domains || [])].join(' ').toLocaleLowerCase();
+        if (query && !haystack.includes(query)) continue;
+        list.appendChild(makeSiteCard(key, config));
+        shown++;
+    }
+    if (!shown) {
+        const empty = document.createElement('div');
+        empty.style.cssText = 'padding:24px;text-align:center;color:var(--text2);background:var(--surface);border:1px dashed var(--border);border-radius:10px;font-size:12px;';
+        empty.textContent = query ? 'Ничего не найдено' : 'Сайтов пока нет';
+        list.appendChild(empty);
+    }
+    updateSiteViewControls();
+}
+
+function setupSiteViewControls() {
+    const search = document.getElementById('siteSearch');
+    const sort = document.getElementById('siteSort');
+    const dir = document.getElementById('siteSortDir');
+    sort?.addEventListener('change', () => {
+        siteViewPrefs.sort = sort.value;
+        saveSiteViewPrefs();
+        renderSiteList();
+    });
+    dir?.addEventListener('click', () => {
+        siteViewPrefs.dir *= -1;
+        saveSiteViewPrefs();
+        renderSiteList();
+    });
+    search?.addEventListener('input', () => renderSiteList());
+    updateSiteViewControls();
+}
+
+function setupUnitDrag(list) {
+    let dragged = null;
+    list.querySelectorAll('.site-card[data-key]').forEach(card => {
+        const handle = card.querySelector('.drag-handle');
+        if (!handle) return;
+        handle.draggable = true;
+        handle.addEventListener('dragstart', e => {
+            dragged = card;
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', card.dataset.key);
+            requestAnimationFrame(() => card.classList.add('dragging'));
+        });
+        handle.addEventListener('dragend', () => {
+            if (dragged) dragged.classList.remove('dragging');
+            list.querySelectorAll('.drop-before,.drop-after').forEach(c => c.classList.remove('drop-before','drop-after'));
+            dragged = null;
+        });
+        card.addEventListener('dragover', e => {
+            if (!dragged || dragged === card) return;
+            e.preventDefault();
+            const r = card.getBoundingClientRect();
+            const before = e.clientY < r.top + r.height / 2;
+            list.querySelectorAll('.drop-before,.drop-after').forEach(c => c.classList.remove('drop-before','drop-after'));
+            card.classList.add(before ? 'drop-before' : 'drop-after');
+            e.dataTransfer.dropEffect = 'move';
+        });
+        card.addEventListener('drop', e => {
+            e.preventDefault();
+            if (!dragged || dragged === card) return;
+            const r = card.getBoundingClientRect();
+            const before = e.clientY < r.top + r.height / 2;
+            if (before) list.insertBefore(dragged, card);
+            else list.insertBefore(dragged, card.nextSibling);
+            persistUnitVisualOrder(list);
+        });
+    });
+}
+
+function persistUnitVisualOrder(list) {
+    const cards = [...list.querySelectorAll('.site-card[data-key]')];
+    cards.forEach((card, index) => {
+        const key = card.dataset.key;
+        if (currentUnits[key]) currentUnits[key].priority = index;
+    });
+    list.querySelectorAll('.drop-before,.drop-after').forEach(c => c.classList.remove('drop-before','drop-after'));
+    syncUnitsJsonEditor();
+    markChanged();
+    refreshUnitsTester();
+}
+
+function applyUnitPriorityInput(catKey, value) {
+    let desired = parseInt(value, 10);
+    if (!Number.isFinite(desired)) desired = 99;
+    desired = Math.max(-999999, Math.min(999999, desired));
+
+    const otherEntries = Object.entries(currentUnits).filter(([key]) => key !== catKey);
+    const occupied = otherEntries.some(([, config]) => Number(config?.priority) === desired);
+
+    if (occupied) {
+        const ordered = Object.entries(currentUnits)
+            .map(([key, config], index) => ({ key, config, index }))
+            .filter(x => x.key !== catKey)
+            .sort((a, b) => (Number(a.config?.priority ?? 99) - Number(b.config?.priority ?? 99)) || (a.index - b.index));
+        const insertAt = ordered.findIndex(x => Number(x.config?.priority ?? 99) >= desired);
+        const start = insertAt < 0 ? ordered.length : insertAt;
+        currentUnits[catKey].priority = desired;
+        for (let i = start; i < ordered.length; i++) {
+            ordered[i].config.priority = Number(ordered[i].config.priority ?? 99) + 1;
+        }
+    } else {
+        currentUnits[catKey].priority = desired;
+    }
+
+    renderUnitsList();
+    syncUnitsJsonEditor();
+    markChanged();
+    const card = document.querySelector(`#unitsList .site-card[data-key="${CSS.escape(catKey)}"]`);
+    if (card) card.classList.add('open');
 }
 
 function makeSiteCard(siteKey, config) {
@@ -75,11 +237,16 @@ function makeSiteCard(siteKey, config) {
 
     const header = document.createElement('div');
     header.className = 'site-header';
-    header.innerHTML = `<span class="site-name">${esc(siteKey)}</span><span class="site-domains">${esc((config.domains||[]).join(', '))}</span><span class="site-toggle">▼</span>`;
+    header.innerHTML = `<span class="site-name">${esc(getSiteDisplayName(siteKey, config))}</span><span class="site-domains">${esc((config.domains||[]).join(', '))}</span><span class="site-toggle">▼</span>`;
     header.addEventListener('click', () => card.classList.toggle('open'));
 
     const body = document.createElement('div');
     body.className = 'site-body';
+
+    const nameWrap = document.createElement('div');
+    nameWrap.className = 'field-group';
+    nameWrap.innerHTML = `<div class="field-label">Имя в настройках <span class="field-hint">— внутренний ключ сайта не меняется</span></div><input class="field-input" data-field="displayName" value="${esc(config.displayName || '')}" placeholder="Например: Ozon Россия">`;
+    body.appendChild(nameWrap);
 
     const domWrap = document.createElement('div');
     domWrap.className = 'field-group';
@@ -144,6 +311,8 @@ function makeSiteCard(siteKey, config) {
     body.appendChild(actions);
 
     body.addEventListener('input', () => { readCardValues(card, siteKey); syncSitesJsonEditor(); markChanged(); });
+    body.querySelector('[data-field="displayName"]')?.addEventListener('change', () => { if (siteViewPrefs.sort === 'name') renderSiteList(); });
+    body.querySelector('[data-field="domains"]')?.addEventListener('change', () => { if (siteViewPrefs.sort === 'domain') renderSiteList(); });
     card.appendChild(header);
     card.appendChild(body);
     return card;
@@ -198,7 +367,10 @@ function readCardValues(card, siteKey) {
         const vals = [...list.querySelectorAll('[data-fallback]')].map(i => i.value.trim()).filter(Boolean);
         return vals.length === 1 ? vals[0] : vals;
     }
-    currentSites[siteKey] = { ...currentSites[siteKey], domains, tile: getFallbacks('tile'), id: getFallbacks('id'), price: getFallbacks('price'), title: getFallbacks('title'), link: getFallbacks('link'), reviews: getFallbacks('reviews'), rating: getFallbacks('rating'), delivery: getFallbacks('delivery'), weight: getFallbacks('weight') };
+    const displayName = body.querySelector('[data-field="displayName"]')?.value?.trim() || '';
+    currentSites[siteKey] = { ...currentSites[siteKey], displayName, domains, tile: getFallbacks('tile'), id: getFallbacks('id'), price: getFallbacks('price'), title: getFallbacks('title'), link: getFallbacks('link'), reviews: getFallbacks('reviews'), rating: getFallbacks('rating'), delivery: getFallbacks('delivery'), weight: getFallbacks('weight') };
+    const titleEl = card.querySelector('.site-name');
+    if (titleEl) titleEl.textContent = getSiteDisplayName(siteKey, currentSites[siteKey]);
 }
 
 document.getElementById('addSiteBtn').addEventListener('click', () => {
@@ -206,7 +378,7 @@ document.getElementById('addSiteBtn').addEventListener('click', () => {
     if (!name?.trim()) return;
     const key = name.trim().toLowerCase().replace(/\s+/g,'_');
     if (currentSites[key]) { showToast('Сайт уже существует', 'error'); return; }
-    currentSites[key] = { domains: [], cards:[{name:'Карточка 1',tile:'',id:'',price:'',title:'',link:'a[href]',reviews:'',rating:'',delivery:'',weight:'',extras:[]}], tile: '', id:'', price: '', title: '', link: 'a[href]', reviews: '', rating: '', delivery: '', weight: '' };
+    currentSites[key] = { displayName: name.trim(), domains: [], cards:[{name:'Карточка 1',tile:'',id:'',price:'',title:'',link:'a[href]',reviews:'',rating:'',delivery:'',weight:'',extras:[]}], tile: '', id:'', price: '', title: '', link: 'a[href]', reviews: '', rating: '', delivery: '', weight: '' };
     renderSiteList(); syncSitesJsonEditor(); markChanged();
     const newCard = document.querySelector(`.site-card[data-key="${key}"]`);
     if (newCard) { newCard.classList.add('open'); newCard.scrollIntoView({ behavior: 'smooth' }); }
@@ -312,10 +484,18 @@ function refreshUnitsTester() {
 document.getElementById('unitsTesterTitle')?.addEventListener('input', refreshUnitsTester);
 document.getElementById('unitsTesterPrice')?.addEventListener('input', refreshUnitsTester);
 
+function getOrderedUnitEntries() {
+    return Object.entries(currentUnits || {})
+        .map(([key, config], index) => ({ key, config, index }))
+        .sort((a, b) => (Number(a.config?.priority ?? 99) - Number(b.config?.priority ?? 99)) || (a.index - b.index))
+        .map(x => [x.key, x.config]);
+}
+
 function renderUnitsList() {
     const list = document.getElementById('unitsList');
     list.innerHTML = '';
-    Object.entries(currentUnits).forEach(([key, config]) => list.appendChild(makeUnitCard(key, config)));
+    getOrderedUnitEntries().forEach(([key, config]) => list.appendChild(makeUnitCard(key, config)));
+    setupUnitDrag(list);
     refreshUnitsTester();
 }
 
@@ -333,6 +513,7 @@ function makeUnitCard(catKey, config) {
     const header = document.createElement('div');
     header.className = 'site-header';
     header.innerHTML = `
+        <span class="drag-handle" draggable="true" title="Перетащить категорию — порядок изменит приоритет">⋮⋮</span>
         <span class="category-emoji">${emoji}</span>
         <span class="site-name">${esc(nameText)}</span>
         <span class="site-domains" style="font-family:var(--mono)">база: <b>${esc(config.base || '')}</b> · ${Object.keys(config.units || {}).length} единиц</span>
@@ -420,6 +601,17 @@ function makeUnitCard(catKey, config) {
     body.appendChild(actions);
 
     body.addEventListener('input', () => { readUnitCard(card, catKey); syncUnitsJsonEditor(); markChanged(); });
+    const priorityInput = body.querySelector('[data-meta="priority"]');
+    priorityInput?.addEventListener('change', e => {
+        e.stopPropagation();
+        applyUnitPriorityInput(catKey, e.target.value);
+    });
+    priorityInput?.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            e.target.blur();
+        }
+    });
 
     card.appendChild(header); card.appendChild(body);
     return card;
@@ -634,6 +826,7 @@ function showToast(msg, type = '') {
 
 function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
+setupSiteViewControls();
 init();
 // Закрытие модалов по Escape
 document.addEventListener('keydown', e => {

@@ -32,8 +32,16 @@
     /* site cards */
     .site-list{display:flex;flex-direction:column;gap:10px}
     .site-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+    .site-card.dragging{opacity:.45}
+    .site-card.drop-before{box-shadow:inset 0 3px 0 var(--accent)}
+    .site-card.drop-after{box-shadow:inset 0 -3px 0 var(--accent)}
     .site-card.broken{border-color:#ffa726}
     .site-header{display:flex;align-items:center;gap:10px;padding:12px 16px;cursor:pointer;user-select:none}
+    .drag-handle{width:20px;flex:0 0 20px;color:var(--text3);font-size:15px;text-align:center;cursor:grab;user-select:none}
+    .drag-handle:active{cursor:grabbing}
+    .site-search-toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+    .site-search-toolbar .field-input{flex:1 1 260px;min-width:180px}
+    .site-search-toolbar select{padding:7px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font-size:12px}
     .site-name{font-weight:600;font-size:14px;flex:1}
     .site-domains{font-size:11px;color:var(--text2)}
     .site-toggle{font-size:11px;color:var(--text3);transition:transform .2s}
@@ -159,6 +167,17 @@
   <div class="container">
     <div class="tip">
       <b>Как это работает:</b> Расширение ищет карточки товаров по CSS-селекторам. Если сайт обновил дизайн — селектор перестаёт работать. Здесь можно исправить это без обновления расширения. Можно добавить несколько вариантов — расширение попробует каждый по очереди.
+      <br><b>Имя сайта</b> можно задать отдельно от внутреннего ключа. Поиск ниже работает по имени, домену и ключу, а выбранный способ сортировки списка запоминается.
+    </div>
+    <div class="site-search-toolbar">
+      <input id="siteSearch" class="field-input" type="search" placeholder="🔎 Поиск по имени, домену или ключу…">
+      <select id="siteSort" title="Порядок отображения сайтов">
+        <option value="order">Порядок</option>
+        <option value="name">Имя</option>
+        <option value="domain">Домен</option>
+        <option value="key">Ключ</option>
+      </select>
+      <button class="btn-secondary" id="siteSortDir" type="button" title="Направление сортировки">↑</button>
     </div>
     <div class="toolbar">
       <button class="btn-secondary" id="resetSites">↺ Сбросить к стандартным</button>
@@ -176,6 +195,7 @@
   <div class="container">
     <div class="tip">
       <b>Как это работает:</b> Расширение ищет в названии товара единицы измерения и считает цену за базовую единицу. Например, «кг» → множитель 1000 при базе «г», так что 100₽/кг = 0.1₽/г. Можно добавить новые категории, единицы или изменить множители.
+      <br><b>Порядок категорий:</b> перетаскивайте блоки за ручку ⋮⋮ — это меняет только значения <code>priority</code> в JSON, сами блоки в файле не переезжают. При вводе уже занятого приоритета категория встанет перед существующей, а её и последующие приоритеты сдвинутся на +1.
       <br><b>Знаков после запятой</b> — настройка только отображения (бейдж, фильтр, сортировка, переключение единицы). Округляется то, что показывается пользователю; сам расчёт, сравнение цены/ед. и фильтрация всегда используют точное значение. Для штучных величин удобно ставить 0, для дробных — 2–4.
     </div>
     <div class="tip" id="unitsTesterBox">
