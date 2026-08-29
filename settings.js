@@ -359,7 +359,7 @@ function makeUnitCard(catKey, config) {
             <input class="field-input" style="width:120px;font-family:var(--mono);font-weight:600" data-meta="base" value="${esc(config.base || '')}" placeholder="г">
         </div>
         <div class="field-group">
-            <div class="field-label" title="Порядок категорий в режиме «Авто» и в списке фильтра «Цена/ед.». Меньше — выше в списке/приоритетнее. Одинаковые числа — по алфавиту.">Приоритет</div>
+            <div class="field-label" title="Порядок категорий в режиме «Авто» и в списке фильтра «Цена/ед.». Меньше — выше в списке/приоритетнее. При одинаковом числе сохраняется порядок категорий в настройках.">Приоритет</div>
             <input class="field-input" type="number" step="1" style="width:70px;font-family:var(--mono)" data-meta="priority" value="${esc(String(Number.isFinite(config.priority) ? config.priority : 99))}" placeholder="99">
         </div>`;
     body.appendChild(metaRow);

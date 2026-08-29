@@ -195,7 +195,7 @@ function clampDecimals(d, catKey) {
 
 // ─── Приоритет категории (порядок в режиме «Авто», список в фильтре) ───────
 // Встроенные категории по умолчанию сохраняют прежний порядок (вес→объём→штуки→длина);
-// новые, добавленные пользователем категории по умолчанию идут в конец (99) —
+// новые, добавленные пользователем категории по умолчанию идут в конец (99).
 // это можно переопределить полем «Приоритет» в настройках единиц.
 const DEFAULT_CATEGORY_PRIORITY = { weight: 0, volume: 1, pieces: 2, length: 3 };
 
@@ -234,10 +234,24 @@ function getCategoryDisplayName(category) {
 }
 
 // Категории, отсортированные по приоритету (для «Авто» и списков в UI).
+function getCategoryOrderIndex(category) {
+    return Object.keys(UNITS || {}).indexOf(category);
+}
+
+function compareCategoriesByPriority(a, b) {
+    const priorityDiff =
+        clampPriority(UNITS?.[a]?.priority, a) - clampPriority(UNITS?.[b]?.priority, b);
+    if (priorityDiff) return priorityDiff;
+
+    // При одинаковом приоритете сохраняем порядок категорий в конфигурации
+    // (Object.keys(UNITS)), а не используем алфавитный тай-брейк.
+    const ai = getCategoryOrderIndex(a);
+    const bi = getCategoryOrderIndex(b);
+    return ai - bi;
+}
+
 function getCategoriesByPriority() {
-    return Object.keys(UNITS || {}).sort((a, b) =>
-        clampPriority(UNITS[a]?.priority, a) - clampPriority(UNITS[b]?.priority, b) || a.localeCompare(b, 'ru')
-    );
+    return Object.keys(UNITS || {}).sort(compareCategoriesByPriority);
 }
 
 async function loadSelectors() {
@@ -1432,7 +1446,7 @@ function getUnitPriceOptions(tile) {
     }
 
     return [...byUnit.values()].sort((a, b) =>
-        clampPriority(UNITS?.[a.category]?.priority, a.category) - clampPriority(UNITS?.[b.category]?.priority, b.category) ||
+        compareCategoriesByPriority(a.category, b.category) ||
         a.unit.localeCompare(b.unit)
     );
 }
