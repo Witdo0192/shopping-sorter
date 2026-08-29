@@ -1169,6 +1169,7 @@ function getConfiguredFieldText(tile, field) {
     if (field === 'rating') { const v = getRating(tile); return v == null ? '' : String(v); }
     if (field === 'reviews') { const v = getReviewsCount(tile); return v == null ? '' : String(v); }
     if (field === 'delivery') { const v = getDeliveryDate(tile); return v == null ? '' : String(v); }
+    if (field === 'weight') return String(getWeightFieldText(tile) || '').trim();
     const extra = getExtraTileAttributes(tile);
     if (Object.prototype.hasOwnProperty.call(extra, field)) return extra[field] || '';
     return '';
@@ -3154,7 +3155,7 @@ function pickerHideTreeHover() {
     _pickerTreeHoverBox = null;
 }
 
-function pickerShowChoice({ field, clickedEl, tileRoot, candidates, onChoose, onAbort }) {
+function pickerShowChoice({ field, clickedEl, tileRoot, candidates, initialCandidates, onChoose, onAbort }) {
     pickerRemoveChoice();
     const box = document.createElement('div');
     box.id = 'ss-picker-choice';
@@ -3239,7 +3240,10 @@ function pickerShowChoice({ field, clickedEl, tileRoot, candidates, onChoose, on
         if (!effectiveTiles.length && field._tileSelector) {
             try { effectiveTiles = [...document.querySelectorAll(field._tileSelector)]; } catch { }
         }
-        const ranked = pickerRankCandidates(pickerBuildCandidates(node, tileRoot, field.key), effectiveTiles, node, tileRoot);
+        const sourceCandidates = (node === clickedEl && Array.isArray(initialCandidates) && initialCandidates.length)
+            ? initialCandidates
+            : pickerBuildCandidates(node, tileRoot, field.key);
+        const ranked = pickerRankCandidates(sourceCandidates, effectiveTiles, node, tileRoot);
         ranked.forEach((cand, i) => {
             const b = document.createElement('button');
             b.type = 'button';
@@ -3366,7 +3370,7 @@ function openSelectorPickerPanel(hooks) {
         display:flex;align-items:center;gap:8px;cursor:move;flex-shrink:0;`;
     header.innerHTML = `<span style="font-size:15px">🎯</span><div style="flex:1;min-width:0">
         <div style="font-weight:700;font-size:13px">Настройка селекторов</div>
-        <div style="font-size:11px;opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${hostname} · 🎯 Alt+Shift+S — выбрать без клика</div>
+        <div style="font-size:11px;opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${hostname} · 🎯 Alt+Shift+S — выбрать под курсором (popup фиксируется до исчезновения)</div>
     </div>`;
     const closeX = document.createElement('button');
     closeX.textContent = '✕';
@@ -3423,7 +3427,9 @@ function openSelectorPickerPanel(hooks) {
     const idPartsPreview=document.createElement('div'); idPartsPreview.style.cssText='display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;';
     const idSep=document.createElement('input'); idSep.placeholder='Разделитель'; idSep.style.cssText='width:100%;box-sizing:border-box;margin-top:5px;font-size:11px;padding:6px;border:1px solid #ddd;border-radius:6px;'; idSep.value=' | ';
     const idHint=document.createElement('div'); idHint.style.cssText='font-size:10px;color:#999;margin-top:4px'; idHint.textContent='Выберите поле из списка — в JSON сохраняется его техническое имя. Доп. атрибуты показываются по заданному вами имени, поэтому английские имена больше не нужно угадывать.';
-    idCfgBox.append(idMode,idParts,idFieldPicker,idPartsPreview,idSep,idHint); body.appendChild(idCfgBox);
+    const idStats=document.createElement('div');
+    idStats.style.cssText='display:none;margin-top:7px;padding:7px 8px;border-radius:7px;background:#f5f7fa;border:1px solid #e5e9ef;font-size:10px;line-height:1.45;color:#555;';
+    idCfgBox.append(idMode,idParts,idFieldPicker,idPartsPreview,idSep,idHint,idStats); body.appendChild(idCfgBox);
 
     const extrasBox=document.createElement('div');
     extrasBox.style.cssText='border:1px solid #e3e7ea;border-radius:8px;padding:8px;background:#fafafa;';
@@ -3433,7 +3439,7 @@ function openSelectorPickerPanel(hooks) {
     const extrasAdd=document.createElement('button'); extrasAdd.type='button'; extrasAdd.textContent='＋'; extrasAdd.title='Добавить атрибут'; extrasAdd.style.cssText='width:26px;height:26px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer;';
     extrasHead.appendChild(extrasTitle); extrasHead.appendChild(extrasAdd); extrasBox.appendChild(extrasHead);
     const extrasHint=document.createElement('div');
-    extrasHint.textContent='Можно выбирать не только отдельное число, но и весь контейнер (например <section>): режим «Величина» найдёт число + единицу внутри его текста. Это подходит для пищевой ценности, габаритов и любых других величин без хардкода.';
+    extrasHint.textContent='Как это работает: задайте своё имя (например «Углеводы»), выберите элемент, который содержит число и единицу, и включите «Величина». Расширение само извлечёт число из текста элемента и распознает единицу из ваших настроек. Для строки «Углеводы / 32.7 г» достаточно выбрать контейнер — отдельный код для «Углеводов» не нужен.';
     extrasHint.style.cssText='font-size:9.5px;color:#888;line-height:1.45;margin:-2px 0 5px;';
     extrasBox.appendChild(extrasHint);
     const extrasList=document.createElement('div'); extrasList.style.cssText='display:flex;flex-direction:column;gap:6px;'; extrasBox.appendChild(extrasList);
@@ -3467,6 +3473,33 @@ function openSelectorPickerPanel(hooks) {
         (p?.extras||[]).forEach(x=>{ const name=String(x?.name||'').trim(); if(name && !out.some(v=>v.key===name)) out.push({key:name,label:'🏷️ '+name}); });
         return out;
     }
+    function updateIdCombinationPreview(){
+        idStats.style.display='none';
+        if(idMode.value!=='fields') return;
+        const tileSel=getTileSelectorValue();
+        const parts=idParts.value.split('|').map(s=>s.trim()).filter(Boolean);
+        if(!tileSel || !parts.length) return;
+        let tiles=[]; try { tiles=[...document.querySelectorAll(tileSel)]; } catch { tiles=[]; }
+        if(!tiles.length){ idStats.style.display='block'; idStats.style.background='#fff8e1'; idStats.style.borderColor='#ffe0b2'; idStats.textContent='⚠️ Карточки по текущему селектору не найдены.'; return; }
+        const sep=String(idSep.value ?? ' | ');
+        const ids=[]; let missing=0;
+        for(const tile of tiles){
+            const vals=parts.map(part=>getConfiguredFieldText(tile,part)).map(v=>String(v??'').trim());
+            if(vals.some(v=>!v)){ missing++; continue; }
+            const id=vals.join(sep); if(id) ids.push(id); else missing++;
+        }
+        const freq=new Map(); ids.forEach(id=>freq.set(id,(freq.get(id)||0)+1));
+        const unique=[...freq.keys()]; const duplicateGroups=unique.filter(id=>freq.get(id)>1); const duplicateCards=ids.length-unique.length;
+        idStats.style.display='block'; idStats.style.background=duplicateCards?'#fff8e1':'#f1f8e9'; idStats.style.borderColor=duplicateCards?'#ffe0b2':'#c8e6c9';
+        const sample=unique[0]||'';
+        let text=`<div><b>${ids.length}</b> карточек с полным ID · <b>${unique.length}</b> уникальных ID`;
+        text += duplicateCards ? ` · ⚠️ <b>${duplicateCards}</b> повторных карточек в <b>${duplicateGroups.length}</b> группах` : ' · ✅ повторов не обнаружено';
+        if(missing) text += ` · <b>${missing}</b> без полного ID`;
+        text += `</div>${sample?`<div><b>Пример ID:</b> <code style="word-break:break-all">${esc(sample)}</code></div>`:'<div><b>Пример ID:</b> — пока не удалось получить</div>'}`;
+        if(duplicateGroups.length){ const dup=duplicateGroups.slice(0,3).map(id=>`${id} × ${freq.get(id)}`).join(' · '); text+=`<div style="margin-top:3px;color:#8a5a00"><b>Повторы:</b> ${esc(dup)}</div>`; }
+        idStats.innerHTML=text;
+    }
+
     function renderIdPartPicker(){
         const options=getIdPartOptions();
         idFieldPicker.innerHTML='';
@@ -3485,6 +3518,7 @@ function openSelectorPickerPanel(hooks) {
             chip.style.cssText=`font-size:9.5px;padding:3px 6px;border-radius:10px;background:${map.has(part)?'#eef3ff':'#fff3e0'};color:${map.has(part)?'#3d4db7':'#b74a00'};border:1px solid ${map.has(part)?'#c7d0fd':'#ffe0b2'};`;
             idPartsPreview.appendChild(chip);
         });
+        updateIdCombinationPreview();
     }
     idFieldPicker.addEventListener('change',()=>{
         const key=idFieldPicker.value; if(!key) return;
@@ -3639,11 +3673,24 @@ function openSelectorPickerPanel(hooks) {
             pick.onclick=()=>{
                 const tileSel=getTileSelectorValue();
                 if(!tileSel){hooks.notify('⚠️ Сначала выберите карточку товара','warning');return;}
+                const preservedTarget = pick._preservedPickerTarget || null;
+                const preservedCandidates = pick._preservedPickerCandidates || null;
+                const preservedTileRoot = pick._preservedPickerTileRoot || null;
+                pick._preservedPickerTarget = null;
+                pick._preservedPickerCandidates = null;
+                pick._preservedPickerTileRoot = null;
                 let tiles=[]; try{tiles=[...document.querySelectorAll(tileSel)];}catch{}
                 const tileRoot=tiles[0]||null; hooks.minimize?.(); pickerRemoveChoice();
                 pick.textContent='…'; pick.disabled=true;
                 const finish=()=>{pick.textContent='🎯';pick.disabled=false;};
-                pickerStartPicking({onCancel:finish,onPick:el=>{
+                if (preservedTarget) {
+                    const el=preservedTarget;
+                    const root=preservedTileRoot || (()=>{try{return el.matches?.(tileSel)?el:el.closest(tileSel);}catch{return null;}})();
+                    if(!root){hooks.notify('⚠️ Зафиксированный элемент оказался вне карточки товара','warning');finish();return;}
+                    const frozen=preservedCandidates || pickerBuildCandidates(el,root,'extra');
+                    pickerShowChoice({field:{key:'extra',label:`Атрибут: ${name.value||'без имени'}`,color:'#607D8B',multi:false,_tiles:tiles,_tileSelector:tileSel},clickedEl:el,tileRoot:root,candidates:frozen,initialCandidates:frozen,onAbort:finish,
+                        onChoose:(node,css)=>{sel.value=css;sync();finish();renderExtras();}});
+                } else pickerStartPicking({onCancel:finish,onPick:el=>{
                     if(!tileRoot){hooks.notify('⚠️ Карточки на странице не найдены','warning');finish();return;}
                     const root=el.closest?.(tileSel)||tileRoot;
                     pickerShowChoice({field:{key:'extra',label:`Атрибут: ${name.value||'без имени'}`,color:'#607D8B',multi:false,_tiles:tiles,_tileSelector:tileSel},clickedEl:el,tileRoot:root,onAbort:finish,
@@ -3701,8 +3748,9 @@ function openSelectorPickerPanel(hooks) {
     function getActiveProfile() { return profiles[activeProfileIndex] || profiles[0]; }
     function getTileSelectorValue() { return getActiveProfile()?.tile || ''; }
     function syncIdConfigUi(){ const p=getActiveProfile(); const cfg=p?.idConfig; idMode.value=cfg?.mode==='fields'?'fields':'selector'; idParts.value=(cfg?.parts||[]).join(' | '); idSep.value=cfg?.separator ?? ' | '; idParts.disabled=idMode.value!=='fields'; idSep.disabled=idMode.value!=='fields'; idFieldPicker.disabled=idMode.value!=='fields'; renderIdPartPicker(); }
-    idMode.addEventListener('change',()=>{idParts.disabled=idMode.value!=='fields'; idSep.disabled=idMode.value!=='fields'; idFieldPicker.disabled=idMode.value!=='fields'; renderIdPartPicker(); readUiIntoProfile();});
-    idParts.addEventListener('input',()=>{renderIdPartsPreview();readUiIntoProfile();}); idSep.addEventListener('input',()=>readUiIntoProfile());
+    idMode.addEventListener('change',()=>{idParts.disabled=idMode.value!=='fields'; idSep.disabled=idMode.value!=='fields'; idFieldPicker.disabled=idMode.value!=='fields'; renderIdPartPicker(); readUiIntoProfile(); updateIdCombinationPreview();});
+    idParts.addEventListener('input',()=>{renderIdPartsPreview();readUiIntoProfile(); updateIdCombinationPreview();});
+    idSep.addEventListener('input',()=>{readUiIntoProfile(); updateIdCombinationPreview();});
 
     function linkModeUpdate(mode) {
         activeLinkMode=mode;
@@ -3769,10 +3817,37 @@ function openSelectorPickerPanel(hooks) {
         input.addEventListener('focus',()=>{ lastPickerFieldKey=field.key; });
         pickBtn.addEventListener('click',()=>{
             if(field.key!=='tile' && !getTileSelectorValue()){hooks.notify('⚠️ Сначала выберите карточку товара','warning');return;}
+            const preservedTarget = pickBtn._preservedPickerTarget || null;
+            const preservedCandidates = pickBtn._preservedPickerCandidates || null;
+            const preservedTileRoot = pickBtn._preservedPickerTileRoot || null;
+            pickBtn._preservedPickerTarget = null;
+            pickBtn._preservedPickerCandidates = null;
+            pickBtn._preservedPickerTileRoot = null;
             hooks.minimize?.(); pickerRemoveChoice();
             pickBtn.textContent='👆 Кликните на странице…'; pickBtn.disabled=true;
             const finish=()=>{pickBtn.textContent='🎯 Выбрать';pickBtn.disabled=false;};
-            pickerStartPicking({
+            if (preservedTarget) {
+                const el = preservedTarget;
+                let tiles=[]; try{tiles=[...document.querySelectorAll(getTileSelectorValue())];}catch{}
+                let tileRoot=preservedTileRoot;
+                if(!tileRoot){ try{tileRoot=el.matches?.(getTileSelectorValue())?el:el.closest(getTileSelectorValue());}catch{} }
+                if(field.key==='tile'){
+                    const root=tileRoot || el;
+                    const frozen=preservedCandidates || pickerBuildCandidates(el, root, field.key);
+                    pickerShowChoice({field:{...field,_tiles:tiles,_tileSelector:getTileSelectorValue()},clickedEl:el,tileRoot:root,candidates:frozen,initialCandidates:frozen,onAbort:finish,
+                        onChoose:(node,sel)=>{fieldEls[field.key].input.value=sel;finish();revalidateAll();}});
+                } else if(tileRoot){
+                    const frozen=preservedCandidates || pickerBuildCandidates(el, tileRoot, field.key);
+                    pickerShowChoice({field:{...field,_tiles:tiles,_tileSelector:getTileSelectorValue()},clickedEl:el,tileRoot,candidates:frozen,initialCandidates:frozen,onAbort:finish,
+                        onChoose:(node,sel)=>{
+                            if(field.key==='link' && activeLinkMode==='current') return;
+                            if(field.multi){const ex=pickerParseMultiline(fieldEls[field.key].input.value);const arr=Array.isArray(ex)?ex:(ex?[ex]:[]);if(!arr.includes(sel))arr.push(sel);fieldEls[field.key].input.value=arr.join('\n');}
+                            else fieldEls[field.key].input.value=sel;
+                            if(field.key==='link') linkModeUpdate('selector');
+                            finish(); revalidateAll();
+                        }});
+                } else { hooks.notify('⚠️ Зафиксированный элемент оказался вне карточки товара','warning'); finish(); }
+            } else pickerStartPicking({
                 onCancel:finish,
                 onPick:el=>{
                     if(field.key==='tile'){
@@ -3845,7 +3920,7 @@ function openSelectorPickerPanel(hooks) {
         else f.previewBox.style.display='none';
         if(_pickerActiveHighlights.has(key))pickerRedrawHighlights();
     }
-    function revalidateAll(){PICKER_FIELDS.forEach(f=>revalidateField(f.key));}
+    function revalidateAll(){PICKER_FIELDS.forEach(f=>revalidateField(f.key)); updateIdCombinationPreview();}
 
     function loadProfileToUi(index){
         readUiIntoProfile();
@@ -3941,6 +4016,19 @@ function openSelectorPickerPanel(hooks) {
         const key = fieldEls[lastPickerFieldKey] ? lastPickerFieldKey : 'tile';
         const btn = fieldEls[key]?.pickBtn;
         if (!btn || btn.disabled) return;
+        let hovered = null;
+        try {
+            hovered = [...document.querySelectorAll(':hover')].reverse().find(el => el && el.nodeType === 1 && !el.closest?.('#ss-picker-panel') && !el.closest?.('#ss-picker-choice')) || null;
+        } catch {}
+        if (hovered) {
+            const tileSel = key === 'tile' ? '' : getTileSelectorValue();
+            let root = null;
+            if (key === 'tile') root = hovered;
+            else if (tileSel) { try { root = hovered.matches?.(tileSel) ? hovered : hovered.closest(tileSel); } catch {} }
+            btn._preservedPickerTarget = hovered;
+            btn._preservedPickerTileRoot = root;
+            try { btn._preservedPickerCandidates = pickerBuildCandidates(hovered, root, key); } catch { btn._preservedPickerCandidates = []; }
+        }
         e.preventDefault(); e.stopPropagation();
         btn.click();
     };
