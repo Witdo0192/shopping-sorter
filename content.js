@@ -58,6 +58,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
 let ppgBadgeVisible = true;
 let ppgBadgePosition = 'top-left';
 let ppgBadgeMode = 'all'; // all = все уникальные варианты, current = только выбранная приоритетная величина
+// Какая единица показывается в цене за ед. для каждой категории (кг vs г, л vs мл, мм/см/м…).
+// Значения по умолчанию сохраняют прежнее поведение (крупная единица: кг/л/шт/м).
+let badgeDisplayUnit = { weight: 'кг', volume: 'л', pieces: 'шт', length: 'м' };
 const PPG_BADGE_POSITIONS = {
     'top-left':    { top: '8px', bottom: 'auto', left: '8px', right: 'auto' },
     'top-right':   { top: '8px', bottom: 'auto', left: 'auto', right: '8px' },
@@ -65,11 +68,29 @@ const PPG_BADGE_POSITIONS = {
     'bottom-right':{ top: 'auto', bottom: '8px', left: 'auto', right: '8px' },
 };
 
-chrome.storage.local.get(['ppgBadgeVisible', 'ppgBadgePosition', 'ppgBadgeMode'], d => {
+chrome.storage.local.get(['ppgBadgeVisible', 'ppgBadgePosition', 'ppgBadgeMode', 'badgeDisplayUnit'], d => {
     ppgBadgeVisible = d.ppgBadgeVisible !== false;
     if (PPG_BADGE_POSITIONS[d.ppgBadgePosition]) ppgBadgePosition = d.ppgBadgePosition;
     if (d.ppgBadgeMode === 'current' || d.ppgBadgeMode === 'all') ppgBadgeMode = d.ppgBadgeMode;
+    if (d.badgeDisplayUnit && typeof d.badgeDisplayUnit === 'object') {
+        badgeDisplayUnit = { ...badgeDisplayUnit, ...d.badgeDisplayUnit };
+    }
 });
+
+// Список единиц, между которыми можно переключаться для категории — по одной
+// «представительнице» на каждый множитель (г/гр/грамм/g — это одно и то же, показываем один раз).
+function getCategoryUnitChoices(category) {
+    const cat = UNITS?.[category];
+    if (!cat) return [];
+    const byMultiplier = new Map();
+    for (const [word, entry] of Object.entries(cat.units || {})) {
+        const multiplier = (entry && typeof entry === 'object') ? Number(entry.multiplier) || 1 : Number(entry) || 1;
+        if (!byMultiplier.has(multiplier)) byMultiplier.set(multiplier, word);
+    }
+    return [...byMultiplier.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([multiplier, unit]) => ({ unit, multiplier }));
+}
 
 function applyPpgBadgeSettings(badge) {
     if (!badge) return;
@@ -1325,26 +1346,27 @@ function getExtraQuantityData(tile) {
 
 // Единый расчёт цены за единицу для бейджа, фильтра и сортировки.
 // Внутренняя величина q.value всегда хранится в базовых единицах категории
-// (г / мл / шт / мм). Для сравнения и отображения используем одну каноническую
-// единицу: кг / л / шт / м.
+// (г / мл / шт / мм). Для сравнения и отображения переводим в единицу,
+// выбранную пользователем в настройках бейджа (кг↔г, л↔мл, мм/см/м…);
+// по умолчанию — крупная единица (кг/л/шт/м), как и раньше.
+const FALLBACK_CANONICAL_UNIT = { weight: 'кг', volume: 'л', pieces: 'шт', length: 'м' };
+
 function getCanonicalUnitInfo(q) {
     if (!q || !(q.value > 0)) return null;
     const category = q.category || '';
-    const map = {
-        weight: { unit: 'кг', factor: 1000 },
-        volume: { unit: 'л', factor: 1000 },
-        pieces: { unit: 'шт', factor: 1 },
-        length: { unit: 'м', factor: 1000 },
-    };
-    const cfg = map[category];
-    if (!cfg) return null;
-    const quantityInCanonical = q.value / cfg.factor;
+    const choices = getCategoryUnitChoices(category);
+    if (!choices.length) return null;
+    const preferredWord = badgeDisplayUnit[category] || FALLBACK_CANONICAL_UNIT[category];
+    const chosen = choices.find(c => c.unit === preferredWord)
+        || choices.find(c => c.unit === FALLBACK_CANONICAL_UNIT[category])
+        || choices[choices.length - 1];
+    const quantityInCanonical = q.value / chosen.multiplier;
     if (!(quantityInCanonical > 0)) return null;
-    const decimals = UNITS?.[category]?.units?.[cfg.unit]?.decimals ?? defaultDecimalsForCategory(category);
+    const decimals = UNITS?.[category]?.units?.[chosen.unit]?.decimals ?? defaultDecimalsForCategory(category);
     return {
         category,
-        unit: cfg.unit,
-        factor: cfg.factor,
+        unit: chosen.unit,
+        factor: chosen.multiplier,
         quantity: quantityInCanonical,
         pricePerUnit: null,
         decimals,
@@ -1415,19 +1437,17 @@ function getPricePerUnit(tile, priority = unitPricePriority) {
 // Сколько знаков после запятой показывать в фильтре «Цена/ед.» для выбранного приоритета.
 // В режиме auto разные товары могут сравниваться по разным величинам — берём стандартные 2 знака.
 function getUnitPriceDecimalsForPriority(priority = unitPricePriority) {
-    const canonicalUnit = { weight: 'кг', volume: 'л', pieces: 'шт', length: 'м' }[priority];
+    const canonicalUnit = badgeDisplayUnit[priority] || FALLBACK_CANONICAL_UNIT[priority];
     if (!canonicalUnit) return 2;
     return UNITS?.[priority]?.units?.[canonicalUnit]?.decimals ?? defaultDecimalsForCategory(priority);
 }
 
 function getUnitPricePriorityLabel(priority = unitPricePriority) {
-    return ({
-        auto: 'Авто',
-        weight: 'Вес (₽/кг)',
-        volume: 'Объём (₽/л)',
-        pieces: 'Штуки (₽/шт)',
-        length: 'Длина (₽/м)',
-    })[priority] || 'Авто';
+    if (priority === 'auto' || !priority) return 'Авто';
+    const names = { weight: 'Вес', volume: 'Объём', pieces: 'Штуки', length: 'Длина' };
+    const unit = badgeDisplayUnit[priority] || FALLBACK_CANONICAL_UNIT[priority];
+    const name = names[priority];
+    return name ? `${name} (₽/${unit})` : 'Авто';
 }
 
 function getPpgBadgeInfo(tile) {
@@ -4497,7 +4517,7 @@ function createSortedProductsPopup(mode = 'asc') {
         if (old) { old.remove(); return; }
         const menu = document.createElement('div');
         menu.id = 'ss-ppg-settings-menu';
-        menu.style.cssText = `position:fixed;left:58px;top:50%;transform:translateY(-50%);z-index:2147483647;background:#fff;border:1px solid #ddd;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:10px;width:190px;font:12px sans-serif;color:#333;`;
+        menu.style.cssText = `position:fixed;left:58px;top:50%;transform:translateY(-50%);z-index:2147483647;background:#fff;border:1px solid #ddd;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:10px;width:210px;font:12px sans-serif;color:#333;`;
         const title=document.createElement('div'); title.textContent='🏷️ Бейдж цены/ед.'; title.style.cssText='font-weight:700;margin-bottom:8px;'; menu.appendChild(title);
         const visibleRow=document.createElement('label'); visibleRow.style.cssText='display:flex;align-items:center;gap:7px;margin-bottom:9px;cursor:pointer;';
         const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=ppgBadgeVisible;
@@ -4509,6 +4529,30 @@ function createSortedProductsPopup(mode = 'asc') {
         modeSelect.value=ppgBadgeMode; modeSelect.onchange=()=>{ppgBadgeMode=modeSelect.value==='current'?'current':'all';chrome.storage.local.set({ppgBadgeMode});try{applyFilters();}catch(_){} };
         menu.appendChild(modeSelect);
         const hint=document.createElement('div'); hint.style.cssText='font-size:9.5px;color:#999;line-height:1.3;margin:-3px 0 9px;'; hint.textContent='«Текущая» = выбранный приоритет (или Авто для каждой карточки).'; menu.appendChild(hint);
+
+        // Единица отображения по категориям: кг↔г, л↔мл, мм↔см↔м и т.п.
+        // Влияет на бейдж, фильтр «Цена/ед.» и сортировку одновременно (единый источник истины).
+        const unitsLabel=document.createElement('div'); unitsLabel.textContent='Единица в цене/ед.:'; unitsLabel.title='По какой единице показывать цену: 250 ₽/кг или 0,25 ₽/г — значение то же, просто другой масштаб.'; unitsLabel.style.cssText='font-size:11px;color:#777;margin-bottom:5px;'; menu.appendChild(unitsLabel);
+        const CATEGORY_NAMES = { weight:'Вес', volume:'Объём', length:'Длина', pieces:'Штуки' };
+        Object.keys(UNITS || {}).forEach(category => {
+            const choices = getCategoryUnitChoices(category);
+            if (choices.length < 2) return; // нечего переключать (например, «шт» — единственный вариант)
+            const row=document.createElement('div'); row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;';
+            const lab=document.createElement('span'); lab.textContent=CATEGORY_NAMES[category]||category; lab.style.cssText='font-size:11px;color:#555;';
+            const sel=document.createElement('select'); sel.style.cssText='flex:0 0 auto;padding:4px 6px;border:1px solid #ddd;border-radius:6px;font-size:11px;background:#fff;';
+            choices.forEach(({unit})=>{const o=document.createElement('option');o.value=unit;o.textContent=`₽/${unit}`;sel.appendChild(o);});
+            sel.value = badgeDisplayUnit[category] || FALLBACK_CANONICAL_UNIT[category] || choices[choices.length-1].unit;
+            sel.onchange=()=>{
+                badgeDisplayUnit={...badgeDisplayUnit,[category]:sel.value};
+                chrome.storage.local.set({badgeDisplayUnit});
+                try{updateAllPpgBadges();}catch(_){}
+                try{updatePriceUnitUI();}catch(_){}
+                try{applyFilters();}catch(_){}
+            };
+            row.appendChild(lab); row.appendChild(sel); menu.appendChild(row);
+        });
+        const unitsHint=document.createElement('div'); unitsHint.style.cssText='font-size:9.5px;color:#999;line-height:1.3;margin:-2px 0 9px;'; unitsHint.textContent='Меняет только масштаб отображения — сравнение и сортировка по-прежнему точные.'; menu.appendChild(unitsHint);
+
         const posLabel=document.createElement('div'); posLabel.textContent='Угол области картинки:'; posLabel.style.cssText='font-size:11px;color:#777;margin-bottom:5px;'; menu.appendChild(posLabel);
         const posGrid=document.createElement('div'); posGrid.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:5px;';
         [['top-left','↖'],['top-right','↗'],['bottom-left','↙'],['bottom-right','↘']].forEach(([pos,icon])=>{const b=document.createElement('button');b.type='button';b.textContent=icon;b.title=pos;b.dataset.ppgPos=pos;b.style.cssText=`padding:6px;border:1px solid ${ppgBadgePosition===pos?'#2196F3':'#ddd'};border-radius:6px;background:${ppgBadgePosition===pos?'#eef6ff':'#fff'};cursor:pointer;font-size:16px;`;b.onclick=()=>{ppgBadgePosition=pos;chrome.storage.local.set({ppgBadgePosition});updateAllPpgBadges();posGrid.querySelectorAll('[data-ppg-pos]').forEach(x=>{x.style.borderColor=x.dataset.ppgPos===pos?'#2196F3':'#ddd';x.style.background=x.dataset.ppgPos===pos?'#eef6ff':'#fff';});};posGrid.appendChild(b);});
@@ -5164,18 +5208,24 @@ function createSortedProductsPopup(mode = 'asc') {
     const unitPrioritySelect = document.createElement('select');
     unitPrioritySelect.title = 'По какой величине сравнивать цену/ед. при фильтрации и сортировке';
     unitPrioritySelect.style.cssText = 'padding:5px 7px; border:1px solid #A5D6A7; border-radius:6px; font-size:12px; background:#fff;';
-    [
-        ['auto', 'Авто'],
-        ['weight', 'Вес · ₽/кг'],
-        ['volume', 'Объём · ₽/л'],
-        ['pieces', 'Штуки · ₽/шт'],
-        ['length', 'Длина · ₽/м'],
-    ].forEach(([value, label]) => {
-        const option = document.createElement('option');
-        option.value = value;
-        option.textContent = label;
-        unitPrioritySelect.appendChild(option);
-    });
+    const UNIT_PRIORITY_NAMES = { weight: 'Вес', volume: 'Объём', pieces: 'Штуки', length: 'Длина' };
+    function unitPriorityOptionLabel(category) {
+        if (category === 'auto') return 'Авто';
+        const unit = badgeDisplayUnit[category] || FALLBACK_CANONICAL_UNIT[category];
+        return `${UNIT_PRIORITY_NAMES[category]} · ₽/${unit}`;
+    }
+    function renderUnitPriorityOptions() {
+        const prev = unitPrioritySelect.value;
+        unitPrioritySelect.innerHTML = '';
+        ['auto', 'weight', 'volume', 'pieces', 'length'].forEach(value => {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = unitPriorityOptionLabel(value);
+            unitPrioritySelect.appendChild(option);
+        });
+        if (prev) unitPrioritySelect.value = prev;
+    }
+    renderUnitPriorityOptions();
 
     priceFilterByUnit = false; // оставляем переменную для совместимости, но она больше не используется
 
@@ -5192,6 +5242,7 @@ function createSortedProductsPopup(mode = 'asc') {
     });
 
     function updatePriceUnitUI() {
+        renderUnitPriorityOptions();
         const label = getUnitPricePriorityLabel();
         priceUnitLabel.textContent = `⚖️ Цена/ед. (${label}):`;
         priceUnitLabel.title = (unitPricePriority === 'auto'
