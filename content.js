@@ -4288,8 +4288,12 @@ function createSortedProductsPopup(mode = 'asc') {
         if (d.searchCardStyle === 'custom' || d.searchCardStyle === 'site') {
             searchCardStyle = d.searchCardStyle;
             updateCardStyleButtons();
-            if (activeTab === 'search' && searchCardStyle === 'custom') {
-                // renderTiles is declared later in this scope; refresh is triggered by the normal initialization flow.
+            // Первый рендер выполняется с безопасным значением по умолчанию ('site'),
+            // поэтому после загрузки сохранённого режима обязательно перерисовываем
+            // список, если пользователь ранее выбрал другой стиль. Иначе кнопка уже
+            // показывала бы «Упрощённый», а карточки оставались в стиле сайта.
+            if (activeTab === 'search') {
+                renderTiles(getFilteredAndSorted(groupingActive ? '' : searchInput.value));
             }
         }
     });

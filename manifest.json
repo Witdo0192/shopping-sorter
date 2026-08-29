@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Shopping Sorter",
-  "version": "19.16",
-  "description": "Сортирует товары в Магазинах по цене",
+  "version": "19.17",
+  "description": "Запоминает просмотренные товары и позволяет их гибко сортировать/фильтровать",
   "incognito": "spanning",
   "background": {
     "service_worker": "background.js"
