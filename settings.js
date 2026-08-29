@@ -250,10 +250,73 @@ document.getElementById('sitesEditor').addEventListener('scroll', () => {
 // UNITS VISUAL EDITOR
 // ═══════════════════════════════════════════════════════════════════════════════
 
+// ─── Live-тестер распознавания величин ─────────────────────────────────────
+// Облегчённая копия основного цикла getAllUnitResultsFromText из content.js —
+// специально работает поверх currentUnits (то есть видит ещё не сохранённые
+// правки), чтобы можно было проверить новую категорию/слово до сохранения.
+// Приближённая копия: без учёта normalizeUnitText и составных шаблонов
+// (85г×30шт и т.п.) — для проверки одного шаблона этого достаточно.
+function parseWithUnitsConfig(unitsConfig, text) {
+    if (!text) return [];
+    const allUnits = [];
+    for (const [category, cat] of Object.entries(unitsConfig || {})) {
+        for (const [unit, entry] of Object.entries(cat.units || {})) {
+            const multiplier = (entry && typeof entry === 'object') ? Number(entry.multiplier) || 1 : Number(entry) || 1;
+            const decimals = (entry && typeof entry === 'object' && entry.decimals != null) ? entry.decimals : (category === 'pieces' ? 0 : 2);
+            allUnits.push({ unit, multiplier, decimals, category, base: cat.base, categoryLabel: cat.label || category });
+        }
+    }
+    allUnits.sort((a, b) => b.unit.length - a.unit.length);
+    const escapedUnits = allUnits.map(u => u.unit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).filter(Boolean);
+    if (!escapedUnits.length) return [];
+    let re;
+    try { re = new RegExp(`(-?\\d+(?:[.,]\\d+)?)\\s*(${escapedUnits.join('|')})(?![A-Za-zА-Яа-яЁё])`, 'giu'); }
+    catch { return []; }
+    const out = [];
+    let m;
+    while ((m = re.exec(text))) {
+        const unit = allUnits.find(u => u.unit.toLowerCase() === m[2].toLowerCase());
+        if (!unit) continue;
+        const number = parseFloat(m[1].replace(',', '.'));
+        if (!Number.isFinite(number)) continue;
+        out.push({ badgeNumber: number, category: unit.category, categoryLabel: unit.categoryLabel, unit: unit.unit, decimals: unit.decimals, raw: m[0] });
+    }
+    return out;
+}
+
+function refreshUnitsTester() {
+    const out = document.getElementById('unitsTesterResult');
+    if (!out) return;
+    const title = document.getElementById('unitsTesterTitle')?.value?.trim() || '';
+    const priceRaw = document.getElementById('unitsTesterPrice')?.value;
+    const price = priceRaw !== '' && priceRaw != null ? Number(priceRaw) : null;
+
+    if (!title) { out.innerHTML = '<i style="color:#888">Ничего не введено.</i>'; return; }
+
+    const found = parseWithUnitsConfig(currentUnits, title);
+    if (!found.length) {
+        out.innerHTML = '<b style="color:#c62828">Ничего не распознано.</b> Проверьте, есть ли нужное слово в списке единиц ниже (или добавьте новое).';
+        return;
+    }
+    out.innerHTML = found.map(q => {
+        const name = q.categoryLabel.replace(/^[^\p{L}]+/u, '').trim() || q.categoryLabel;
+        let priceLine = '';
+        if (Number.isFinite(price) && q.badgeNumber > 0) {
+            const perUnit = price / q.badgeNumber;
+            priceLine = ` — <b>${perUnit.toFixed(Math.max(0, Math.min(6, q.decimals ?? 2)))} ₽/${q.unit}</b>`;
+        }
+        return `✅ «${esc(q.raw)}» → ${esc(name)}: ${q.badgeNumber} ${esc(q.unit)}${priceLine}`;
+    }).join('<br>');
+}
+
+document.getElementById('unitsTesterTitle')?.addEventListener('input', refreshUnitsTester);
+document.getElementById('unitsTesterPrice')?.addEventListener('input', refreshUnitsTester);
+
 function renderUnitsList() {
     const list = document.getElementById('unitsList');
     list.innerHTML = '';
     Object.entries(currentUnits).forEach(([key, config]) => list.appendChild(makeUnitCard(key, config)));
+    refreshUnitsTester();
 }
 
 function makeUnitCard(catKey, config) {
@@ -294,6 +357,10 @@ function makeUnitCard(catKey, config) {
         <div class="field-group">
             <div class="field-label">Базовая единица <span class="field-hint">— к ней приводятся все остальные</span></div>
             <input class="field-input" style="width:120px;font-family:var(--mono);font-weight:600" data-meta="base" value="${esc(config.base || '')}" placeholder="г">
+        </div>
+        <div class="field-group">
+            <div class="field-label" title="Порядок категорий в режиме «Авто» и в списке фильтра «Цена/ед.». Меньше — выше в списке/приоритетнее. Одинаковые числа — по алфавиту.">Приоритет</div>
+            <input class="field-input" type="number" step="1" style="width:70px;font-family:var(--mono)" data-meta="priority" value="${esc(String(Number.isFinite(config.priority) ? config.priority : 99))}" placeholder="99">
         </div>`;
     body.appendChild(metaRow);
 
@@ -383,6 +450,8 @@ function readUnitCard(card, catKey) {
     const name  = body.querySelector('[data-meta="name"]')?.value?.trim() || catKey;
     const base  = body.querySelector('[data-meta="base"]')?.value?.trim() || '';
     const label = (emoji ? emoji + ' ' : '') + name;
+    let priority = parseInt(body.querySelector('[data-meta="priority"]')?.value, 10);
+    if (!Number.isFinite(priority)) priority = 99;
 
     const units = {};
     body.querySelectorAll('table tbody tr').forEach(tr => {
@@ -394,15 +463,16 @@ function readUnitCard(card, catKey) {
         if (word) units[word] = { multiplier: mult, decimals: dec };
     });
 
-    currentUnits[catKey] = { label, base, units };
+    currentUnits[catKey] = { label, base, units, priority };
 
     // update header preview
     const header = card.querySelector('.site-header');
     if (header) {
         header.querySelector('.category-emoji').textContent = emoji || '📦';
         header.querySelector('.site-name').textContent = name;
-        header.querySelector('.site-domains').innerHTML = `база: <b>${esc(base)}</b> · ${Object.keys(units).length} единиц`;
+        header.querySelector('.site-domains').innerHTML = `база: <b>${esc(base)}</b> · ${Object.keys(units).length} единиц · приоритет ${priority}`;
     }
+    refreshUnitsTester();
 }
 
 document.getElementById('addCategoryBtn').addEventListener('click', () => {
@@ -411,7 +481,8 @@ document.getElementById('addCategoryBtn').addEventListener('click', () => {
     const key = name.trim().toLowerCase().replace(/\s+/g,'_').replace(/[^a-zа-яё0-9_]/gi,'');
     if (!key) { showToast('Недопустимое имя', 'error'); return; }
     if (currentUnits[key]) { showToast('Категория уже существует', 'error'); return; }
-    currentUnits[key] = { label: name.trim(), base: '', units: {} };
+    const maxPriority = Math.max(0, ...Object.values(currentUnits).map(c => Number.isFinite(c.priority) ? c.priority : 0));
+    currentUnits[key] = { label: name.trim(), base: '', units: {}, priority: maxPriority + 1 };
     renderUnitsList(); syncUnitsJsonEditor(); markChanged();
     const newCard = document.querySelector(`#unitsList .site-card[data-key="${key}"]`);
     if (newCard) { newCard.classList.add('open'); newCard.scrollIntoView({ behavior: 'smooth' }); }

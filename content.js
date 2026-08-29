@@ -193,6 +193,18 @@ function clampDecimals(d, catKey) {
     return Math.max(0, Math.min(6, Math.round(n)));
 }
 
+// ─── Приоритет категории (порядок в режиме «Авто», список в фильтре) ───────
+// Встроенные категории по умолчанию сохраняют прежний порядок (вес→объём→штуки→длина);
+// новые, добавленные пользователем категории по умолчанию идут в конец (99) —
+// это можно переопределить полем «Приоритет» в настройках единиц.
+const DEFAULT_CATEGORY_PRIORITY = { weight: 0, volume: 1, pieces: 2, length: 3 };
+
+function clampPriority(p, catKey) {
+    const n = Number(p);
+    if (Number.isFinite(n)) return n;
+    return DEFAULT_CATEGORY_PRIORITY[catKey] ?? 99;
+}
+
 // Приводит units.json (или сохранённые в chrome.storage настройки) к единому
 // виду: каждая единица — {multiplier, decimals}. Поддерживает старый формат
 // (единица → просто множитель), чтобы не ломать уже сохранённые у пользователя данные.
@@ -207,9 +219,25 @@ function normalizeUnitsConfig(raw) {
                 units[word] = { multiplier: Number(val) || 1, decimals: defaultDecimalsForCategory(catKey) };
             }
         }
-        out[catKey] = { ...cat, units };
+        out[catKey] = { ...cat, units, priority: clampPriority(cat?.priority, catKey) };
     }
     return out;
+}
+
+// Человекочитаемое имя категории для UI — берём заданный пользователем label
+// (например «📐 Площадь») и отбрасываем ведущий эмодзи/значок, оставляя текст.
+// Работает для любой категории, включая добавленные пользователем.
+function getCategoryDisplayName(category) {
+    const label = UNITS?.[category]?.label || category;
+    const stripped = String(label).replace(/^[^\p{L}]+/u, '').trim();
+    return stripped || category;
+}
+
+// Категории, отсортированные по приоритету (для «Авто» и списков в UI).
+function getCategoriesByPriority() {
+    return Object.keys(UNITS || {}).sort((a, b) =>
+        clampPriority(UNITS[a]?.priority, a) - clampPriority(UNITS[b]?.priority, b) || a.localeCompare(b, 'ru')
+    );
 }
 
 async function loadSelectors() {
@@ -1334,12 +1362,11 @@ function getAllUnitResults(tile) {
 }
 
 function getExtraQuantityData(tile) {
-    const priority={weight:0,volume:1,pieces:2,length:3};
     return getAllUnitResults(tile)
         .filter(q=>q.name || q.sourceName==='вес' || q.sourceName==='название')
-        .sort((a,b)=>(priority[a.category]??9)-(priority[b.category]??9) || String(a.name||'').localeCompare(String(b.name||'')))
+        .sort((a,b)=>clampPriority(UNITS?.[a.category]?.priority,a.category)-clampPriority(UNITS?.[b.category]?.priority,b.category) || String(a.name||'').localeCompare(String(b.name||'')))
         .map(q=>({
-            name:q.name || (q.category==='weight'?'Вес':q.category==='volume'?'Объём':q.category==='pieces'?'Количество':'Величина'),
+            name:q.name || (q.category==='weight'?'Вес':q.category==='volume'?'Объём':q.category==='pieces'?'Количество':getCategoryDisplayName(q.category)),
             raw:q.raw || '', display:q.raw || `${fmtUnit(q.badgeNumber, q.decimals)} ${q.unit||q.base}`,
             value:q.value, badgeNumber:q.badgeNumber, category:q.category, base:q.base, unit:q.unit||q.base
         }));
@@ -1352,15 +1379,23 @@ function getExtraQuantityData(tile) {
 // по умолчанию — крупная единица (кг/л/шт/м), как и раньше.
 const FALLBACK_CANONICAL_UNIT = { weight: 'кг', volume: 'л', pieces: 'шт', length: 'м' };
 
-function getCanonicalUnitInfo(q) {
-    if (!q || !(q.value > 0)) return null;
-    const category = q.category || '';
+// Какую единицу показывать для категории: явный выбор пользователя (🏷️ в бейдже),
+// иначе — единица по умолчанию для встроенных категорий, иначе — самая крупная
+// из настроенных (разумный дефолт для новой пользовательской категории).
+function getDisplayUnitForCategory(category) {
     const choices = getCategoryUnitChoices(category);
     if (!choices.length) return null;
     const preferredWord = badgeDisplayUnit[category] || FALLBACK_CANONICAL_UNIT[category];
-    const chosen = choices.find(c => c.unit === preferredWord)
+    return choices.find(c => c.unit === preferredWord)
         || choices.find(c => c.unit === FALLBACK_CANONICAL_UNIT[category])
         || choices[choices.length - 1];
+}
+
+function getCanonicalUnitInfo(q) {
+    if (!q || !(q.value > 0)) return null;
+    const category = q.category || '';
+    const chosen = getDisplayUnitForCategory(category);
+    if (!chosen) return null;
     const quantityInCanonical = q.value / chosen.multiplier;
     if (!(quantityInCanonical > 0)) return null;
     const decimals = UNITS?.[category]?.units?.[chosen.unit]?.decimals ?? defaultDecimalsForCategory(category);
@@ -1396,16 +1431,16 @@ function getUnitPriceOptions(tile) {
         }
     }
 
-    const priority = { weight: 0, volume: 1, pieces: 2, length: 3 };
     return [...byUnit.values()].sort((a, b) =>
-        (priority[a.category] ?? 9) - (priority[b.category] ?? 9) ||
+        clampPriority(UNITS?.[a.category]?.priority, a.category) - clampPriority(UNITS?.[b.category]?.priority, b.category) ||
         a.unit.localeCompare(b.unit)
     );
 }
 
 // Приоритет для цены за единицу.
-// auto = вес → объём → штуки → длина; конкретная категория означает,
-// что для фильтра/сортировки используются только товары с этой величиной.
+// auto = по настроенному приоритету категорий (по умолчанию вес → объём → штуки → длина,
+// новые категории — в конце; порядок можно поменять в настройках единиц;
+// конкретная категория означает, что для фильтра/сортировки используются только товары с этой величиной.
 let unitPricePriority = 'auto';
 
 function getPreferredUnitPriceOption(tile, priority = unitPricePriority) {
@@ -1438,17 +1473,16 @@ function getPricePerUnit(tile, priority = unitPricePriority) {
 // Сколько знаков после запятой показывать в фильтре «Цена/ед.» для выбранного приоритета.
 // В режиме auto разные товары могут сравниваться по разным величинам — берём стандартные 2 знака.
 function getUnitPriceDecimalsForPriority(priority = unitPricePriority) {
-    const canonicalUnit = badgeDisplayUnit[priority] || FALLBACK_CANONICAL_UNIT[priority];
-    if (!canonicalUnit) return 2;
-    return UNITS?.[priority]?.units?.[canonicalUnit]?.decimals ?? defaultDecimalsForCategory(priority);
+    if (priority === 'auto' || !priority) return 2;
+    const chosen = getDisplayUnitForCategory(priority);
+    return chosen ? (UNITS?.[priority]?.units?.[chosen.unit]?.decimals ?? defaultDecimalsForCategory(priority)) : 2;
 }
 
 function getUnitPricePriorityLabel(priority = unitPricePriority) {
     if (priority === 'auto' || !priority) return 'Авто';
-    const names = { weight: 'Вес', volume: 'Объём', pieces: 'Штуки', length: 'Длина' };
-    const unit = badgeDisplayUnit[priority] || FALLBACK_CANONICAL_UNIT[priority];
-    const name = names[priority];
-    return name ? `${name} (₽/${unit})` : 'Авто';
+    const chosen = getDisplayUnitForCategory(priority);
+    if (!chosen) return 'Авто';
+    return `${getCategoryDisplayName(priority)} (₽/${chosen.unit})`;
 }
 
 function getPpgBadgeInfo(tile) {
@@ -4534,12 +4568,13 @@ function createSortedProductsPopup(mode = 'asc') {
         // Единица отображения по категориям: кг↔г, л↔мл, мм↔см↔м и т.п.
         // Влияет на бейдж, фильтр «Цена/ед.» и сортировку одновременно (единый источник истины).
         const unitsLabel=document.createElement('div'); unitsLabel.textContent='Единица в цене/ед.:'; unitsLabel.title='Любое обозначение из настроек единиц для этой категории: кг/г, л/мл, шт/таблетка/капсула и т.п. Меняет только подпись — расчёт остаётся точным.'; unitsLabel.style.cssText='font-size:11px;color:#777;margin-bottom:5px;'; menu.appendChild(unitsLabel);
-        const CATEGORY_NAMES = { weight:'Вес', volume:'Объём', length:'Длина', pieces:'Штуки' };
-        Object.keys(UNITS || {}).forEach(category => {
+        Object.keys(UNITS || {})
+            .sort((a, b) => clampPriority(UNITS[a]?.priority, a) - clampPriority(UNITS[b]?.priority, b))
+            .forEach(category => {
             const choices = getCategoryUnitChoices(category);
             if (choices.length < 2) return; // нечего переключать (например, «шт» — единственный вариант)
             const row=document.createElement('div'); row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;';
-            const lab=document.createElement('span'); lab.textContent=CATEGORY_NAMES[category]||category; lab.style.cssText='font-size:11px;color:#555;';
+            const lab=document.createElement('span'); lab.textContent=getCategoryDisplayName(category); lab.style.cssText='font-size:11px;color:#555;';
             const sel=document.createElement('select'); sel.style.cssText='flex:0 0 auto;padding:4px 6px;border:1px solid #ddd;border-radius:6px;font-size:11px;background:#fff;';
             choices.forEach(({unit})=>{const o=document.createElement('option');o.value=unit;o.textContent=`₽/${unit}`;sel.appendChild(o);});
             sel.value = badgeDisplayUnit[category] || FALLBACK_CANONICAL_UNIT[category] || choices[choices.length-1].unit;
@@ -5209,16 +5244,15 @@ function createSortedProductsPopup(mode = 'asc') {
     const unitPrioritySelect = document.createElement('select');
     unitPrioritySelect.title = 'По какой величине сравнивать цену/ед. при фильтрации и сортировке';
     unitPrioritySelect.style.cssText = 'padding:5px 7px; border:1px solid #A5D6A7; border-radius:6px; font-size:12px; background:#fff;';
-    const UNIT_PRIORITY_NAMES = { weight: 'Вес', volume: 'Объём', pieces: 'Штуки', length: 'Длина' };
     function unitPriorityOptionLabel(category) {
         if (category === 'auto') return 'Авто';
-        const unit = badgeDisplayUnit[category] || FALLBACK_CANONICAL_UNIT[category];
-        return `${UNIT_PRIORITY_NAMES[category]} · ₽/${unit}`;
+        const chosen = getDisplayUnitForCategory(category);
+        return chosen ? `${getCategoryDisplayName(category)} · ₽/${chosen.unit}` : getCategoryDisplayName(category);
     }
     function renderUnitPriorityOptions() {
         const prev = unitPrioritySelect.value;
         unitPrioritySelect.innerHTML = '';
-        ['auto', 'weight', 'volume', 'pieces', 'length'].forEach(value => {
+        ['auto', ...getCategoriesByPriority()].forEach(value => {
             const option = document.createElement('option');
             option.value = value;
             option.textContent = unitPriorityOptionLabel(value);
