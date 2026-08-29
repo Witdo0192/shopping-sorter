@@ -77,27 +77,20 @@ chrome.storage.local.get(['ppgBadgeVisible', 'ppgBadgePosition', 'ppgBadgeMode',
     }
 });
 
-// Список единиц, между которыми можно переключаться для категории — по одной
-// «представительнице» на каждый множитель (г/гр/грамм/g — это одно и то же, показываем один раз).
-// Представитель выбирается не по порядку ключей (он не гарантирован — старые сохранённые в
-// chrome.storage данные могут иметь другой порядок), а по правилу «короткое кириллическое
-// написание побеждает»: г лучше гр/грамм/g, л лучше литр/литра/литров.
-function unitWordScore(word) {
-    const hasLatin = /[A-Za-z]/.test(word);
-    return (hasLatin ? 1000 : 0) + word.length;
-}
+// Список единиц, между которыми можно переключаться для категории — все слова,
+// заданные в настройках единиц (units.json / настройки → единицы измерения),
+// без схлопывания «одинаковых» по множителю. Так пользователь может выбрать
+// ровно то обозначение, которое хочет (например «таблетка» вместо «шт»),
+// а не то, что система сочла «главным».
 function getCategoryUnitChoices(category) {
     const cat = UNITS?.[category];
     if (!cat) return [];
-    const byMultiplier = new Map(); // multiplier -> лучшее слово-представитель
-    for (const [word, entry] of Object.entries(cat.units || {})) {
-        const multiplier = (entry && typeof entry === 'object') ? Number(entry.multiplier) || 1 : Number(entry) || 1;
-        const current = byMultiplier.get(multiplier);
-        if (!current || unitWordScore(word) < unitWordScore(current)) byMultiplier.set(multiplier, word);
-    }
-    return [...byMultiplier.entries()]
-        .sort((a, b) => a[0] - b[0])
-        .map(([multiplier, unit]) => ({ unit, multiplier }));
+    return Object.entries(cat.units || {})
+        .map(([unit, entry]) => ({
+            unit,
+            multiplier: (entry && typeof entry === 'object') ? Number(entry.multiplier) || 1 : Number(entry) || 1,
+        }))
+        .sort((a, b) => a.multiplier - b.multiplier || a.unit.localeCompare(b.unit, 'ru'));
 }
 
 function applyPpgBadgeSettings(badge) {
@@ -4540,7 +4533,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
         // Единица отображения по категориям: кг↔г, л↔мл, мм↔см↔м и т.п.
         // Влияет на бейдж, фильтр «Цена/ед.» и сортировку одновременно (единый источник истины).
-        const unitsLabel=document.createElement('div'); unitsLabel.textContent='Единица в цене/ед.:'; unitsLabel.title='По какой единице показывать цену: 250 ₽/кг или 0,25 ₽/г — значение то же, просто другой масштаб.'; unitsLabel.style.cssText='font-size:11px;color:#777;margin-bottom:5px;'; menu.appendChild(unitsLabel);
+        const unitsLabel=document.createElement('div'); unitsLabel.textContent='Единица в цене/ед.:'; unitsLabel.title='Любое обозначение из настроек единиц для этой категории: кг/г, л/мл, шт/таблетка/капсула и т.п. Меняет только подпись — расчёт остаётся точным.'; unitsLabel.style.cssText='font-size:11px;color:#777;margin-bottom:5px;'; menu.appendChild(unitsLabel);
         const CATEGORY_NAMES = { weight:'Вес', volume:'Объём', length:'Длина', pieces:'Штуки' };
         Object.keys(UNITS || {}).forEach(category => {
             const choices = getCategoryUnitChoices(category);
@@ -4559,7 +4552,7 @@ function createSortedProductsPopup(mode = 'asc') {
             };
             row.appendChild(lab); row.appendChild(sel); menu.appendChild(row);
         });
-        const unitsHint=document.createElement('div'); unitsHint.style.cssText='font-size:9.5px;color:#999;line-height:1.3;margin:-2px 0 9px;'; unitsHint.textContent='Меняет только масштаб отображения — сравнение и сортировка по-прежнему точные.'; menu.appendChild(unitsHint);
+        const unitsHint=document.createElement('div'); unitsHint.style.cssText='font-size:9.5px;color:#999;line-height:1.3;margin:-2px 0 9px;'; unitsHint.textContent='Меняет только подпись в бейдже/фильтре/сортировке — сравнение и фильтрация по-прежнему точные.'; menu.appendChild(unitsHint);
 
         const posLabel=document.createElement('div'); posLabel.textContent='Угол области картинки:'; posLabel.style.cssText='font-size:11px;color:#777;margin-bottom:5px;'; menu.appendChild(posLabel);
         const posGrid=document.createElement('div'); posGrid.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:5px;';
