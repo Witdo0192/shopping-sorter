@@ -1151,15 +1151,32 @@ function getTileTitle(tile) {
     return null;
 }
 
+// Универсальное значение элемента для настроек селекторов.
+// ВАЖНО: сначала берём видимый текст, как и основной picker/предпросмотр.
+// Если текста нет, используем полезные атрибуты — это сохраняет поддержку
+// элементов вроде <span data-sku="123"> без расхождения с основным механизмом.
 function extractConfiguredElementValue(el) {
+    if (!el) return '';
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text && text.length <= 120) return text;
+    for (const attr of ['data-id','data-product-id','data-productid','data-sku','data-code','content','value']) {
+        const v = el.getAttribute?.(attr);
+        if (v) return String(v).trim();
+    }
+    if (el.id) return String(el.id).trim();
+    return '';
+}
+
+// Для отдельного поля ID сохраняем прежнюю семантику: если у элемента есть
+// явный идентификатор, он важнее отображаемого текста.
+function extractIdentifierElementValue(el) {
     if (!el) return '';
     for (const attr of ['data-id','data-product-id','data-productid','data-sku','data-code','content','value']) {
         const v = el.getAttribute?.(attr);
         if (v) return String(v).trim();
     }
     if (el.id) return String(el.id).trim();
-    const text = (el.textContent || '').trim();
-    return text.length <= 120 ? text : '';
+    return extractConfiguredElementValue(el);
 }
 
 function getConfiguredFieldText(tile, field) {
@@ -1187,7 +1204,7 @@ function getTileId(tile) {
     }
     for (const sel of profileFieldSelectors(tile, 'id')) {
         const el = findWithinTileOrSelf(tile, sel);
-        const value = extractConfiguredElementValue(el);
+        const value = extractIdentifierElementValue(el);
         if (value) { tile.dataset.ssId = value; return value; }
     }
     return null;
@@ -3356,7 +3373,11 @@ function openSelectorPickerPanel(hooks) {
     let activeProfileIndex = 0;
     let fieldEls = {};
     let activeLinkMode = 'selector';
-    let lastPickerFieldKey = 'tile';
+    let lastPickerTarget = { kind: 'field', key: 'tile', label: '🧩 Карточка' };
+    // Последний реальный элемент под курсором фиксируем ДО нажатия горячей клавиши.
+    // Это важно для hover/click-popup: сайт может удалить его уже в ответ на keydown.
+    let lastHoveredPageElement = null;
+    let lastHoveredSnapshots = new Map();
     const activeExtra = () => [];
 
     const panel = document.createElement('div');
@@ -3370,12 +3391,17 @@ function openSelectorPickerPanel(hooks) {
         display:flex;align-items:center;gap:8px;cursor:move;flex-shrink:0;`;
     header.innerHTML = `<span style="font-size:15px">🎯</span><div style="flex:1;min-width:0">
         <div style="font-weight:700;font-size:13px">Настройка селекторов</div>
-        <div style="font-size:11px;opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${hostname} · 🎯 Alt+Shift+S — выбрать под курсором (popup фиксируется до исчезновения)</div>
+        <div style="font-size:11px;opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${hostname} · Alt+Shift+S → <span id="ss-picker-shortcut-target" style="font-weight:700">🧩 Карточка</span> · элемент фиксируется заранее</div>
     </div>`;
     const closeX = document.createElement('button');
     closeX.textContent = '✕';
     closeX.style.cssText='background:none;border:none;color:#fff;font-size:16px;cursor:pointer;opacity:.85;padding:2px 6px;';
     header.appendChild(closeX); panel.appendChild(header);
+    const shortcutTargetEl = header.querySelector('#ss-picker-shortcut-target');
+    function setLastPickerTarget(target) {
+        lastPickerTarget = target || { kind:'field', key:'tile', label:'🧩 Карточка' };
+        if (shortcutTargetEl) shortcutTargetEl.textContent = lastPickerTarget.label || lastPickerTarget.key;
+    }
 
     (function makeDraggable() {
         let dragging=false,ox=0,oy=0;
@@ -3577,6 +3603,9 @@ function openSelectorPickerPanel(hooks) {
             const pick=document.createElement('button');
             pick.type='button'; pick.textContent='🎯'; pick.title='Выбрать элемент на странице';
             pick.style.cssText='width:32px;height:32px;align-self:flex-start;border:1px solid #90CAF9;border-radius:5px;background:#fff;color:#1976d2;cursor:pointer;flex:0 0 32px;';
+            pick.addEventListener('mouseenter',()=>setLastPickerTarget({kind:'extra',index:idx,label:'➕ '+(name.value.trim()||`Доп. атрибут ${idx+1}`),button:pick}));
+            pick.addEventListener('focus',()=>setLastPickerTarget({kind:'extra',index:idx,label:'➕ '+(name.value.trim()||`Доп. атрибут ${idx+1}`),button:pick}));
+            pick._pickerExtraIndex=idx;
             const toggle=document.createElement('button');
             toggle.type='button'; toggle.textContent='👁'; toggle.title='Подсветить совпадения на странице';
             toggle.style.cssText='width:32px;height:32px;align-self:flex-start;border:1px solid #ddd;border-radius:5px;background:#fff;color:#999;cursor:pointer;flex:0 0 32px;';
@@ -3661,7 +3690,11 @@ function openSelectorPickerPanel(hooks) {
                 if(_pickerActiveHighlights.has(key)) pickerRedrawHighlights();
             };
 
-            name.addEventListener('input',()=>{sync();renderIdPartPicker();});
+            name.addEventListener('input',()=>{
+                sync();
+                if(lastPickerTarget.kind==='extra' && lastPickerTarget.index===idx) setLastPickerTarget({kind:'extra',index:idx,label:'➕ '+(name.value.trim()||`Доп. атрибут ${idx+1}`),button:pick});
+                renderIdPartPicker();
+            });
             sel.addEventListener('input',()=>{sync();});
             unit.addEventListener('input',sync);
             kind.addEventListener('change',()=>{unit.disabled=kind.value!=='quantity';sync();});
@@ -3813,8 +3846,8 @@ function openSelectorPickerPanel(hooks) {
         fieldsWrap.appendChild(row);
         fieldEls[field.key]={input,status,previewBox,toggleBtn,pickBtn,row,modeSelect};
 
-        pickBtn.addEventListener('mouseenter',()=>{ lastPickerFieldKey=field.key; });
-        input.addEventListener('focus',()=>{ lastPickerFieldKey=field.key; });
+        pickBtn.addEventListener('mouseenter',()=>setLastPickerTarget({kind:'field',key:field.key,label:field.label}));
+        input.addEventListener('focus',()=>setLastPickerTarget({kind:'field',key:field.key,label:field.label}));
         pickBtn.addEventListener('click',()=>{
             if(field.key!=='tile' && !getTileSelectorValue()){hooks.notify('⚠️ Сначала выберите карточку товара','warning');return;}
             const preservedTarget = pickBtn._preservedPickerTarget || null;
@@ -4010,33 +4043,85 @@ function openSelectorPickerPanel(hooks) {
     loadProfileToUi(0);
     renderTabs();
 
+    const pickerHoverCapture = e => {
+        if (!panel.isConnected) return;
+        const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+        let hovered = null;
+        for (const node of path) {
+            if (!node || node.nodeType !== 1) continue;
+            if (node.closest?.('#ss-picker-panel') || node.closest?.('#ss-picker-choice')) continue;
+            hovered = node;
+            break;
+        }
+        if (!hovered) {
+            try {
+                hovered = document.elementsFromPoint(e.clientX, e.clientY).find(el => el && el.nodeType===1 && !el.closest?.('#ss-picker-panel') && !el.closest?.('#ss-picker-choice'));
+            } catch {}
+        }
+        if (!hovered) return;
+        lastHoveredPageElement = hovered;
+        // Сохраняем сам узел и ближайший корень карточки сразу. Даже если сайт
+        // удалит popup после keydown, ссылка на DOM-узел/его subtree уже у нас.
+        // Дополнительно запоминаем путь предков для диагностики в окне выбора.
+        const hoveredPath = pickerGetPath(hovered, null);
+        // Делаем снимки отдельно для каждого типа поля. Селектор и корень
+        // вычисляются сейчас, пока popup ещё существует.
+        for (const target of [lastPickerTarget, {kind:'field',key:'tile',label:'🧩 Карточка'}]) {
+            const key = target.kind==='extra' ? `extra:${target.index}` : target.key;
+            if (target.kind==='extra' && !(profiles[activeProfileIndex]?.extras?.[target.index])) continue;
+            let tileSel = target.kind==='field' && target.key==='tile' ? '' : getTileSelectorValue();
+            let root = null;
+            if (!tileSel) root = hovered;
+            else { try { root = hovered.matches?.(tileSel) ? hovered : hovered.closest(tileSel); } catch {} }
+            let candidates=[];
+            try { candidates=pickerBuildCandidates(hovered,root,target.kind==='extra'?'extra':target.key); } catch {}
+            lastHoveredSnapshots.set(key,{el:hovered,root,candidates,path:hoveredPath});
+        }
+    };
+    document.addEventListener('mousemove', pickerHoverCapture, true);
+    document.addEventListener('pointerover', pickerHoverCapture, true);
+
     const pickerShortcutHandler = e => {
         if (!panel.isConnected || e.key.toLowerCase() !== 's' || !e.altKey || !e.shiftKey) return;
         if (e.ctrlKey || e.metaKey) return;
-        const key = fieldEls[lastPickerFieldKey] ? lastPickerFieldKey : 'tile';
-        const btn = fieldEls[key]?.pickBtn;
-        if (!btn || btn.disabled) return;
-        let hovered = null;
-        try {
-            hovered = [...document.querySelectorAll(':hover')].reverse().find(el => el && el.nodeType === 1 && !el.closest?.('#ss-picker-panel') && !el.closest?.('#ss-picker-choice')) || null;
-        } catch {}
-        if (hovered) {
-            const tileSel = key === 'tile' ? '' : getTileSelectorValue();
-            let root = null;
-            if (key === 'tile') root = hovered;
-            else if (tileSel) { try { root = hovered.matches?.(tileSel) ? hovered : hovered.closest(tileSel); } catch {} }
-            btn._preservedPickerTarget = hovered;
-            btn._preservedPickerTileRoot = root;
-            try { btn._preservedPickerCandidates = pickerBuildCandidates(hovered, root, key); } catch { btn._preservedPickerCandidates = []; }
+        const target = lastPickerTarget;
+        const key = target.kind==='extra' ? `extra:${target.index}` : target.key;
+        const btn = target.kind==='extra'
+            ? document.querySelectorAll('.ss-extra-pick')[target.index]
+            : fieldEls[target.key]?.pickBtn;
+        // Для дополнительных атрибутов используем сохранённую кнопку напрямую.
+        const targetButton = target.kind==='extra' ? (lastPickerTarget.button?.isConnected ? lastPickerTarget.button : null) : btn;
+        const activeBtn = target.kind==='extra' ? targetButton : btn;
+        if (!activeBtn || activeBtn.disabled) return;
+        let snap = lastHoveredSnapshots.get(key) || lastHoveredSnapshots.get(target.kind==='field' && target.key==='tile' ? 'tile' : key);
+        // Если мышь не двигалась после открытия панели, пробуем поймать текущий
+        // :hover прямо в capture-фазе keydown — до того, как сайт успеет закрыть popup.
+        if (!snap?.el) {
+            try {
+                const hoveredNow = [...document.querySelectorAll(':hover')].reverse().find(el => el && el.nodeType===1 && !el.closest?.('#ss-picker-panel') && !el.closest?.('#ss-picker-choice'));
+                if (hoveredNow) {
+                    const tileSel = target.kind==='field' && target.key==='tile' ? '' : getTileSelectorValue();
+                    let root = null;
+                    if (!tileSel) root = hoveredNow;
+                    else { try { root = hoveredNow.matches?.(tileSel) ? hoveredNow : hoveredNow.closest(tileSel); } catch {} }
+                    let candidates=[]; try { candidates=pickerBuildCandidates(hoveredNow,root,target.kind==='extra'?'extra':target.key); } catch {}
+                    snap={el:hoveredNow,root,candidates};
+                }
+            } catch {}
         }
-        e.preventDefault(); e.stopPropagation();
-        btn.click();
+        if (snap?.el) {
+            activeBtn._preservedPickerTarget = snap.el;
+            activeBtn._preservedPickerTileRoot = snap.root;
+            activeBtn._preservedPickerCandidates = snap.candidates || [];
+        }
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+        activeBtn.click();
     };
     document.addEventListener('keydown', pickerShortcutHandler, true);
 
     function closePanel(){
         pickerStopPicking();pickerRemoveChoice();_pickerActiveHighlights.clear();pickerClearHighlightBoxes();pickerTeardownScrollSync();
-        panel._cleanupDrag?.(); document.removeEventListener('keydown', pickerShortcutHandler, true); panel.remove();hooks.restore?.();
+        panel._cleanupDrag?.(); document.removeEventListener('keydown', pickerShortcutHandler, true); document.removeEventListener('mousemove', pickerHoverCapture, true); document.removeEventListener('pointerover', pickerHoverCapture, true); lastHoveredSnapshots.clear(); lastHoveredPageElement=null; panel.remove();hooks.restore?.();
     }
     revalidateAll();
     return {close:closePanel};
