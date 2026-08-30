@@ -230,12 +230,10 @@ function buildDateRangeTs(leftRaw, rightRaw) {
     return { minTs, maxTs };
 }
 
-// Разбирает содержимое @доставка(...) целиком: одиночную дату или диапазон,
-// со скобками {...} или без них. Возвращает {minTs, maxTs} или null, если
-// это вообще не похоже на дату/диапазон дат (тогда используется обычный
-// текстовый разбор — на случай нестандартного использования поля).
-function tryParseDateFieldBody(rawBody) {
-    let body = String(rawBody || '').trim();
+// Разбирает ОДНУ дату или ОДИН диапазон (без учёта |): со скобками {...} или без.
+// Возвращает {minTs, maxTs} или null, если это не похоже на дату/диапазон.
+function parseOneDatePart(rawPart) {
+    let body = String(rawPart || '').trim();
     if (body.startsWith('{') && body.endsWith('}')) body = body.slice(1, -1).trim();
     if (!body) return null;
 
@@ -252,6 +250,43 @@ function tryParseDateFieldBody(rawBody) {
     }
     return buildDateRangeTs(body.slice(0, dashIdx), body.slice(dashIdx + 1));
 }
+
+// Разбирает содержимое @доставка(...) целиком: одну дату/диапазон, или несколько
+// через | — @доставка({02.09-05.09}|{10.09-15.09}) / @доставка(02.09-05.09|10.09.2026)
+// / @доставка({02.09-05.09|10.09-15.09}). Совпадение — если дата попадает
+// ХОТЯ БЫ в один из перечисленных диапазонов (OR).
+// Возвращает {ranges:[{minTs,maxTs}, ...]} или null, если хоть одна часть не
+// похожа на дату (тогда используется обычный текстовый разбор — не ломаем
+// нестандартное использование поля).
+function tryParseDateFieldBody(rawBody) {
+    let body = String(rawBody || '').trim();
+    if (!body) return null;
+    // Если вся строка целиком обёрнута в одну пару {...} — снимаем внешние скобки
+    // перед разбиением по |, чтобы {02.09-05.09|10.09-15.09} тоже работал.
+    if (body.startsWith('{') && body.endsWith('}') && findMatchingParenLike(body, '{', '}', 0) === body.length - 1) {
+        body = body.slice(1, -1).trim();
+    }
+    const parts = splitTopLevelExpression(body, '|').map(p => p.trim()).filter(Boolean);
+    if (!parts.length) return null;
+    const ranges = [];
+    for (const part of parts) {
+        const r = parseOneDatePart(part);
+        if (!r) return null; // хоть одна часть не похожа на дату — откатываемся целиком
+        ranges.push(r);
+    }
+    return { ranges };
+}
+
+// Аналог findMatchingParen, но для произвольной пары открывающего/закрывающего символа.
+function findMatchingParenLike(str, open, close, start) {
+    let depth = 0;
+    for (let i = start; i < str.length; i++) {
+        if (str[i] === open) depth++;
+        else if (str[i] === close) { depth--; if (depth === 0) return i; }
+    }
+    return -1;
+}
+
 
 function parseSearchQuery(searchQuery) {
     const tokens = [];
@@ -298,7 +333,7 @@ function parseSearchQuery(searchQuery) {
                         if (dateBody.startsWith('!')) { dateExclude = true; dateBody = dateBody.slice(1).trim(); }
                         const range = tryParseDateFieldBody(dateBody);
                         if (range) {
-                            dateQuery = { minTs: range.minTs, maxTs: range.maxTs, exclude: dateExclude };
+                            dateQuery = { ranges: range.ranges, exclude: dateExclude };
                         } else {
                             // Не похоже на дату/диапазон — не ломаем поведение, используем обычный разбор.
                             innerTokens = parseSearchQuery(innerText);
@@ -399,7 +434,7 @@ function matchesTileSearchTokens(tile, tokens) {
                 // по timestamp'у даты доставки, а не через текстовое представление поля.
                 if (primaryField === 'delivery' && token.dateQuery) {
                     const ts = getDeliveryDate(tile);
-                    const inRange = ts != null && ts >= token.dateQuery.minTs && ts <= token.dateQuery.maxTs;
+                    const inRange = ts != null && token.dateQuery.ranges.some(r => ts >= r.minTs && ts <= r.maxTs);
                     const matched = token.dateQuery.exclude ? !inRange : inRange;
                     return token.exclude ? !matched : matched;
                 }
