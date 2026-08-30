@@ -198,7 +198,10 @@ function parseSearchQuery(searchQuery) {
         // Внутри скобок используется тот же синтаксис, включая !, (), |, "", {}, *, ?.
         if (s[i] === '@') {
             let j = i + 1;
-            while (j < s.length && /[\p{L}\p{N}_-]/u.test(s[j])) j++;
+            // Имя поля может содержать буквы/цифры, подчёркивания, дефисы и '/'
+            // (например, @цена/ед.). Точку специально не включаем, чтобы не
+            // конфликтовать с обычным текстовым поиском и дробными значениями.
+            while (j < s.length && /[\p{L}\p{N}_\/.-]/u.test(s[j])) j++;
             const name = s.slice(i + 1, j).trim();
             if (name && s[j] === '(') {
                 const pe = findMatchingParen(s, j);
@@ -300,8 +303,18 @@ function matchesTileSearchTokens(tile, tokens) {
     const title = getTileTitle?.(tile) || '';
     return tokens.every(token => {
         if (token.type === 'field') {
-            const profile = getSelectorProfileForTile?.(tile);
             const targetName = String(token.name).trim().toLowerCase();
+            const primaryField = normalizePrimarySearchFieldName?.(targetName);
+            if (primaryField) {
+                const fieldText = formatPrimarySearchFieldValue(tile, primaryField);
+                if (token.presence === 'exists') return token.exclude ? !fieldText : !!fieldText;
+                if (token.presence === 'missing') return token.exclude ? !!fieldText : !fieldText;
+                return token.exclude
+                    ? !matchesQueryTokens(fieldText, token.innerTokens)
+                    : matchesQueryTokens(fieldText, token.innerTokens);
+            }
+
+            const profile = getSelectorProfileForTile?.(tile);
             const items = (profile?.extras || []).filter(item =>
                 String(item?.name || '').trim().toLowerCase() === targetName
             );

@@ -1927,6 +1927,33 @@ function getDeliveryDate(tile) {
     return null;
 }
 
+// Основные атрибуты доступны в строке поиска через тот же синтаксис @поле(запрос),
+// что и пользовательские дополнительные атрибуты.
+function normalizePrimarySearchFieldName(name) {
+    const n = String(name || '').trim().toLowerCase().replace(/\s+/g, '');
+    const aliases = {
+        'название': 'title', 'наименование': 'title', 'товар': 'title',
+        'цена': 'price', 'стоимость': 'price',
+        'цена/ед': 'perunit', 'цена/ед.': 'perunit', 'ценазаединицу': 'perunit',
+        'рейтинг': 'rating', 'отзывы': 'reviews', 'оценки': 'reviews',
+        'доставка': 'delivery', 'дата': 'delivery'
+    };
+    return aliases[n] || null;
+}
+function formatPrimarySearchFieldValue(tile, field) {
+    if (field === 'title') return String(getTileTitle?.(tile) || '');
+    if (field === 'price') { const v = getPrice(tile); return v >= 99999999 ? '' : String(v); }
+    if (field === 'perunit') { const p = getPricePerUnit(tile); return p ? `${p.value}${p.unit ? ` ${p.unit}` : ''}` : ''; }
+    if (field === 'rating') { const v = getRating(tile); return v == null ? '' : String(v).replace('.', ','); }
+    if (field === 'reviews') { const v = getReviewsCount(tile); return v == null ? '' : String(v); }
+    if (field === 'delivery') {
+        const v = getDeliveryDate(tile); if (v == null) return '';
+        const d = new Date(v), day = String(d.getDate()).padStart(2,'0'), month = String(d.getMonth()+1).padStart(2,'0');
+        return `${day}.${month} ${day}.${month}.${d.getFullYear()}`;
+    }
+    return '';
+}
+
 /**
  * Парсит строку "ДД.ММ.ГГГГ" или "ДД.ММ.ГГ" в **timestamp** (ms)
  * @param {string} str 
@@ -5318,6 +5345,16 @@ function createSortedProductsPopup(mode = 'asc') {
   @атрибут() — атрибут присутствует
   @атрибут(!) — атрибут отсутствует
   @атрибут(!запрос) — атрибут не содержит запрос
+
+Основные атрибуты (альтернатива отдельным полям):
+  @название(корм*)
+  @цена({500-1000})
+  @цена/ед.({100-300})
+  @рейтинг({4-5})
+  @отзывы({1000-100000})
+  @доставка(30.08)
+  Для них работают () и (!): @цена() / @цена(!)
+  И отрицание значения: @цена(!1000)
   • область атрибута всегда ограничена скобками: @имя(...)
   • ! внутри скобок исключает значение только для этого атрибута
   • @атрибут(...) можно сочетать с названием и другими атрибутами
