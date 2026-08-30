@@ -5290,7 +5290,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     const searchInput = document.createElement('input');
     searchInput.type = 'text';
-    searchInput.placeholder = '🔍 Фильтр по названию...';
+    searchInput.placeholder = '🔍 Например: корм @цена({500-1000}) @рейтинг({4.5-5}) @доставка(30.08)';
     searchInput.style.cssText = `
         flex: 1; padding: 8px 12px; border: 1px solid #ddd;
         border-radius: 6px; font-size: 14px; outline: none;
@@ -5321,6 +5321,11 @@ function createSortedProductsPopup(mode = 'asc') {
         background: #333; color: white; padding: 10px 14px;
         border-radius: 8px; font-size: 12px; line-height: 1.6;
         white-space: pre; z-index: 100000;
+        max-width: min(620px, calc(100vw - 32px));
+        max-height: min(70vh, 620px);
+        overflow: auto;
+        box-sizing: border-box;
+        scrollbar-width: auto;
         box-shadow: 0 4px 12px rgba(0,0,0,0.3);
         pointer-events: none;
     `;
@@ -5352,7 +5357,8 @@ function createSortedProductsPopup(mode = 'asc') {
   @цена/ед.({100-300})
   @рейтинг({4-5})
   @отзывы({1000-100000})
-  @доставка(30.08)
+  @доставка(30.08) — доставка в эту дату
+  @доставка(30.08.2026) — дата с годом
   Для них работают () и (!): @цена() / @цена(!)
   И отрицание значения: @цена(!1000)
   • область атрибута всегда ограничена скобками: @имя(...)
