@@ -5288,6 +5288,11 @@ function createSortedProductsPopup(mode = 'asc') {
     const searchRow = document.createElement('div');
     searchRow.style.cssText = 'display:flex; gap:8px; align-items:center;';
 
+    // Обёртка нужна только для позиционирования подсказки-автокомплита
+    // ровно под полем поиска (position:relative + absolute внутри).
+    const searchInputWrap = document.createElement('div');
+    searchInputWrap.style.cssText = 'position:relative; flex:1; display:flex;';
+
     const searchInput = document.createElement('input');
     searchInput.type = 'text';
     searchInput.placeholder = '🔍 Например: корм @цена({500-1000}) @рейтинг({4.5-5}) @доставка(30.08)';
@@ -5295,6 +5300,196 @@ function createSortedProductsPopup(mode = 'asc') {
         flex: 1; padding: 8px 12px; border: 1px solid #ddd;
         border-radius: 6px; font-size: 14px; outline: none;
     `;
+    searchInputWrap.appendChild(searchInput);
+
+    // ── Автодополнение @атрибутов и подсказки диапазонов ──
+    // Данные берутся ИСКЛЮЧИТЕЛЬНО из attributeSuggestCache (см.
+    // rebuildAttributeSuggestCache), который пересчитывается только при
+    // обновлении набора карточек (там же, где остальные плейсхолдеры), а
+    // не при каждом нажатии клавиши. Здесь — только чтение кэша и
+    // лёгкий разбор текста самого поля ввода, поэтому рекурсий и
+    // повторных проходов по карточкам тут нет.
+    const attrAutocomplete = document.createElement('div');
+    attrAutocomplete.style.cssText = `
+        display:none; position:absolute; top:calc(100% + 4px); left:0; right:0;
+        background:#fff; border:1px solid #ddd; border-radius:8px;
+        box-shadow:0 4px 14px rgba(0,0,0,0.15); z-index:100000;
+        max-height:260px; overflow:auto; font-size:12px;
+    `;
+    searchInputWrap.appendChild(attrAutocomplete);
+
+    let attrAcItems = [];      // текущие варианты для режима 'name'
+    let attrAcHighlight = -1;  // индекс подсвеченного варианта
+    let attrAcMode = 'none';   // 'none' | 'name' | 'value'
+    let attrAcNameStart = -1;  // индекс начала «@имя» для замены при выборе
+
+    function hideAttrAutocomplete() {
+        attrAutocomplete.style.display = 'none';
+        attrAcMode = 'none';
+        attrAcItems = [];
+        attrAcHighlight = -1;
+    }
+
+    // Определяет, что сейчас происходит в позиции курсора:
+    // — печатается имя атрибута после '@' (mode:'name'),
+    // — курсор внутри уже открытых скобок '@имя(...)' (mode:'value'),
+    // — ни то, ни другое (mode:'none').
+    // Однопроходный разбор без рекурсии, стоимость — O(длины строки поиска).
+    function getAttrCursorContext(text, pos) {
+        const s = text.slice(0, pos);
+        const stack = [];
+        let i = 0;
+        while (i < s.length) {
+            const ch = s[i];
+            if (ch === '@') {
+                let j = i + 1;
+                while (j < s.length && /[\p{L}\p{N}_\/.-]/u.test(s[j])) j++;
+                const name = s.slice(i + 1, j);
+                if (s[j] === '(') {
+                    stack.push(name);
+                    i = j + 1;
+                    continue;
+                }
+                if (j === s.length && name.length >= 0) {
+                    return { mode: 'name', prefix: name, start: i };
+                }
+                i = j;
+                continue;
+            }
+            if (ch === '(') { stack.push(null); i++; continue; }
+            if (ch === ')') { if (stack.length) stack.pop(); i++; continue; }
+            i++;
+        }
+        for (let k = stack.length - 1; k >= 0; k--) {
+            if (stack[k] != null) return { mode: 'value', name: stack[k] };
+        }
+        return { mode: 'none' };
+    }
+
+    function renderAttrAcNameList(items) {
+        attrAutocomplete.innerHTML = '';
+        if (!items.length) { hideAttrAutocomplete(); return; }
+        items.forEach((entry, idx) => {
+            const row = document.createElement('div');
+            row.style.cssText = `
+                padding:6px 10px; cursor:pointer; display:flex; gap:8px;
+                align-items:baseline; justify-content:space-between;
+                background:${idx === attrAcHighlight ? '#e3f2fd' : '#fff'};
+            `;
+            const nameEl = document.createElement('span');
+            nameEl.textContent = '@' + entry.name;
+            nameEl.style.cssText = 'font-weight:600; color:#1565C0; white-space:nowrap;';
+            const hintEl = document.createElement('span');
+            hintEl.textContent = entry.hint || '';
+            hintEl.style.cssText = 'color:#888; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; text-align:left;';
+            row.appendChild(nameEl);
+            row.appendChild(hintEl);
+            // mousedown, а не click — чтобы выбор срабатывал раньше blur'а поля.
+            row.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                selectAttrAcItem(entry);
+            });
+            row.addEventListener('mouseenter', () => {
+                attrAcHighlight = idx;
+                [...attrAutocomplete.children].forEach((c, i2) => {
+                    c.style.background = i2 === attrAcHighlight ? '#e3f2fd' : '#fff';
+                });
+            });
+            attrAutocomplete.appendChild(row);
+        });
+        attrAutocomplete.style.display = 'block';
+    }
+
+    function renderAttrAcHint(name) {
+        const entry = attributeSuggestCache.find(e => e.name.toLowerCase() === name.trim().toLowerCase());
+        attrAutocomplete.innerHTML = '';
+        const row = document.createElement('div');
+        row.style.cssText = 'padding:6px 10px; color:#666;';
+        if (!entry) {
+            row.textContent = `Атрибут «${name}» не встречается среди текущих карточек`;
+            row.style.color = '#b26a00';
+        } else if (entry.static) {
+            row.textContent = entry.hint || `@${entry.name}`;
+        } else if (entry.hint) {
+            row.textContent = (entry.kind.endsWith('text') ? 'Например: ' : 'Диапазон: ') + entry.hint;
+        } else {
+            row.textContent = `@${entry.name} — значения не найдены среди текущих карточек`;
+        }
+        attrAutocomplete.appendChild(row);
+        attrAutocomplete.style.display = 'block';
+    }
+
+    function selectAttrAcItem(entry) {
+        const value = searchInput.value;
+        const before = value.slice(0, attrAcNameStart);
+        const afterCursorIdx = searchInput.selectionStart ?? value.length;
+        const after = value.slice(afterCursorIdx);
+        const insertion = '@' + entry.name + '(';
+        searchInput.value = before + insertion + after;
+        const newPos = (before + insertion).length;
+        searchInput.focus();
+        searchInput.setSelectionRange(newPos, newPos);
+        hideAttrAutocomplete();
+        // Единое событие 'input' обновит и обычную фильтрацию, и подсказку
+        // под новым контекстом (мы теперь внутри скобок) — оба обработчика
+        // уже подписаны на этот же событие, повторный вызов не нужен.
+        searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    // Пересчитывает ТОЛЬКО отображение подсказки под текущим положением
+    // курсора — без обращения к карточкам страницы (все данные уже в
+    // attributeSuggestCache). Вызывается на каждый ввод символа — это
+    // дёшево (перебор кэша из нескольких десятков атрибутов максимум).
+    function refreshAttributeAutocompleteUi() {
+        if (document.activeElement !== searchInput) { hideAttrAutocomplete(); return; }
+        const pos = searchInput.selectionStart ?? searchInput.value.length;
+        const ctx = getAttrCursorContext(searchInput.value, pos);
+        if (ctx.mode === 'name') {
+            const prefix = ctx.prefix.toLowerCase();
+            attrAcNameStart = ctx.start;
+            attrAcMode = 'name';
+            const starts = attributeSuggestCache.filter(e => e.name.toLowerCase().startsWith(prefix));
+            const includes = attributeSuggestCache.filter(e => !e.name.toLowerCase().startsWith(prefix) && e.name.toLowerCase().includes(prefix));
+            attrAcItems = prefix ? [...starts, ...includes].slice(0, 10) : attributeSuggestCache.slice(0, 10);
+            attrAcHighlight = -1;
+            renderAttrAcNameList(attrAcItems);
+        } else if (ctx.mode === 'value') {
+            attrAcMode = 'value';
+            attrAcItems = [];
+            renderAttrAcHint(ctx.name);
+        } else {
+            hideAttrAutocomplete();
+        }
+    }
+
+    searchInput.addEventListener('input', refreshAttributeAutocompleteUi);
+    searchInput.addEventListener('click', refreshAttributeAutocompleteUi);
+    searchInput.addEventListener('focus', refreshAttributeAutocompleteUi);
+    searchInput.addEventListener('blur', () => {
+        // Небольшая задержка, чтобы mousedown по варианту в списке успел
+        // сработать раньше, чем скроется сам список.
+        setTimeout(() => { if (document.activeElement !== searchInput) hideAttrAutocomplete(); }, 120);
+    });
+    searchInput.addEventListener('keydown', (e) => {
+        if (attrAcMode !== 'name' || !attrAcItems.length) {
+            if (e.key === 'Escape') hideAttrAutocomplete();
+            return;
+        }
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            attrAcHighlight = (attrAcHighlight + 1) % attrAcItems.length;
+            renderAttrAcNameList(attrAcItems);
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            attrAcHighlight = (attrAcHighlight - 1 + attrAcItems.length) % attrAcItems.length;
+            renderAttrAcNameList(attrAcItems);
+        } else if (e.key === 'Enter' || e.key === 'Tab') {
+            const pick = attrAcItems[attrAcHighlight >= 0 ? attrAcHighlight : 0];
+            if (pick) { e.preventDefault(); selectAttrAcItem(pick); }
+        } else if (e.key === 'Escape') {
+            hideAttrAutocomplete();
+        }
+    });
 
     const clearBtn = document.createElement('button');
     clearBtn.textContent = '✕';
@@ -5420,7 +5615,7 @@ function createSortedProductsPopup(mode = 'asc') {
         }
     });
 
-    searchRow.appendChild(searchInput);
+    searchRow.appendChild(searchInputWrap);
 
     // Кнопка «Применить фильтры» — видна только в ручном режиме
     const applyFiltersBtn = document.createElement('button');
@@ -5781,6 +5976,76 @@ function createSortedProductsPopup(mode = 'asc') {
             deliveryMin.placeholder = formatDateToString(Math.min(...deliveryVals));
             deliveryMax.placeholder = formatDateToString(Math.max(...deliveryVals));
         }
+
+        // ── Кэш подсказок для автодополнения @атрибутов в поисковой строке ──
+        // Считается один раз здесь (там же, где и остальные плейсхолдеры —
+        // то есть при обновлении набора карточек), а не на каждое нажатие
+        // клавиши в поле поиска. Строка поиска только читает готовый кэш.
+        rebuildAttributeSuggestCache(tiles, { priceVals, unitVals, ratingVals, reviewsVals, deliveryVals });
+    }
+
+    // Список «основных» атрибутов, доступных через @имя(...) — их можно
+    // ввести и в отдельные поля фильтра, но эти алиасы тоже нужно предлагать.
+    const PRIMARY_ATTR_HINTS = [
+        { name: 'название', kind: 'primary-text', staticHint: 'обычный текстовый поиск, например @название(корм*)' },
+        { name: 'цена', kind: 'primary-number', vals: 'priceVals', unit: '₽' },
+        { name: 'цена/ед.', kind: 'primary-number', vals: 'unitVals' },
+        { name: 'рейтинг', kind: 'primary-number', vals: 'ratingVals' },
+        { name: 'отзывы', kind: 'primary-number', vals: 'reviewsVals' },
+        { name: 'доставка', kind: 'primary-date', vals: 'deliveryVals' },
+    ];
+
+    let attributeSuggestCache = [];
+
+    function rebuildAttributeSuggestCache(tiles, primaryVals) {
+        const entries = [];
+
+        for (const def of PRIMARY_ATTR_HINTS) {
+            if (def.kind === 'primary-number') {
+                const vals = primaryVals[def.vals] || [];
+                if (!vals.length) { entries.push({ name: def.name, kind: def.kind, hint: null }); continue; }
+                const d = def.name === 'цена/ед.' ? getUnitPriceDecimalsForPriority() : (def.name === 'рейтинг' ? undefined : 0);
+                const min = Math.min(...vals), max = Math.max(...vals);
+                const fmt = v => d != null ? v.toFixed(d) : String(v);
+                entries.push({ name: def.name, kind: def.kind, hint: `${fmt(min)} – ${fmt(max)}` });
+            } else if (def.kind === 'primary-date') {
+                const vals = primaryVals[def.vals] || [];
+                if (!vals.length) { entries.push({ name: def.name, kind: def.kind, hint: null }); continue; }
+                entries.push({ name: def.name, kind: def.kind, hint: `${formatDateToString(Math.min(...vals))} – ${formatDateToString(Math.max(...vals))}` });
+            } else {
+                entries.push({ name: def.name, kind: def.kind, hint: def.staticHint || null, static: true });
+            }
+        }
+
+        // Настраиваемые (дополнительные) атрибуты — те же данные, что уже
+        // используются панелью «Доп. атрибуты и величины» ниже.
+        let extraDefs = [];
+        try { extraDefs = getExtraDefinitions(tiles); } catch { extraDefs = []; }
+        for (const def of extraDefs) {
+            const name = def.name;
+            if (!name) continue;
+            let hint = null;
+            if (def.kind === 'quantity') {
+                const nums = def.values.map(parseExtraNumber).filter(v => v != null);
+                if (nums.length) {
+                    const min = Math.min(...nums), max = Math.max(...nums);
+                    hint = `${min}${def.unit ? ' ' + def.unit : ''} – ${max}${def.unit ? ' ' + def.unit : ''}`;
+                }
+            } else {
+                const freq = new Map();
+                for (const raw of def.values) {
+                    for (const v of String(raw).split(' | ').map(s => s.trim()).filter(Boolean)) {
+                        freq.set(v, (freq.get(v) || 0) + 1);
+                    }
+                }
+                const top = [...freq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([v]) => v);
+                if (top.length) hint = top.join(', ') + (freq.size > top.length ? ', …' : '');
+            }
+            entries.push({ name, kind: def.kind === 'quantity' ? 'extra-quantity' : 'extra-text', hint });
+        }
+
+        attributeSuggestCache = entries;
+        refreshAttributeAutocompleteUi();
     }
 
     // ── Кнопка «Сбросить всё» ──
