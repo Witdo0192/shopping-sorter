@@ -3158,57 +3158,6 @@ function pickerGetPath(el, root) {
     return arr;
 }
 
-function pickerEnsureIsolationStyles() {
-    if (document.getElementById('ss-picker-isolation-styles')) return;
-    const style = document.createElement('style');
-    style.id = 'ss-picker-isolation-styles';
-    style.textContent = `
-        /* UI расширения не должна зависеть от светлой/тёмной темы сайта. */
-        #ss-picker-panel, #ss-picker-choice {
-            color: #263238 !important;
-            background: #fff !important;
-            color-scheme: light !important;
-        }
-        #ss-picker-panel *, #ss-picker-choice * {
-            box-sizing: border-box !important;
-            font-family: sans-serif !important;
-        }
-        #ss-picker-panel div, #ss-picker-panel span, #ss-picker-panel label,
-        #ss-picker-panel p, #ss-picker-panel code, #ss-picker-panel small,
-        #ss-picker-choice div, #ss-picker-choice span, #ss-picker-choice label,
-        #ss-picker-choice p, #ss-picker-choice code, #ss-picker-choice small {
-            color: #263238 !important;
-        }
-        #ss-picker-panel button, #ss-picker-panel input, #ss-picker-panel textarea,
-        #ss-picker-panel select, #ss-picker-choice button, #ss-picker-choice input,
-        #ss-picker-choice textarea, #ss-picker-choice select {
-            color: #263238 !important;
-            background-color: #fff !important;
-            color-scheme: light !important;
-        }
-        #ss-picker-panel textarea, #ss-picker-panel input,
-        #ss-picker-choice textarea, #ss-picker-choice input {
-            -webkit-text-fill-color: #263238 !important;
-        }
-        #ss-picker-panel ::placeholder, #ss-picker-choice ::placeholder {
-            color: #78909c !important;
-            opacity: 1 !important;
-            -webkit-text-fill-color: #78909c !important;
-        }
-        #ss-picker-panel .ss-picker-header, #ss-picker-panel .ss-picker-header *,
-        #ss-picker-choice .ss-picker-choice-header, #ss-picker-choice .ss-picker-choice-header * {
-            color: #fff !important;
-        }
-        #ss-picker-panel a, #ss-picker-choice a {
-            color: #1565c0 !important;
-        }
-        #ss-picker-panel code, #ss-picker-choice code {
-            background: transparent !important;
-        }
-    `;
-    (document.head || document.documentElement).appendChild(style);
-}
-
 function pickerRemoveChoice() {
     const el = document.getElementById('ss-picker-choice');
     el?._pickerChoiceCleanup?.();
@@ -3234,7 +3183,6 @@ function pickerHideTreeHover() {
 }
 
 function pickerShowChoice({ field, clickedEl, tileRoot, candidates, initialCandidates, onChoose, onAbort }) {
-    pickerEnsureIsolationStyles();
     pickerRemoveChoice();
     const box = document.createElement('div');
     box.id = 'ss-picker-choice';
@@ -3243,7 +3191,6 @@ function pickerShowChoice({ field, clickedEl, tileRoot, candidates, initialCandi
         display:flex;flex-direction:column;overflow:hidden;`;
 
     const head = document.createElement('div');
-    head.className = 'ss-picker-choice-header';
     head.style.cssText = 'padding:12px 14px;background:#263238;color:#fff;display:flex;align-items:center;gap:10px;cursor:move;user-select:none;';
     head.innerHTML = `<span style="font-size:18px">🧩</span><div style="flex:1"><div style="font-weight:700;font-size:13px">Выберите элемент и селектор</div><div style="font-size:10px;opacity:.72">${tileRoot ? 'Наведите — подсветится на странице. Кликните — покажет варианты селекторов' : 'Можно подняться по дереву от случайно попавшего во вложенный тег'}</div></div>`;
     const x = document.createElement('button'); x.textContent = '✕';
@@ -3424,7 +3371,6 @@ function pickerShowChoice({ field, clickedEl, tileRoot, candidates, initialCandi
 
 // ── панель ──
 function openSelectorPickerPanel(hooks) {
-    pickerEnsureIsolationStyles();
     document.getElementById('ss-picker-panel')?.remove();
     _pickerActiveHighlights.clear();
     pickerClearHighlightBoxes();
@@ -3451,7 +3397,6 @@ function openSelectorPickerPanel(hooks) {
         z-index:2147483647;font-family:sans-serif;font-size:12px;color:#333;display:flex;flex-direction:column;`;
 
     const header = document.createElement('div');
-    header.className = 'ss-picker-header';
     header.style.cssText = `padding:12px 14px;background:#263238;color:#fff;border-radius:12px 12px 0 0;
         display:flex;align-items:center;gap:8px;cursor:move;flex-shrink:0;`;
     header.innerHTML = `<span style="font-size:15px">🎯</span><div style="flex:1;min-width:0">
@@ -5370,6 +5315,9 @@ function createSortedProductsPopup(mode = 'asc') {
   @цвет("тёмно синий")
   @вес({1-2})
   @бренд(!apple !samsung (xiaomi|honor) обязательно)
+  @атрибут() — атрибут присутствует
+  @атрибут(!) — атрибут отсутствует
+  @атрибут(!запрос) — атрибут не содержит запрос
   • область атрибута всегда ограничена скобками: @имя(...)
   • ! внутри скобок исключает значение только для этого атрибута
   • @атрибут(...) можно сочетать с названием и другими атрибутами

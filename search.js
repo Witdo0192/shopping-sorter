@@ -192,8 +192,11 @@ function parseSearchQuery(searchQuery) {
 
         // Атрибут имеет строго ограниченную область запроса:
         // @имя_атрибута(поисковый запрос)
+        // @имя_атрибута() — атрибут присутствует
+        // @имя_атрибута(!) — атрибут отсутствует
+        // @имя_атрибута(!запрос) — атрибут не содержит запрос
         // Внутри скобок используется тот же синтаксис, включая !, (), |, "", {}, *, ?.
-        if (!exclude && s[i] === '@') {
+        if (s[i] === '@') {
             let j = i + 1;
             while (j < s.length && /[\p{L}\p{N}_-]/u.test(s[j])) j++;
             const name = s.slice(i + 1, j).trim();
@@ -201,10 +204,25 @@ function parseSearchQuery(searchQuery) {
                 const pe = findMatchingParen(s, j);
                 if (pe !== -1) {
                     const innerText = s.slice(j + 1, pe).trim();
+                    let presence = null;
+                    let innerTokens = [];
+                    if (innerText === '') {
+                        // Пустые скобки: атрибут должен присутствовать.
+                        presence = 'exists';
+                    } else if (innerText === '!') {
+                        // Одинокий !: атрибут должен отсутствовать.
+                        presence = 'missing';
+                    } else {
+                        // ! внутри запроса остаётся обычным отрицанием значения:
+                        // @атрибут(!32) — атрибут не содержит 32.
+                        innerTokens = parseSearchQuery(innerText);
+                    }
                     tokens.push({
                         type: 'field',
                         name,
-                        innerTokens: parseSearchQuery(innerText)
+                        presence,
+                        exclude,
+                        innerTokens
                     });
                     i = pe + 1;
                     continue;
@@ -282,15 +300,33 @@ function matchesTileSearchTokens(tile, tokens) {
     const title = getTileTitle?.(tile) || '';
     return tokens.every(token => {
         if (token.type === 'field') {
-            const extra = getExtraTileAttributes?.(tile) || {};
-            const values = Object.entries(extra)
-                .filter(([name]) => String(name).trim().toLowerCase() === String(token.name).trim().toLowerCase())
-                .flatMap(([, value]) => Array.isArray(value) ? value : [value])
-                .filter(v => v != null && String(v).trim() !== '');
+            const profile = getSelectorProfileForTile?.(tile);
+            const targetName = String(token.name).trim().toLowerCase();
+            const items = (profile?.extras || []).filter(item =>
+                String(item?.name || '').trim().toLowerCase() === targetName
+            );
+            const found = items.some(item => {
+                const selector = item?.selector;
+                if (!selector) return false;
+                try {
+                    return findAllWithinTileOrSelf?.(tile, selector)?.length > 0;
+                } catch {
+                    return false;
+                }
+            });
+
+            if (token.presence === 'exists') return token.exclude ? !found : found;
+            if (token.presence === 'missing') return token.exclude ? found : !found;
+
             // У дополнительного атрибута может быть несколько элементов/значений.
             // Условие атрибута выполняется по всему набору значений карточки.
+            const extra = getExtraTileAttributes?.(tile) || {};
+            const values = Object.entries(extra)
+                .filter(([name]) => String(name).trim().toLowerCase() === targetName)
+                .flatMap(([, value]) => Array.isArray(value) ? value : [value])
+                .filter(v => v != null && String(v).trim() !== '');
             const fieldText = values.join(' | ');
-            return matchesQueryTokens(fieldText, token.innerTokens);
+            return token.exclude ? !matchesQueryTokens(fieldText, token.innerTokens) : matchesQueryTokens(fieldText, token.innerTokens);
         }
         const matched = matchesToken(title, token);
         return token.exclude ? !matched : matched;
