@@ -4603,8 +4603,7 @@ function createSortedProductsPopup(mode = 'asc') {
             tabSaved.style.border = '1px solid #ddd';
             // обновляем счётчик под текущий список поиска
             const arrow = currentMode.includes('desc') ? '↓' : '↑';
-            const label = getSortModeLabel(currentMode);
-            counter.textContent = `${currentTiles.length}/${seenTiles.size} шт. · ${label} ${arrow}`;
+            renderCounterLabel(currentTiles.length, seenTiles.size, currentMode, arrow);
             updateTypeCounts();
             updatePricePlaceholders([...seenTiles.values()]);
         } else {
@@ -5293,13 +5292,23 @@ function createSortedProductsPopup(mode = 'asc') {
     const searchInputWrap = document.createElement('div');
     searchInputWrap.style.cssText = 'position:relative; flex:1; display:flex;';
 
-    const searchInput = document.createElement('input');
-    searchInput.type = 'text';
-    searchInput.placeholder = '🔍 Например: корм @цена({500-1000}) @рейтинг({4.5-5}) @доставка(30.08)';
+    const searchInput = document.createElement('textarea');
+    searchInput.rows = 1;
+    searchInput.placeholder = '🔍 Например: корм @цена({500-1000}) @рейтинг({4.5-5}) @сортировка(цена, возр)';
     searchInput.style.cssText = `
-        flex: 1; padding: 8px 12px; border: 1px solid #ddd;
-        border-radius: 6px; font-size: 14px; outline: none;
+        flex:1; min-width:0; min-height:38px; max-height:120px;
+        padding:8px 12px; border:1px solid #ddd; border-radius:6px;
+        font:14px sans-serif; line-height:20px; outline:none; resize:none;
+        overflow-x:hidden; overflow-y:hidden; box-sizing:border-box;
     `;
+    function autoResizeSearchInput() {
+        const maxHeight = 120;
+        searchInput.style.height = 'auto';
+        const h = Math.min(Math.max(searchInput.scrollHeight, 38), maxHeight);
+        searchInput.style.height = h + 'px';
+        searchInput.style.overflowY = searchInput.scrollHeight > maxHeight ? 'auto' : 'hidden';
+    }
+    searchInput.addEventListener('input', autoResizeSearchInput);
     searchInputWrap.appendChild(searchInput);
 
     // ── Автодополнение @атрибутов и подсказки диапазонов ──
@@ -5401,6 +5410,16 @@ function createSortedProductsPopup(mode = 'asc') {
     }
 
     function renderAttrAcHint(name) {
+        // @сортировка — специальная DSL-команда, а не атрибут карточки.
+        if (name.trim().toLowerCase() === 'сортировка') {
+            attrAutocomplete.innerHTML = '';
+            const row = document.createElement('div');
+            row.style.cssText = 'padding:6px 10px; color:#666;';
+            row.textContent = 'Сортировка: @сортировка(поле, возр/убыв) · для текста также а-я / я-а';
+            attrAutocomplete.appendChild(row);
+            attrAutocomplete.style.display = 'block';
+            return;
+        }
         const entry = attributeSuggestCache.find(e => e.name.toLowerCase() === name.trim().toLowerCase());
         attrAutocomplete.innerHTML = '';
         const row = document.createElement('div');
@@ -5424,7 +5443,26 @@ function createSortedProductsPopup(mode = 'asc') {
         const before = value.slice(0, attrAcNameStart);
         const afterCursorIdx = searchInput.selectionStart ?? value.length;
         const after = value.slice(afterCursorIdx);
-        const insertion = '@' + entry.name + '(';
+        let insertion;
+        if (entry.sortStage === 'field') insertion = entry.name + ', ';
+        else if (entry.sortStage === 'direction') insertion = entry.name + ')';
+        else insertion = '@' + entry.name + '(';
+        // Для выбора поля сортировки заменяем только текущую часть после '('.
+        if (entry.sortStage) {
+            const cursor = afterCursorIdx;
+            const query = value.slice(0, cursor);
+            const open = query.lastIndexOf('(');
+            const comma = query.lastIndexOf(',');
+            const start = entry.sortStage === 'field' ? open + 1 : comma + 1;
+            const prefixBefore = value.slice(0, start);
+            searchInput.value = prefixBefore + insertion + after;
+            const newPos = (prefixBefore + insertion).length;
+            searchInput.focus();
+            searchInput.setSelectionRange(newPos, newPos);
+            hideAttrAutocomplete();
+            searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+            return;
+        }
         searchInput.value = before + insertion + after;
         const newPos = (before + insertion).length;
         searchInput.focus();
@@ -5448,15 +5486,59 @@ function createSortedProductsPopup(mode = 'asc') {
             const prefix = ctx.prefix.toLowerCase();
             attrAcNameStart = ctx.start;
             attrAcMode = 'name';
-            const starts = attributeSuggestCache.filter(e => e.name.toLowerCase().startsWith(prefix));
-            const includes = attributeSuggestCache.filter(e => !e.name.toLowerCase().startsWith(prefix) && e.name.toLowerCase().includes(prefix));
-            attrAcItems = prefix ? [...starts, ...includes].slice(0, 10) : attributeSuggestCache.slice(0, 10);
+            // Специальные DSL-команды участвуют в том же автодополнении,
+            // но не зависят от наличия одноимённого атрибута в карточках.
+            const specialEntries = [{
+                name: 'сортировка',
+                kind: 'special-sort',
+                hint: 'поле, возр/убыв · текст: а-я/я-а'
+            }];
+            const allEntries = [...specialEntries, ...attributeSuggestCache];
+            const starts = allEntries.filter(e => e.name.toLowerCase().startsWith(prefix));
+            const includes = allEntries.filter(e => !e.name.toLowerCase().startsWith(prefix) && e.name.toLowerCase().includes(prefix));
+            attrAcItems = prefix ? [...starts, ...includes].slice(0, 10) : allEntries.slice(0, 10);
             attrAcHighlight = -1;
             renderAttrAcNameList(attrAcItems);
         } else if (ctx.mode === 'value') {
-            attrAcMode = 'value';
-            attrAcItems = [];
-            renderAttrAcHint(ctx.name);
+            // Контекстное автодополнение внутри @сортировка(...).
+            // Сначала предлагаем поля, после запятой — допустимые направления.
+            if (String(ctx.name || '').trim().toLowerCase() === 'сортировка') {
+                const beforeCursor = searchInput.value.slice(0, pos);
+                const open = beforeCursor.lastIndexOf('@сортировка');
+                const inside = open >= 0 ? beforeCursor.slice(beforeCursor.indexOf('(', open) + 1) : '';
+                const parts = inside.split(',');
+                const builtins = [
+                    {name:'цена', hint:'число'}, {name:'цена/ед.', hint:'число'},
+                    {name:'рейтинг', hint:'число'}, {name:'отзывы', hint:'число'},
+                    {name:'доставка', hint:'дата'}, {name:'название', hint:'текст'}
+                ];
+                if (parts.length <= 1) {
+                    const prefix = (parts[0] || '').trim().toLowerCase();
+                    const seen = new Set();
+                    const fields = [...builtins, ...attributeSuggestCache].filter(e => {
+                        const key = String(e.name).toLowerCase();
+                        if (seen.has(key)) return false;
+                        seen.add(key);
+                        return !prefix || key.includes(prefix);
+                    }).slice(0, 12).map(e => ({...e, sortStage:'field'}));
+                    attrAcMode = 'sort'; attrAcItems = fields; attrAcHighlight = -1;
+                    renderAttrAcNameList(fields);
+                } else {
+                    const prefix = (parts[parts.length - 1] || '').trim().toLowerCase();
+                    const dirs = [
+                        {name:'возр', hint:'по возрастанию', sortStage:'direction'},
+                        {name:'убыв', hint:'по убыванию', sortStage:'direction'},
+                        {name:'а-я', hint:'по алфавиту', sortStage:'direction'},
+                        {name:'я-а', hint:'обратный алфавит', sortStage:'direction'}
+                    ].filter(e => !prefix || e.name.startsWith(prefix));
+                    attrAcMode = 'sort'; attrAcItems = dirs; attrAcHighlight = -1;
+                    renderAttrAcNameList(dirs);
+                }
+            } else {
+                attrAcMode = 'value';
+                attrAcItems = [];
+                renderAttrAcHint(ctx.name);
+            }
         } else {
             hideAttrAutocomplete();
         }
@@ -5471,7 +5553,7 @@ function createSortedProductsPopup(mode = 'asc') {
         setTimeout(() => { if (document.activeElement !== searchInput) hideAttrAutocomplete(); }, 120);
     });
     searchInput.addEventListener('keydown', (e) => {
-        if (attrAcMode !== 'name' || !attrAcItems.length) {
+        if ((attrAcMode !== 'name' && attrAcMode !== 'sort') || !attrAcItems.length) {
             if (e.key === 'Escape') hideAttrAutocomplete();
             return;
         }
@@ -5834,6 +5916,33 @@ function createSortedProductsPopup(mode = 'asc') {
     priceRow.appendChild(priceUnitMax);
     priceRow.appendChild(unitPrioritySelect);
 
+    // Компактный вид селектора величины, когда он временно живёт внутри
+    // счётчика (см. renderCounterLabel) — тот же элемент, просто другое место в DOM.
+
+    // Обновляет текст счётчика карточек. Когда активна сортировка по
+    // «цена/ед.» (режим 'per-gram*'), сам селектор приоритета величины
+    // (⚖️ Авто/Вес/Объём/…) переносится внутрь счётчика вместо статичной
+    // подписи — это ОДИН И ТОТ ЖЕ элемент (просто перемещается по DOM),
+    // поэтому его обработчик 'change' и текущее значение не теряются.
+    // В остальных режимах селектор возвращается на своё место в строке
+    // фильтра цены/ед.
+    function renderCounterLabel(count, total, mode, arrow) {
+        counter.replaceChildren();
+        if (String(mode).startsWith('per-gram')) {
+            counter.appendChild(document.createTextNode(`${count}/${total} шт. · ⚖️ `));
+            unitPrioritySelect.style.verticalAlign = 'middle';
+            unitPrioritySelect.style.margin = '0 2px';
+            counter.appendChild(unitPrioritySelect);
+            counter.appendChild(document.createTextNode(` ${arrow}`));
+        } else {
+            if (unitPrioritySelect.parentElement !== priceRow) {
+                priceRow.appendChild(unitPrioritySelect);
+            }
+            const label = getSortModeLabel(mode);
+            counter.appendChild(document.createTextNode(`${count}/${total} шт. · ${label} ${arrow}`));
+        }
+    }
+
     // ── Вторая строка фильтров: рейтинг и отзывы ──
     const rangeRow2 = document.createElement('div');
     rangeRow2.style.cssText = 'display:flex; gap:12px; align-items:center; flex-wrap:wrap;';
@@ -6108,13 +6217,32 @@ function createSortedProductsPopup(mode = 'asc') {
     });
     sortRow.appendChild(resetFiltersBtn);
 
+    // Компактный общий сворачиваемый контейнер для всех быстрых фильтров и сортировки.
+    const filtersPanel = document.createElement('div');
+    filtersPanel.style.cssText = 'display:flex; flex-direction:column; gap:8px; padding:7px 9px; border:1px solid #d8dee6; border-radius:8px; background:#fbfcfd;';
+    const filtersToggle = document.createElement('div');
+    filtersToggle.style.cssText = 'font-size:12px; font-weight:700; color:#546e7a; cursor:pointer; user-select:none; min-height:20px; line-height:20px;';
+    const filtersBody = document.createElement('div');
+    filtersBody.style.cssText = 'display:none; flex-direction:column; gap:8px;';
+    let filtersPanelOpen = false;
+    function setFiltersPanelOpen(open) {
+        filtersPanelOpen = !!open;
+        filtersToggle.textContent = (filtersPanelOpen ? '▼' : '▶') + ' ⚙ Фильтры и сортировка';
+        filtersBody.style.display = filtersPanelOpen ? 'flex' : 'none';
+    }
+    filtersToggle.addEventListener('click', () => setFiltersPanelOpen(!filtersPanelOpen));
+    filtersBody.appendChild(sortRow);
+    filtersBody.appendChild(typeRow);
+    filtersBody.appendChild(priceRow);
+    filtersBody.appendChild(rangeRow2);
+    filtersBody.appendChild(extraControls);
+    filtersPanel.appendChild(filtersToggle);
+    filtersPanel.appendChild(filtersBody);
+    setFiltersPanelOpen(false);
+
     header.appendChild(topRow);
-    header.appendChild(sortRow);
     header.appendChild(searchRow);
-    header.appendChild(typeRow);
-    header.appendChild(priceRow);
-    header.appendChild(rangeRow2);
-    header.appendChild(extraControls);
+    header.appendChild(filtersPanel);
 
     // ─── Панель выделения ──────────────────────────────────────────────────────────
     const selectionPanel = document.createElement('div');
@@ -7122,8 +7250,7 @@ function createSortedProductsPopup(mode = 'asc') {
         updatePricePlaceholders([...savedTileMap.values()]);
         updateDebugVisibility();
         const arrow = currentMode.includes('desc') ? '↓' : '↑';
-        const label = getSortModeLabel(currentMode);
-        counter.textContent = `${tiles.length}/${savedTileMap.size} шт. · ${label} ${arrow}`;
+        renderCounterLabel(tiles.length, savedTileMap.size, currentMode, arrow);
 
         currentSavedTiles = tiles;
 
@@ -7820,11 +7947,69 @@ function createSortedProductsPopup(mode = 'asc') {
 
     // ─── Фильтрация и сортировка ───────────────────────────────────────────────
 
+    // @сортировка(поле, направление) — специальная часть DSL, не участвующая в фильтрации.
+    // Поддерживаются: возр/убыв, asc/desc, а-я/я-а и старые ↑/↓ как алиасы.
+    function parseSortRulesFromQuery(query) {
+        const rules = [];
+        const re = /@сортировка\s*\(([^()]*)\)/giu;
+        let m;
+        while ((m = re.exec(String(query || ''))) !== null) {
+            const parts = m[1].split(',').map(x => x.trim()).filter(Boolean);
+            const field = parts[0] || '';
+            const rawDir = (parts[1] || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, '');
+            let direction = null;
+            if (['возр','возрастание','повозрастанию','asc','а-я','ая','↑'].includes(rawDir)) direction = 'asc';
+            if (['убыв','убывание','поубыванию','desc','я-а','яа','↓'].includes(rawDir)) direction = 'desc';
+            if (field) rules.push({ field, direction });
+        }
+        return rules;
+    }
+    function stripSortRulesFromQuery(query) {
+        return String(query || '').replace(/@сортировка\s*\([^()]*\)/giu, ' ').replace(/\s+/g, ' ').trim();
+    }
+    function normalizeSortFieldName(name) {
+        return String(name || '').trim().toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ');
+    }
+    function getDslSortFieldValue(tile, field) {
+        const n = normalizeSortFieldName(field);
+        if (['цена','price'].includes(n)) return { type:'number', value:getPrice(tile), missing:getPrice(tile) >= 99999999, defaultDir:'asc' };
+        if (['цена/ед.','цена/ед','цена за ед.','цена за единицу','price/unit'].includes(n)) {
+            const v=getPricePerUnit(tile); return { type:'number', value:v?.value ?? null, missing:!v, defaultDir:'asc' };
+        }
+        if (['рейтинг','rating'].includes(n)) { const v=getRating(tile); return { type:'number', value:v, missing:v==null, defaultDir:'desc' }; }
+        if (['отзывы','отзыв','reviews'].includes(n)) { const v=getReviewsCount(tile); return { type:'number', value:v, missing:v==null, defaultDir:'desc' }; }
+        if (['доставка','дата','delivery'].includes(n)) { const v=getDeliveryDate(tile); return { type:'date', value:v, missing:v==null, defaultDir:'asc' }; }
+        if (['название','товар','name','title'].includes(n)) { const v=String(tile?.querySelector?.('a')?.textContent || tile?.textContent || '').trim(); return { type:'text', value:v, missing:!v, defaultDir:'asc' }; }
+        const defs=getExtraDefinitions([tile]);
+        const def=defs.find(x=>normalizeSortFieldName(x.name)===n);
+        if (!def) return { type:'text', value:null, missing:true, defaultDir:'asc' };
+        if (def.kind === 'quantity') { const v=getExtraNumericValue(tile, def.name); return { type:'number', value:v, missing:v==null, defaultDir:'asc' }; }
+        const attrs=getExtraTileAttributes(tile);
+        const key=Object.keys(attrs).find(k=>normalizeSortFieldName(k)===n);
+        const v=key ? String(attrs[key]).trim() : '';
+        return { type:'text', value:v, missing:!v, defaultDir:'asc' };
+    }
+    const dslTextCollator = new Intl.Collator('ru', { numeric:true, sensitivity:'base' });
+    function compareByDslSortRules(a, b, rules) {
+        for (const rule of rules) {
+            const av=getDslSortFieldValue(a, rule.field), bv=getDslSortFieldValue(b, rule.field);
+            const dir=rule.direction || av.defaultDir || bv.defaultDir || 'asc';
+            if (av.missing && !bv.missing) return 1;
+            if (!av.missing && bv.missing) return -1;
+            if (av.missing && bv.missing) continue;
+            let diff = av.type === 'text' || bv.type === 'text' ? dslTextCollator.compare(String(av.value), String(bv.value)) : av.value - bv.value;
+            if (diff !== 0) return dir === 'desc' ? -diff : diff;
+        }
+        return 0;
+    }
+
     function getFilteredAndSorted(searchQuery, sourceTiles = null) {
         let tiles = sourceTiles ? [...sourceTiles] : [...seenTiles.values()];
 
-        if (searchQuery.trim()) {
-            const tokens = parseSearchQuery(searchQuery);
+        const sortRules = parseSortRulesFromQuery(searchQuery);
+        const filterQuery = stripSortRulesFromQuery(searchQuery);
+        if (filterQuery) {
+            const tokens = parseSearchQuery(filterQuery);
             tiles = tiles.filter(tile => matchesTileSearchTokens(tile, tokens));
         }
 
@@ -7839,6 +8024,7 @@ function createSortedProductsPopup(mode = 'asc') {
         });
 
         tiles.sort((a, b) => {
+            if (sortRules.length) return compareByDslSortRules(a, b, sortRules);
             const isPerUnit = currentMode.includes('per-gram');
             const isReviews = currentMode.startsWith('reviews');
             const isRating = currentMode.startsWith('rating');
@@ -7960,8 +8146,9 @@ function createSortedProductsPopup(mode = 'asc') {
     function updateTypeCounts(tilesOverride) {
         let allFiltered = tilesOverride ? [...tilesOverride] : [...seenTiles.values()];
 
-        if (searchInput.value.trim()) {
-            const tokens = parseSearchQuery(searchInput.value);
+        const countFilterQuery = stripSortRulesFromQuery(searchInput.value);
+        if (countFilterQuery) {
+            const tokens = parseSearchQuery(countFilterQuery);
             allFiltered = allFiltered.filter(tile => matchesTileSearchTokens(tile, tokens));
         }
 
@@ -8118,8 +8305,7 @@ function createSortedProductsPopup(mode = 'asc') {
                 // Обновляем счётчик — считаем реально отрисованные карточки
                 const visibleCount = productsContainer.querySelectorAll('[data-tile-key]').length;
                 const arrow2 = currentMode.includes('desc') ? '↓' : '↑';
-                const label2 = getSortModeLabel(currentMode);
-                counter.textContent = `${visibleCount}/${seenTiles.size} шт. · ${label2} ${arrow2}`;
+                renderCounterLabel(visibleCount, seenTiles.size, currentMode, arrow2);
             }
 
             // используем кэш если есть — группы стабильны
@@ -8362,8 +8548,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
         refreshSavedKeysCache(); // расставляем значки 🔖 сразу после рендера
         const arrow = currentMode.includes('desc') ? '↓' : '↑';
-        const label = getSortModeLabel(currentMode);
-        counter.textContent = `${tiles.length}/${seenTiles.size} шт. · ${label} ${arrow}`;
+        renderCounterLabel(tiles.length, seenTiles.size, currentMode, arrow);
 
         updateTypeCounts();
         updatePricePlaceholders([...seenTiles.values()]);
