@@ -5327,7 +5327,9 @@ function createSortedProductsPopup(mode = 'asc') {
         box-sizing: border-box;
         scrollbar-width: auto;
         box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-        pointer-events: none;
+        pointer-events: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
     `;
     searchTooltip.textContent = `Спецсимволы:
   *  — любое кол-во символов     farm* → farmina, farmland
@@ -5387,8 +5389,22 @@ function createSortedProductsPopup(mode = 'asc') {
   !"({1-2} кг|{1000-2000} (гр|грамм|г))"`;
 
     hint.appendChild(searchTooltip);
-    hint.addEventListener('mouseenter', () => searchTooltip.style.display = 'block');
-    hint.addEventListener('mouseleave', () => searchTooltip.style.display = 'none');
+    let searchTooltipHideTimer = null;
+    const showSearchTooltip = () => {
+        if (searchTooltipHideTimer) { clearTimeout(searchTooltipHideTimer); searchTooltipHideTimer = null; }
+        searchTooltip.style.display = 'block';
+    };
+    const scheduleHideSearchTooltip = () => {
+        if (searchTooltipHideTimer) clearTimeout(searchTooltipHideTimer);
+        searchTooltipHideTimer = setTimeout(() => {
+            searchTooltip.style.display = 'none';
+            searchTooltipHideTimer = null;
+        }, 300);
+    };
+    hint.addEventListener('mouseenter', showSearchTooltip);
+    hint.addEventListener('mouseleave', scheduleHideSearchTooltip);
+    searchTooltip.addEventListener('mouseenter', showSearchTooltip);
+    searchTooltip.addEventListener('mouseleave', scheduleHideSearchTooltip);
 
     clearBtn.addEventListener('click', () => {
         searchInput.value = '';
