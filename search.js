@@ -179,6 +179,80 @@ function splitByPipe(str) {
     });
 }
 
+// ─── Диапазоны дат для полей-дат (@доставка / @дата) ──────────────────────────
+// Раньше диапазон вида {02.09-09.09.2026} по ошибке уходил в общий числовой
+// парсер диапазонов ({-?\d+(?:[.,]\d+)?}), который понимает только ОДНУ группу
+// цифр после точки — поэтому "9.09.2026" (две точки) вообще не распознавался
+// как число, а само сравнение шло не по датам, а по "ДД.ММ", притворяющемуся
+// десятичной дробью (02.09 → 2.09) — отсюда и работало только совпадение
+// месяцев без года. Здесь — отдельный, полноценный разбор дат.
+
+function isDateFieldName(name) {
+    try {
+        if (typeof normalizePrimarySearchFieldName === 'function') {
+            return normalizePrimarySearchFieldName(name) === 'delivery';
+        }
+    } catch (_) { /* content.js мог ещё не выполниться — используем локальный фоллбэк ниже */ }
+    const n = String(name || '').trim().toLowerCase().replace(/\s+/g, '');
+    return n === 'доставка' || n === 'дата' || n === 'delivery';
+}
+
+// Один "край" диапазона: 'ДД.ММ', 'ДД.ММ.ГГ(ГГ)' или '*' (открытая граница).
+function parseSingleDateToken(str) {
+    const s = String(str || '').trim();
+    if (s === '*') return { open: true };
+    const m = s.match(/^(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?$/);
+    if (!m) return null;
+    const day = parseInt(m[1], 10);
+    const month = parseInt(m[2], 10) - 1;
+    if (day < 1 || day > 31 || month < 0 || month > 11) return null;
+    let year = m[3] != null ? parseInt(m[3], 10) : null;
+    if (year != null && year < 100) year += 2000;
+    return { open: false, day, month, year };
+}
+
+// Собирает диапазон timestamp'ов из двух краёв с учётом наследования года
+// (год, заданный явно только на одной границе, применяется и к другой)
+// и открытых границ '*' (± бесконечность).
+function buildDateRangeTs(leftRaw, rightRaw) {
+    const left = parseSingleDateToken(leftRaw);
+    const right = parseSingleDateToken(rightRaw);
+    if (!left || !right) return null;
+    if (left.open && right.open) return null; // обе границы открыты — не диапазон
+
+    const currentYear = new Date().getFullYear();
+    const leftYear = left.open ? null : (left.year ?? right.year ?? currentYear);
+    const rightYear = right.open ? null : (right.year ?? left.year ?? currentYear);
+
+    const minTs = left.open ? -Infinity : new Date(leftYear, left.month, left.day, 0, 0, 0, 0).getTime();
+    const maxTs = right.open ? Infinity : new Date(rightYear, right.month, right.day, 23, 59, 59, 999).getTime();
+    if (!(minTs <= maxTs)) return null;
+    return { minTs, maxTs };
+}
+
+// Разбирает содержимое @доставка(...) целиком: одиночную дату или диапазон,
+// со скобками {...} или без них. Возвращает {minTs, maxTs} или null, если
+// это вообще не похоже на дату/диапазон дат (тогда используется обычный
+// текстовый разбор — на случай нестандартного использования поля).
+function tryParseDateFieldBody(rawBody) {
+    let body = String(rawBody || '').trim();
+    if (body.startsWith('{') && body.endsWith('}')) body = body.slice(1, -1).trim();
+    if (!body) return null;
+
+    const dashIdx = body.indexOf('-');
+    if (dashIdx === -1) {
+        // Одиночная дата — весь этот день целиком.
+        const d = parseSingleDateToken(body);
+        if (!d || d.open) return null;
+        const year = d.year ?? new Date().getFullYear();
+        return {
+            minTs: new Date(year, d.month, d.day, 0, 0, 0, 0).getTime(),
+            maxTs: new Date(year, d.month, d.day, 23, 59, 59, 999).getTime(),
+        };
+    }
+    return buildDateRangeTs(body.slice(0, dashIdx), body.slice(dashIdx + 1));
+}
+
 function parseSearchQuery(searchQuery) {
     const tokens = [];
     let i = 0;
@@ -209,12 +283,26 @@ function parseSearchQuery(searchQuery) {
                     const innerText = s.slice(j + 1, pe).trim();
                     let presence = null;
                     let innerTokens = [];
+                    let dateQuery = null;
                     if (innerText === '') {
                         // Пустые скобки: атрибут должен присутствовать.
                         presence = 'exists';
                     } else if (innerText === '!') {
                         // Одинокий !: атрибут должен отсутствовать.
                         presence = 'missing';
+                    } else if (isDateFieldName(name)) {
+                        // @доставка(...) / @дата(...) — отдельный разбор дат, а не общий
+                        // числовой/текстовый механизм (см. tryParseDateFieldBody выше).
+                        let dateExclude = false;
+                        let dateBody = innerText;
+                        if (dateBody.startsWith('!')) { dateExclude = true; dateBody = dateBody.slice(1).trim(); }
+                        const range = tryParseDateFieldBody(dateBody);
+                        if (range) {
+                            dateQuery = { minTs: range.minTs, maxTs: range.maxTs, exclude: dateExclude };
+                        } else {
+                            // Не похоже на дату/диапазон — не ломаем поведение, используем обычный разбор.
+                            innerTokens = parseSearchQuery(innerText);
+                        }
                     } else {
                         // ! внутри запроса остаётся обычным отрицанием значения:
                         // @атрибут(!32) — атрибут не содержит 32.
@@ -225,7 +313,8 @@ function parseSearchQuery(searchQuery) {
                         name,
                         presence,
                         exclude,
-                        innerTokens
+                        innerTokens,
+                        dateQuery
                     });
                     i = pe + 1;
                     continue;
@@ -306,6 +395,14 @@ function matchesTileSearchTokens(tile, tokens) {
             const targetName = String(token.name).trim().toLowerCase();
             const primaryField = normalizePrimarySearchFieldName?.(targetName);
             if (primaryField) {
+                // Диапазон дат (@доставка({02.09-09.09.2026}) и т.п.) — сравниваем напрямую
+                // по timestamp'у даты доставки, а не через текстовое представление поля.
+                if (primaryField === 'delivery' && token.dateQuery) {
+                    const ts = getDeliveryDate(tile);
+                    const inRange = ts != null && ts >= token.dateQuery.minTs && ts <= token.dateQuery.maxTs;
+                    const matched = token.dateQuery.exclude ? !inRange : inRange;
+                    return token.exclude ? !matched : matched;
+                }
                 const fieldText = formatPrimarySearchFieldValue(tile, primaryField);
                 if (token.presence === 'exists') return token.exclude ? !fieldText : !!fieldText;
                 if (token.presence === 'missing') return token.exclude ? !!fieldText : !fieldText;
