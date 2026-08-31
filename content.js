@@ -4602,8 +4602,9 @@ function createSortedProductsPopup(mode = 'asc') {
             tabSaved.style.color = '#666';
             tabSaved.style.border = '1px solid #ddd';
             // обновляем счётчик под текущий список поиска
-            const arrow = currentMode.includes('desc') ? '↓' : '↑';
-            renderCounterLabel(currentTiles.length, seenTiles.size, currentMode, arrow);
+            const counterMode = getCounterSortMode(searchInput.value);
+            const arrow = counterMode.includes('desc') ? '↓' : '↑';
+            renderCounterLabel(currentTiles.length, seenTiles.size, counterMode, arrow);
             updateTypeCounts();
             updatePricePlaceholders([...seenTiles.values()]);
         } else {
@@ -5474,6 +5475,18 @@ function createSortedProductsPopup(mode = 'asc') {
         searchInput.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
+    function getDslSortFieldTypeForAutocomplete(fieldName) {
+        const n = normalizeSortFieldName(fieldName);
+        if (['цена','price','цена/ед.','цена/ед','цена за ед.','цена за единицу','price/unit',
+             'рейтинг','rating','отзывы','отзыв','reviews','доставка','дата','delivery'].includes(n)) return 'number';
+        if (['название','товар','name','title'].includes(n)) return 'text';
+        const entry = attributeSuggestCache.find(e => normalizeSortFieldName(e.name) === n);
+        if (!entry) return 'text';
+        return String(entry.kind || '').includes('quantity') || String(entry.kind || '').includes('number') || String(entry.kind || '').includes('date')
+            ? 'number'
+            : 'text';
+    }
+
     // Пересчитывает ТОЛЬКО отображение подсказки под текущим положением
     // курсора — без обращения к карточкам страницы (все данные уже в
     // attributeSuggestCache). Вызывается на каждый ввод символа — это
@@ -5525,14 +5538,20 @@ function createSortedProductsPopup(mode = 'asc') {
                     renderAttrAcNameList(fields);
                 } else {
                     const prefix = (parts[parts.length - 1] || '').trim().toLowerCase();
-                    const dirs = [
-                        {name:'возр', hint:'по возрастанию', sortStage:'direction'},
-                        {name:'убыв', hint:'по убыванию', sortStage:'direction'},
-                        {name:'а-я', hint:'по алфавиту', sortStage:'direction'},
-                        {name:'я-а', hint:'обратный алфавит', sortStage:'direction'}
-                    ].filter(e => !prefix || e.name.startsWith(prefix));
-                    attrAcMode = 'sort'; attrAcItems = dirs; attrAcHighlight = -1;
-                    renderAttrAcNameList(dirs);
+                    const fieldName = (parts[0] || '').trim();
+                    const fieldType = getDslSortFieldTypeForAutocomplete(fieldName);
+                    const dirs = fieldType === 'text'
+                        ? [
+                            {name:'а-я', hint:'по алфавиту', sortStage:'direction'},
+                            {name:'я-а', hint:'обратный алфавит', sortStage:'direction'}
+                        ]
+                        : [
+                            {name:'возр', hint:'по возрастанию', sortStage:'direction'},
+                            {name:'убыв', hint:'по убыванию', sortStage:'direction'}
+                        ];
+                    const filteredDirs = dirs.filter(e => !prefix || e.name.startsWith(prefix));
+                    attrAcMode = 'sort'; attrAcItems = filteredDirs; attrAcHighlight = -1;
+                    renderAttrAcNameList(filteredDirs);
                 }
             } else {
                 attrAcMode = 'value';
@@ -7249,8 +7268,9 @@ function createSortedProductsPopup(mode = 'asc') {
         updateTypeCounts([...savedTileMap.values()]);
         updatePricePlaceholders([...savedTileMap.values()]);
         updateDebugVisibility();
-        const arrow = currentMode.includes('desc') ? '↓' : '↑';
-        renderCounterLabel(tiles.length, savedTileMap.size, currentMode, arrow);
+        const counterMode = getCounterSortMode(searchInput.value);
+        const arrow = counterMode.includes('desc') ? '↓' : '↑';
+        renderCounterLabel(tiles.length, savedTileMap.size, counterMode, arrow);
 
         currentSavedTiles = tiles;
 
@@ -7970,6 +7990,18 @@ function createSortedProductsPopup(mode = 'asc') {
     function normalizeSortFieldName(name) {
         return String(name || '').trim().toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ');
     }
+    function getCounterSortMode(searchQuery) {
+        const rules = parseSortRulesFromQuery(searchQuery);
+        const first = rules[0];
+        if (!first) return currentMode;
+        const n = normalizeSortFieldName(first.field);
+        const dir = first.direction || 'asc';
+        if (['цена/ед.','цена/ед','цена за ед.','цена за единицу','price/unit'].includes(n)) {
+            return dir === 'desc' ? 'per-gram-desc' : 'per-gram-asc';
+        }
+        return currentMode;
+    }
+
     function getDslSortFieldValue(tile, field) {
         const n = normalizeSortFieldName(field);
         if (['цена','price'].includes(n)) return { type:'number', value:getPrice(tile), missing:getPrice(tile) >= 99999999, defaultDir:'asc' };
@@ -8304,8 +8336,9 @@ function createSortedProductsPopup(mode = 'asc') {
                 refreshSavedKeysCache();
                 // Обновляем счётчик — считаем реально отрисованные карточки
                 const visibleCount = productsContainer.querySelectorAll('[data-tile-key]').length;
-                const arrow2 = currentMode.includes('desc') ? '↓' : '↑';
-                renderCounterLabel(visibleCount, seenTiles.size, currentMode, arrow2);
+                const counterMode = getCounterSortMode(searchInput.value);
+                const arrow2 = counterMode.includes('desc') ? '↓' : '↑';
+                renderCounterLabel(visibleCount, seenTiles.size, counterMode, arrow2);
             }
 
             // используем кэш если есть — группы стабильны
@@ -8547,8 +8580,9 @@ function createSortedProductsPopup(mode = 'asc') {
         } // end renderOneTile
 
         refreshSavedKeysCache(); // расставляем значки 🔖 сразу после рендера
-        const arrow = currentMode.includes('desc') ? '↓' : '↑';
-        renderCounterLabel(tiles.length, seenTiles.size, currentMode, arrow);
+        const counterMode = getCounterSortMode(searchInput.value);
+        const arrow = counterMode.includes('desc') ? '↓' : '↑';
+        renderCounterLabel(tiles.length, seenTiles.size, counterMode, arrow);
 
         updateTypeCounts();
         updatePricePlaceholders([...seenTiles.values()]);
