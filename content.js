@@ -5391,7 +5391,7 @@ function createSortedProductsPopup(mode = 'asc') {
             nameEl.style.cssText = 'font-weight:600; color:#1565C0; white-space:nowrap;';
             const hintEl = document.createElement('span');
             hintEl.textContent = entry.hint || '';
-            hintEl.style.cssText = 'color:#888; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; text-align:left;';
+            hintEl.style.cssText = 'color:#888; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:ltr; text-align:left;';
             row.appendChild(nameEl);
             row.appendChild(hintEl);
             // mousedown, а не click — чтобы выбор срабатывал раньше blur'а поля.
