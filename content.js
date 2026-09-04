@@ -271,6 +271,7 @@ async function loadSelectors() {
         const stored = await new Promise(resolve => chrome.storage.local.get(['sites', 'units'], resolve));
         const sites = stored.sites ?? defaultSites;
         UNITS = normalizeUnitsConfig(stored.units ?? defaultUnits);
+        invalidateTileMetricsCache();
         window.__SS_UNITS_FOR_PICKER = UNITS;
         const hostname = window.location.hostname;
 
@@ -294,12 +295,15 @@ async function loadSelectors() {
                 const working = tryConfig(config);
                 if (working) {
                     SELECTOR_PROFILES = working;
+                invalidateTileMetricsCache();
+                    invalidateTileMetricsCache();
                     SELECTORS = { ...config, cards: working, tile: working.map(p => p.tile).join(', '), _originalConfig: config, _siteName: name };
                     console.log(`✅ определён сайт по домену — ${name}, шаблонов карточек: ${working.length}`);
                     scheduleBreakCheck();
                     return;
                 }
                 SELECTOR_PROFILES = normalizeSelectorProfiles(config);
+                invalidateTileMetricsCache();
                 SELECTORS = { ...config, _broken: true, _siteName: name, _originalConfig: config };
                 scheduleBreakCheck();
                 return;
@@ -319,6 +323,7 @@ async function loadSelectors() {
 
         console.warn('⚠️ сайт не распознан:', hostname);
         SELECTOR_PROFILES = [];
+        invalidateTileMetricsCache();
         SELECTORS = {
             tile:'', price:'', title:'', link:'', id:'', _broken:true,
             _siteName:hostname, _originalConfig:{tile:'',price:'',title:'',link:'',domains:[hostname]}
@@ -1141,7 +1146,10 @@ function safeQuerySelector(context, sel) {
 }
 
 function getTileTitle(tile) {
-    if (tile.dataset.ssTitle) return tile.dataset.ssTitle;
+    if (!tile) return null;
+    const m = getTileMetrics(tile);
+    if ('title' in m) return m.title;
+    if (tile.dataset.ssTitle) return (m.title = tile.dataset.ssTitle);
     for (const sel of profileFieldSelectors(tile, 'title')) {
         const el = findWithinTileOrSelf(tile, sel);
         if (!el) continue;
@@ -1149,11 +1157,11 @@ function getTileTitle(tile) {
         if (separator) {
             const clone = el.cloneNode(true);
             clone.querySelector('.product-card__name-separator')?.remove();
-            return clone.textContent.trim();
+            return (m.title = clone.textContent.trim());
         }
-        return el.textContent.trim();
+        return (m.title = el.textContent.trim());
     }
-    return null;
+    return (m.title = null);
 }
 
 // Универсальное значение элемента для настроек селекторов.
@@ -1228,6 +1236,9 @@ function findAllWithinTileOrSelf(tile, selector) {
     return found;
 }
 function getExtraTileAttributes(tile) {
+    if (!tile) return {};
+    const m = getTileMetrics(tile);
+    if (m.extras) return m.extras;
     const profile = getSelectorProfileForTile(tile);
     const out = {};
     for (const item of (profile?.extras || [])) {
@@ -1238,7 +1249,7 @@ function getExtraTileAttributes(tile) {
         const values = els.map(extractConfiguredElementValue).map(v=>String(v||'').trim()).filter(Boolean);
         if (values.length) out[name] = [...new Set(values)].join(' | ');
     }
-    return out;
+    return (m.extras = out);
 }
 
 function getExtraDefinitions(tileOrTiles=[...seenTiles.values()]) {
@@ -1262,11 +1273,15 @@ function parseExtraNumber(raw) {
     return m ? parseFloat(m[0]) : null;
 }
 function getExtraNumericValues(tile, name) {
+    if (!tile) return [];
+    const m = getTileMetrics(tile);
+    const cacheKey = `extraNum:${String(name)}`;
+    if (m[cacheKey]) return m[cacheKey];
     const p = getSelectorProfileForTile(tile);
     const item = (p?.extras || []).find(x => String(x?.name||'').trim() === String(name));
     if (!item) return [];
-    return findAllWithinTileOrSelf(tile, item.selector)
-        .map(extractConfiguredElementValue).map(parseExtraNumber).filter(v=>v!=null);
+    return (m[cacheKey] = findAllWithinTileOrSelf(tile, item.selector)
+        .map(extractConfiguredElementValue).map(parseExtraNumber).filter(v=>v!=null));
 }
 function getExtraNumericValue(tile, name) {
     const values=getExtraNumericValues(tile,name);
@@ -1280,18 +1295,24 @@ function getExtraNumericValue(tile, name) {
 function getAllUnitResultsFromText(text) {
     if (!text || !UNITS) return [];
     const t = normalizeUnitText(String(text));
-    const allUnits = [];
-    for (const [category, config] of Object.entries(UNITS)) {
-        for (const [unit, entry] of Object.entries(config.units || {})) {
-            const multiplier = (entry && typeof entry === 'object') ? Number(entry.multiplier) || 1 : Number(entry) || 1;
-            const decimals = (entry && typeof entry === 'object') ? clampDecimals(entry.decimals, category) : defaultDecimalsForCategory(category);
-            allUnits.push({unit, multiplier, decimals, category, base:config.base});
+    let allUnits, unitRe;
+    if (_unitParserCache && _unitParserCache.unitsRef === UNITS) {
+        ({allUnits, unitRe} = _unitParserCache);
+    } else {
+        allUnits = [];
+        for (const [category, config] of Object.entries(UNITS)) {
+            for (const [unit, entry] of Object.entries(config.units || {})) {
+                const multiplier = (entry && typeof entry === 'object') ? Number(entry.multiplier) || 1 : Number(entry) || 1;
+                const decimals = (entry && typeof entry === 'object') ? clampDecimals(entry.decimals, category) : defaultDecimalsForCategory(category);
+                allUnits.push({unit, multiplier, decimals, category, base:config.base});
+            }
         }
+        allUnits.sort((a,b)=>b.unit.length-a.unit.length);
+        const escapedUnits = allUnits.map(u=>u.unit.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+        if (!escapedUnits.length) return [];
+        unitRe = new RegExp(`(-?\\d+(?:[\\.,]\\d+)?)\\s*(${escapedUnits.join('|')})(?![A-Za-zА-Яа-яЁё])`, 'giu');
+        _unitParserCache = {unitsRef: UNITS, allUnits, unitRe};
     }
-    allUnits.sort((a,b)=>b.unit.length-a.unit.length);
-    const escapedUnits = allUnits.map(u=>u.unit.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
-    if (!escapedUnits.length) return [];
-    const unitRe = new RegExp(`(-?\\d+(?:[\\.,]\\d+)?)\\s*(${escapedUnits.join('|')})(?![A-Za-zА-Яа-яЁё])`, 'giu');
     const out=[];
     let m;
     while ((m=unitRe.exec(t))) {
@@ -1358,6 +1379,8 @@ function getAllUnitResultsFromText(text) {
 
 function getAllUnitResults(tile) {
     if (!tile) return [];
+    const m = getTileMetrics(tile);
+    if (m.units) return m.units;
     const result=[];
     const seen=new Set();
     const add=(q, sourceName='')=>{
@@ -1453,6 +1476,11 @@ function getCanonicalUnitInfo(q) {
 // 6 шт и 48 шт), для одной единицы измерения оставляем наиболее крупную
 // величину: она обычно соответствует итоговому количеству упаковки.
 function getUnitPriceOptions(tile) {
+    if (!tile) return [];
+    const m = getTileMetrics(tile);
+    // options itself не зависит от priority, но зависит от UNITS. Кэшируем
+    // отдельно и возвращаем тот же массив — он только читается.
+    if (m.unitOptions) return m.unitOptions;
     const price = getPrice(tile);
     if (price == null || price === 99999999) return [];
 
@@ -1469,10 +1497,10 @@ function getUnitPriceOptions(tile) {
         }
     }
 
-    return [...byUnit.values()].sort((a, b) =>
+    return (m.unitOptions = [...byUnit.values()].sort((a, b) =>
         compareCategoriesByPriority(a.category, b.category) ||
         a.unit.localeCompare(b.unit)
-    );
+    ));
 }
 
 // Приоритет для цены за единицу.
@@ -1807,17 +1835,41 @@ function detectCurrency() {
     return detectedCurrency;
 }
 
+// ─── Кэш вычисляемых метрик карточек ────────────────────────────────────────
+// Поиск/сортировка раньше многократно обходили DOM одной и той же карточки.
+// WeakMap не удерживает удалённые карточки в памяти.
+const _tileMetricsCache = new WeakMap();
+let _tileMetricsCacheGeneration = 0;
+let _unitParserCache = null;
+
+function invalidateTileMetricsCache() {
+    _tileMetricsCacheGeneration++;
+    _unitParserCache = null;
+}
+
+function getTileMetrics(tile) {
+    let m = _tileMetricsCache.get(tile);
+    if (!m || m.g !== _tileMetricsCacheGeneration) {
+        m = { g: _tileMetricsCacheGeneration };
+        _tileMetricsCache.set(tile, m);
+    }
+    return m;
+}
+
 function getPrice(tile) {
-    if (tile.dataset.ssPrice) return parseFloat(tile.dataset.ssPrice);
+    if (!tile) return 99999999;
+    const m = getTileMetrics(tile);
+    if (m.price !== undefined) return m.price;
+    if (tile.dataset.ssPrice) return (m.price = parseFloat(tile.dataset.ssPrice));
     for (const sel of profileFieldSelectors(tile, 'price')) {
         const priceSpan = findWithinTileOrSelf(tile, sel);
         if (!priceSpan) continue;
         const normalized = (priceSpan.textContent || '').replace(/\s/g, '').replace(',', '.');
         const match = normalized.match(/\d+(?:\.\d+)?/);
         const price = match ? parseFloat(match[0]) : 0;
-        if (price > 0) return price;
+        if (price > 0) return (m.price = price);
     }
-    return 99999999;
+    return (m.price = 99999999);
 }
 
 function parseReviewsCount(text) {
@@ -1857,26 +1909,32 @@ function parseReviewsCount(text) {
 }
 
 function getReviewsCount(tile) {
-    if (tile.dataset.ssReviews !== undefined) return tile.dataset.ssReviews === '' ? null : parseInt(tile.dataset.ssReviews, 10);
+    if (!tile) return null;
+    const m = getTileMetrics(tile);
+    if ('reviews' in m) return m.reviews;
+    if (tile.dataset.ssReviews !== undefined) return (m.reviews = tile.dataset.ssReviews === '' ? null : parseInt(tile.dataset.ssReviews, 10));
     for (const sel of profileFieldSelectors(tile, 'reviews')) {
         const el = findWithinTileOrSelf(tile, sel);
         if (!el) continue;
         const parsed = parseReviewsCount(el.textContent || '');
-        if (parsed !== null) return parsed;
+        if (parsed !== null) return (m.reviews = parsed);
     }
-    return null;
+    return (m.reviews = null);
 }
 
 function getRating(tile) {
-    if (tile.dataset.ssRating !== undefined) return tile.dataset.ssRating === '' ? null : parseFloat(tile.dataset.ssRating);
+    if (!tile) return null;
+    const m = getTileMetrics(tile);
+    if ('rating' in m) return m.rating;
+    if (tile.dataset.ssRating !== undefined) return (m.rating = tile.dataset.ssRating === '' ? null : parseFloat(tile.dataset.ssRating));
     for (const sel of profileFieldSelectors(tile, 'rating')) {
         const el = findWithinTileOrSelf(tile, sel);
         if (!el) continue;
         const raw = (el.textContent || '').trim().replace(',', '.');
         const match = raw.match(/\d+(\.\d+)?/);
-        if (match) return parseFloat(match[0]);
+        if (match) return (m.rating = parseFloat(match[0]));
     }
-    return null;
+    return (m.rating = null);
 }
 
 // ─── Дата доставки ──────────────────────────────────────────────────────────
@@ -1922,14 +1980,17 @@ function parseDeliveryDate(text) {
 }
 
 function getDeliveryDate(tile) {
-    if (tile.dataset.ssDelivery !== undefined) return tile.dataset.ssDelivery === '' ? null : parseInt(tile.dataset.ssDelivery, 10);
+    if (!tile) return null;
+    const m = getTileMetrics(tile);
+    if ('delivery' in m) return m.delivery;
+    if (tile.dataset.ssDelivery !== undefined) return (m.delivery = tile.dataset.ssDelivery === '' ? null : parseInt(tile.dataset.ssDelivery, 10));
     for (const sel of profileFieldSelectors(tile, 'delivery')) {
         const el = findWithinTileOrSelf(tile, sel);
         if (!el) continue;
         const parsed = parseDeliveryDate(el.textContent || '');
-        if (parsed !== null) return parsed;
+        if (parsed !== null) return (m.delivery = parsed);
     }
-    return null;
+    return (m.delivery = null);
 }
 
 // Основные атрибуты доступны в строке поиска через тот же синтаксис @поле(запрос),
@@ -8421,37 +8482,25 @@ function createSortedProductsPopup(mode = 'asc') {
                 wrap.appendChild(badge);
             }
 
-            {
+            if (debugMode) {
                 const debugBadge = document.createElement('div');
                 debugBadge.className = 'ppg-debug';
 
                 const safePpg = (ppg && typeof ppg === 'object')
                     ? ppg
                     : { value: null, category: '???', base: '???' };
-
                 const currency = detectCurrency?.() ?? '';
                 const price = getPrice?.(tile) ?? '';
-
                 const base = safePpg.base ?? '???';
-                const value = typeof safePpg.value === 'number'
-                    ? safePpg.value.toFixed(2)
-                    : '';
-
+                const value = typeof safePpg.value === 'number' ? safePpg.value.toFixed(2) : '';
                 const priceLabel = base ? `${currency}/${base}` : '';
-
                 const result = parseUnit?.(getTileTitle?.(tile));
                 let weightLabel = '';
-
                 if (result && typeof result.value === 'number') {
-                    if (result.value >= 1000 && base === 'г') {
-                        weightLabel = fmtUnit(result.value / 1000) + ' кг';
-                    } else if (result.value >= 1000 && base === 'мл') {
-                        weightLabel = fmtUnit(result.value / 1000) + ' л';
-                    } else {
-                        weightLabel = result.value + ' ' + base;
-                    }
+                    if (result.value >= 1000 && base === 'г') weightLabel = fmtUnit(result.value / 1000) + ' кг';
+                    else if (result.value >= 1000 && base === 'мл') weightLabel = fmtUnit(result.value / 1000) + ' л';
+                    else weightLabel = result.value + ' ' + base;
                 }
-
                 debugBadge.innerHTML =
                     `цена1: ${value} ${priceLabel}` +
                     `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">вес: ${weightLabel ?? '???'}</span>` +
@@ -8459,7 +8508,6 @@ function createSortedProductsPopup(mode = 'asc') {
                     `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">отзывы: ${getReviewsCount(tile) ?? '—'}</span>` +
                     `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">рейтинг: ${getRating(tile) ?? '—'}</span>` +
                     `\n<span style="font-weight:normal;font-size:10px;opacity:0.85">доставка: ${formatDateToString(getDeliveryDate(tile)) ?? '—'}</span>`;
-
                 debugBadge.style.whiteSpace = 'pre';
                 wrap.appendChild(debugBadge);
             }
@@ -8604,9 +8652,20 @@ function createSortedProductsPopup(mode = 'asc') {
         const arrow = counterMode.includes('desc') ? '↓' : '↑';
         renderCounterLabel(tiles.length, seenTiles.size, counterMode, arrow);
 
-        updateTypeCounts();
-        updatePricePlaceholders([...seenTiles.values()]);
-        updateDebugVisibility();
+        if (seenTiles.size > 500) {
+            const task = () => {
+                if (!productsContainer.isConnected) return;
+                updateTypeCounts();
+                updatePricePlaceholders([...seenTiles.values()]);
+                updateDebugVisibility();
+            };
+            if ('requestIdleCallback' in window) requestIdleCallback(task, {timeout: 700});
+            else setTimeout(task, 0);
+        } else {
+            updateTypeCounts();
+            updatePricePlaceholders([...seenTiles.values()]);
+            updateDebugVisibility();
+        }
     }
 
     renderTiles(getFilteredAndSorted(''));
