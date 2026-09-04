@@ -148,6 +148,7 @@
     <div class="tab topbar-tab active" data-tab="sites">🌐 Сайты</div>
     <div class="tab topbar-tab" data-tab="units">⚖️ Единицы</div>
     <div class="tab topbar-tab" data-tab="data">🗄 Данные</div>
+    <div class="tab topbar-tab" data-tab="performance">⚡ Производительность</div>
   </div>
   <div style="margin-left:auto;display:flex;align-items:center;gap:8px">
     <button class="btn-export" id="exportBtn" title="Экспортировать все настройки в файл">⬇ Экспорт</button>
@@ -215,6 +216,34 @@
     </div>
     <div class="site-list" id="unitsList"></div>
     <button class="add-site-btn" id="addCategoryBtn" style="margin-top:12px">＋ Добавить категорию</button>
+  </div>
+</div>
+
+<!-- Производительность -->
+<div class="panel" id="panel-performance">
+  <div class="container">
+    <div class="tip">
+      <b>Виртуализация карточек</b><br>
+      При большом количестве товаров расширение не создаёт все карточки одновременно, а держит в DOM только карточки около видимой области. Это особенно полезно для сайтов, которые сами держат сотни товаров на странице.
+    </div>
+    <div class="site-card" style="padding:16px">
+      <div class="field-label">Порог включения виртуализации</div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:8px">
+        <select id="virtualizationThreshold" class="field-input" style="width:auto;min-width:220px;font-family:inherit">
+          <option value="0">Никогда (обычный режим)</option>
+          <option value="300">От 300 карточек</option>
+          <option value="500">От 500 карточек — рекомендуется</option>
+          <option value="750">От 750 карточек</option>
+          <option value="1000">От 1000 карточек</option>
+          <option value="1500">От 1500 карточек</option>
+          <option value="2000">От 2000 карточек</option>
+        </select>
+        <span id="virtualizationStatus" style="font-size:12px;color:var(--text2)">загрузка…</span>
+      </div>
+      <div class="field-hint" style="margin-top:10px;line-height:1.6">
+        Например, при значении 500 обычный режим используется до 499 карточек, а начиная с 500 включается виртуализация. Чем меньше порог, тем раньше расширение начинает экономить DOM, но переключение режима добавляет небольшие накладные расходы.
+      </div>
+    </div>
   </div>
 </div>
 

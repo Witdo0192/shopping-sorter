@@ -21,6 +21,33 @@ function saveSiteViewPrefs() {
     try { localStorage.setItem(SITE_VIEW_PREF_KEY, JSON.stringify(siteViewPrefs)); } catch {}
 }
 
+// ─── Performance settings ─────────────────────────────────────────────────────
+const VIRTUALIZATION_OPTIONS = [0, 300, 500, 750, 1000, 1500, 2000];
+let virtualizationThresholdSetting = 500;
+
+function renderVirtualizationSetting(value) {
+    const select = document.getElementById('virtualizationThreshold');
+    const status = document.getElementById('virtualizationStatus');
+    if (!select) return;
+    const n = Number(value);
+    virtualizationThresholdSetting = VIRTUALIZATION_OPTIONS.includes(n) ? n : 500;
+    select.value = String(virtualizationThresholdSetting);
+    if (status) status.textContent = virtualizationThresholdSetting === 0
+        ? 'виртуализация выключена'
+        : `включается от ${virtualizationThresholdSetting} карточек`;
+}
+
+chrome.storage.local.get(['virtualizationThreshold'], d => renderVirtualizationSetting(d.virtualizationThreshold));
+
+document.getElementById('virtualizationThreshold')?.addEventListener('change', e => {
+    const value = Number(e.target.value);
+    virtualizationThresholdSetting = VIRTUALIZATION_OPTIONS.includes(value) ? value : 500;
+    chrome.storage.local.set({ virtualizationThreshold: virtualizationThresholdSetting }, () => {
+        renderVirtualizationSetting(virtualizationThresholdSetting);
+        showToast('⚡ Порог виртуализации сохранён', 'success');
+    });
+});
+
 // ─── Init ──────────────────────────────────────────────────────────────────────
 
 async function init() {
@@ -688,6 +715,8 @@ document.getElementById('unitsReset').addEventListener('click', () => {
     if (!confirm('Сбросить единицы к стандартным?')) return;
     chrome.storage.local.remove('units', () => {
         currentUnits = JSON.parse(JSON.stringify(defaultUnits));
+        virtualizationThresholdSetting = 500;
+        renderVirtualizationSetting(500);
         renderUnitsList(); syncUnitsJsonEditor(); setStatus('стандартные настройки', false); showToast('↺ Сброшено', 'success');
     });
 });
@@ -723,6 +752,7 @@ document.getElementById('exportBtn').addEventListener('click', () => {
         exported: new Date().toISOString(),
         sites: currentSites,
         units: currentUnits,
+        virtualizationThreshold: virtualizationThresholdSetting,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -744,19 +774,22 @@ document.getElementById('importFile').addEventListener('change', e => {
             // support both wrapped {sites,units} format and raw sites.json
             const newSites = data.sites ?? (data[Object.keys(data)[0]]?.domains ? data : null);
             const newUnits = data.units ?? (data[Object.keys(data)[0]]?.base ? data : null);
+            const newVirtualizationThreshold = Number(data.virtualizationThreshold);
 
-            if (!newSites && !newUnits) {
+            if (!newSites && !newUnits && !VIRTUALIZATION_OPTIONS.includes(newVirtualizationThreshold)) {
                 showToast('❌ Файл не распознан', 'error'); return;
             }
 
             const parts = [];
             if (newSites) { currentSites = newSites; renderSiteList(); syncSitesJsonEditor(); parts.push('сайты'); }
             if (newUnits) { currentUnits = newUnits; renderUnitsList(); syncUnitsJsonEditor(); parts.push('единицы'); }
+            if (VIRTUALIZATION_OPTIONS.includes(newVirtualizationThreshold)) { virtualizationThresholdSetting = newVirtualizationThreshold; renderVirtualizationSetting(newVirtualizationThreshold); parts.push('производительность'); }
 
             // save immediately
             const toSave = {};
             if (newSites) toSave.sites = currentSites;
             if (newUnits) toSave.units = currentUnits;
+            if (VIRTUALIZATION_OPTIONS.includes(newVirtualizationThreshold)) toSave.virtualizationThreshold = newVirtualizationThreshold;
             chrome.storage.local.set(toSave, () => {
                 markChanged();
                 showToast(`⬆ Импортировано: ${parts.join(', ')}`, 'success');
@@ -779,7 +812,7 @@ document.getElementById('clearIndexedDB').addEventListener('click', () => {
 
 document.getElementById('resetAllBtn').addEventListener('click', () => {
     if (!confirm('Сбросить все настройки (сайты и единицы) к стандартным?')) return;
-    chrome.storage.local.remove(['sites', 'units'], () => {
+    chrome.storage.local.remove(['sites', 'units', 'virtualizationThreshold'], () => {
         currentSites = JSON.parse(JSON.stringify(defaultSites));
         currentUnits = JSON.parse(JSON.stringify(defaultUnits));
         renderSiteList(); syncSitesJsonEditor();

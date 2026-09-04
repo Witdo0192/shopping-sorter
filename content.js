@@ -14,6 +14,8 @@ const CURRENT_PAGE_LINK_SELECTOR = '__CURRENT_PAGE__';
 let extensionEnabled = true;
 let extensionInitialized = false;
 let extensionInitInProgress = false;
+let virtualizationThreshold = 500; // 0 = always use normal rendering
+let virtualRenderCleanup = null;
 let ssMutationObserver = null;
 let ssMutationTimer = null;
 let ssScrollTimer = null;
@@ -50,16 +52,23 @@ function setExtensionEnabled(enabled) {
 // показаться после обновления страницы: его собственный колбэк ничего не
 // знал про extensionEnabled и мог отработать раньше или независимо от него.
 // Читаем оба флага одним вызовом, чтобы решение принималось по обоим сразу.
-chrome.storage.local.get(['extensionEnabled', 'liveCounterEnabled'], d => {
+chrome.storage.local.get(['extensionEnabled', 'liveCounterEnabled', 'virtualizationThreshold'], d => {
     extensionEnabled = d.extensionEnabled !== false;
     liveCounterEnabled = extensionEnabled && !!d.liveCounterEnabled;
+    const vt = Number(d.virtualizationThreshold);
+    virtualizationThreshold = Number.isFinite(vt) && vt >= 0 ? Math.min(10000, Math.round(vt)) : 500;
     if (extensionEnabled) init();
     updateLiveCounterBadge();
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || !changes.extensionEnabled) return;
-    setExtensionEnabled(changes.extensionEnabled.newValue !== false);
+    if (area !== 'local') return;
+    if (changes.extensionEnabled) setExtensionEnabled(changes.extensionEnabled.newValue !== false);
+    if (changes.virtualizationThreshold) {
+        const vt = Number(changes.virtualizationThreshold.newValue);
+        virtualizationThreshold = Number.isFinite(vt) && vt >= 0 ? Math.min(10000, Math.round(vt)) : 500;
+        try { if (typeof currentTiles !== 'undefined' && productsContainer?.isConnected) applyFilters(); } catch (_) {}
+    }
 });
 
 // Настройки бейджа цены/единицы (ppg-badge).
@@ -1308,7 +1317,7 @@ function getAllUnitResultsFromText(text) {
             }
         }
         allUnits.sort((a,b)=>b.unit.length-a.unit.length);
-        escapedUnits = allUnits.map(u=>u.unit.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+        const escapedUnits = allUnits.map(u=>u.unit.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
         if (!escapedUnits.length) return [];
         unitRe = new RegExp(`(-?\\d+(?:[\\.,]\\d+)?)\\s*(${escapedUnits.join('|')})(?![A-Za-zА-Яа-яЁё])`, 'giu');
         _unitParserCache = {unitsRef: UNITS, allUnits, escapedUnits, unitRe};
@@ -8291,6 +8300,11 @@ function createSortedProductsPopup(mode = 'asc') {
     function renderTiles(tiles) {
         refreshExtraControls([...seenTiles.values()]);
         currentTiles = tiles;
+        if (virtualRenderCleanup) { try { virtualRenderCleanup(); } catch (_) {} virtualRenderCleanup = null; }
+        productsContainer.style.display = '';
+        productsContainer.style.position = '';
+        productsContainer.style.overflowY = '';
+        productsContainer.style.overflowX = '';
         productsContainer.innerHTML = '';
 
         if (noSearchTiles) {
@@ -8454,9 +8468,16 @@ function createSortedProductsPopup(mode = 'asc') {
             return;
         }
 
+        // Для больших выдач включаем настоящую виртуализацию: в DOM находятся
+        // только карточки около viewport, а не все отфильтрованные товары.
+        if (virtualizationThreshold > 0 && tiles.length >= virtualizationThreshold) {
+            renderVirtualizedTiles(tiles);
+            return;
+        }
+
         tiles.forEach(tile => renderOneTile(tile, null, false));
 
-        function renderOneTile(tile, groupColor, inGroup, groupLabel) {
+        function renderOneTile(tile, groupColor, inGroup, groupLabel, append = true) {
             const wrap = document.createElement('div');
             // ВАЖНО: раньше здесь стояло height:100% — из-за известной особенности CSS Grid
             // процентная высота на элементе грида резолвится относительно итоговой высоты
@@ -8644,8 +8665,129 @@ function createSortedProductsPopup(mode = 'asc') {
                 badge.textContent = groupLabel;
                 wrap.appendChild(badge);
             }
-            productsContainer.appendChild(wrap);
+            if (append) productsContainer.appendChild(wrap);
+            return wrap;
         } // end renderOneTile
+
+        function renderVirtualizedTiles(virtualTiles) {
+            const gap = 15;
+            const minCardWidth = 180;
+            const overscanRows = 2;
+            let rowHeight = 300;
+            let raf = 0;
+            let resizeObserver = null;
+            let lastRange = '';
+            let savedScrollTop = productsContainer.scrollTop;
+            let resizeHandler = null;
+            let scrollHandler = null;
+
+            productsContainer.innerHTML = '';
+            productsContainer.style.display = 'block';
+            productsContainer.style.position = 'relative';
+            productsContainer.style.overflowY = 'auto';
+            productsContainer.style.overflowX = 'hidden';
+
+            const stage = document.createElement('div');
+            stage.className = 'ss-virtual-stage';
+            stage.style.cssText = 'position:relative;width:100%;min-height:1px;';
+            productsContainer.appendChild(stage);
+
+            function getMetrics() {
+                const cs = getComputedStyle(productsContainer);
+                const pl = parseFloat(cs.paddingLeft) || 0;
+                const pr = parseFloat(cs.paddingRight) || 0;
+                const contentWidth = Math.max(1, productsContainer.clientWidth - pl - pr);
+                const columns = Math.max(1, Math.floor((contentWidth + gap) / (minCardWidth + gap)));
+                const cellWidth = (contentWidth - gap * (columns - 1)) / columns;
+                return { columns, cellWidth };
+            }
+
+            function updateStageHeight() {
+                const { columns } = getMetrics();
+                const rows = Math.ceil(virtualTiles.length / columns);
+                stage.style.height = Math.max(0, rows * rowHeight - gap) + 'px';
+                return { columns, rows };
+            }
+
+            function renderWindow(force = false) {
+                raf = 0;
+                const { columns, cellWidth } = getMetrics();
+                const rows = Math.ceil(virtualTiles.length / columns);
+                stage.style.height = Math.max(0, rows * rowHeight - gap) + 'px';
+                if (!rows) { stage.innerHTML = ''; return; }
+
+                const viewportHeight = productsContainer.clientHeight || 600;
+                const scrollTop = productsContainer.scrollTop;
+                const firstRow = Math.max(0, Math.floor(scrollTop / rowHeight) - overscanRows);
+                const lastRow = Math.min(rows - 1, Math.ceil((scrollTop + viewportHeight) / rowHeight) + overscanRows);
+                const rangeKey = `${columns}:${firstRow}:${lastRow}`;
+                if (!force && rangeKey === lastRange) return;
+                lastRange = rangeKey;
+
+                const fragment = document.createDocumentFragment();
+                const visibleKeys = new Set();
+                for (let row = firstRow; row <= lastRow; row++) {
+                    for (let col = 0; col < columns; col++) {
+                        const index = row * columns + col;
+                        if (index >= virtualTiles.length) break;
+                        const tile = virtualTiles[index];
+                        const wrap = renderOneTile(tile, null, false, null, false);
+                        wrap.dataset.virtualIndex = String(index);
+                        wrap.style.position = 'absolute';
+                        wrap.style.left = `${col * (cellWidth + gap)}px`;
+                        wrap.style.top = `${row * rowHeight}px`;
+                        wrap.style.width = `${cellWidth}px`;
+                        wrap.style.margin = '0';
+                        visibleKeys.add(getTileKey(tile));
+                        fragment.appendChild(wrap);
+                    }
+                }
+                stage.replaceChildren(fragment);
+
+                if (resizeObserver) resizeObserver.disconnect();
+                resizeObserver = new ResizeObserver(entries => {
+                    let changed = false;
+                    for (const entry of entries) {
+                        const h = entry.borderBoxSize?.[0]?.blockSize || entry.contentRect.height;
+                        if (Number.isFinite(h) && h + gap > rowHeight + 2) {
+                            rowHeight = Math.ceil(h + gap);
+                            changed = true;
+                        }
+                    }
+                    if (changed) {
+                        updateStageHeight();
+                        lastRange = '';
+                        scheduleRender();
+                    }
+                });
+                stage.querySelectorAll('[data-virtual-index]').forEach(el => resizeObserver.observe(el));
+            }
+
+            function scheduleRender() {
+                if (raf) return;
+                raf = requestAnimationFrame(() => renderWindow(false));
+            }
+
+            scrollHandler = scheduleRender;
+            resizeHandler = () => { lastRange = ''; scheduleRender(); };
+            productsContainer.addEventListener('scroll', scrollHandler, { passive: true });
+            window.addEventListener('resize', resizeHandler, { passive: true });
+            virtualRenderCleanup = () => {
+                if (raf) cancelAnimationFrame(raf);
+                productsContainer.removeEventListener('scroll', scrollHandler);
+                window.removeEventListener('resize', resizeHandler);
+                if (resizeObserver) resizeObserver.disconnect();
+            };
+            updateStageHeight();
+            renderWindow(true);
+            productsContainer.scrollTop = Math.min(savedScrollTop, Math.max(0, stage.scrollHeight - productsContainer.clientHeight));
+            renderWindow(true);
+
+            refreshSavedKeysCache();
+            const counterMode = getCounterSortMode(searchInput.value);
+            const arrow = counterMode.includes('desc') ? '↓' : '↑';
+            renderCounterLabel(virtualTiles.length, seenTiles.size, counterMode, arrow);
+        }
 
         refreshSavedKeysCache(); // расставляем значки 🔖 сразу после рендера
         const counterMode = getCounterSortMode(searchInput.value);
