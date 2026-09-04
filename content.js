@@ -1305,7 +1305,7 @@ function getAllUnitResultsFromText(text) {
     if (!text || !UNITS) return [];
     const t = normalizeUnitText(String(text));
     let allUnits, unitRe, escapedUnits;
-    if (_unitParserCache && _unitParserCache.unitsRef === UNITS) {
+    if (_unitParserCache && _unitParserCache.unitsRef === UNITS && Array.isArray(_unitParserCache.escapedUnits) && _unitParserCache.unitRe) {
         ({allUnits, unitRe, escapedUnits} = _unitParserCache);
     } else {
         allUnits = [];
@@ -1317,7 +1317,7 @@ function getAllUnitResultsFromText(text) {
             }
         }
         allUnits.sort((a,b)=>b.unit.length-a.unit.length);
-        const escapedUnits = allUnits.map(u=>u.unit.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+        escapedUnits = allUnits.map(u=>u.unit.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
         if (!escapedUnits.length) return [];
         unitRe = new RegExp(`(-?\\d+(?:[\\.,]\\d+)?)\\s*(${escapedUnits.join('|')})(?![A-Za-zА-Яа-яЁё])`, 'giu');
         _unitParserCache = {unitsRef: UNITS, allUnits, escapedUnits, unitRe};
