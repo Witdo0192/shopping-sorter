@@ -8402,7 +8402,10 @@ function createSortedProductsPopup(mode = 'asc') {
             // строки (даже при align-items:start это правило не спасает), поэтому все карточки
             // в одной строке растягивались под самую высокую соседнюю. Явный align-self:start
             // без height даёт карточке расти только под своё содержимое.
-            wrap.style.cssText = 'position:relative; display:flex; flex-direction:column; align-self:start;';
+            wrap.style.cssText = 'position:relative; display:flex; flex-direction:column; align-self:start;' +
+                (tiles.length > 500
+                    ? ' content-visibility:auto; contain-intrinsic-size:280px; contain:layout paint style;'
+                    : '');
 
             const ppgInfo = getPpgBadgeInfo(tile);
             const ppg = getPricePerUnit(tile);
