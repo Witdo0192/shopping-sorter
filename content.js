@@ -1308,7 +1308,7 @@ function getAllUnitResultsFromText(text) {
             }
         }
         allUnits.sort((a,b)=>b.unit.length-a.unit.length);
-        const escapedUnits = allUnits.map(u=>u.unit.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+        escapedUnits = allUnits.map(u=>u.unit.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
         if (!escapedUnits.length) return [];
         unitRe = new RegExp(`(-?\\d+(?:[\\.,]\\d+)?)\\s*(${escapedUnits.join('|')})(?![A-Za-zА-Яа-яЁё])`, 'giu');
         _unitParserCache = {unitsRef: UNITS, allUnits, escapedUnits, unitRe};
