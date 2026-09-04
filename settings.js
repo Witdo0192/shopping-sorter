@@ -22,7 +22,8 @@ function saveSiteViewPrefs() {
 }
 
 // ─── Performance settings ─────────────────────────────────────────────────────
-const VIRTUALIZATION_OPTIONS = [0, 300, 500, 750, 1000, 1500, 2000];
+const VIRTUALIZATION_MIN = 0;
+const VIRTUALIZATION_MAX = 10000;
 let virtualizationThresholdSetting = 500;
 
 function renderVirtualizationSetting(value) {
@@ -30,7 +31,7 @@ function renderVirtualizationSetting(value) {
     const status = document.getElementById('virtualizationStatus');
     if (!select) return;
     const n = Number(value);
-    virtualizationThresholdSetting = VIRTUALIZATION_OPTIONS.includes(n) ? n : 500;
+    virtualizationThresholdSetting = Number.isFinite(n) && n >= VIRTUALIZATION_MIN && n <= VIRTUALIZATION_MAX ? Math.round(n) : 500;
     select.value = String(virtualizationThresholdSetting);
     if (status) status.textContent = virtualizationThresholdSetting === 0
         ? 'виртуализация выключена'
@@ -41,7 +42,7 @@ chrome.storage.local.get(['virtualizationThreshold'], d => renderVirtualizationS
 
 document.getElementById('virtualizationThreshold')?.addEventListener('change', e => {
     const value = Number(e.target.value);
-    virtualizationThresholdSetting = VIRTUALIZATION_OPTIONS.includes(value) ? value : 500;
+    virtualizationThresholdSetting = Number.isFinite(value) && value >= VIRTUALIZATION_MIN && value <= VIRTUALIZATION_MAX ? Math.round(value) : 500;
     chrome.storage.local.set({ virtualizationThreshold: virtualizationThresholdSetting }, () => {
         renderVirtualizationSetting(virtualizationThresholdSetting);
         showToast('⚡ Порог виртуализации сохранён', 'success');
@@ -716,6 +717,7 @@ document.getElementById('unitsReset').addEventListener('click', () => {
     chrome.storage.local.remove('units', () => {
         currentUnits = JSON.parse(JSON.stringify(defaultUnits));
         virtualizationThresholdSetting = 500;
+        chrome.storage.local.remove('virtualizationThreshold');
         renderVirtualizationSetting(500);
         renderUnitsList(); syncUnitsJsonEditor(); setStatus('стандартные настройки', false); showToast('↺ Сброшено', 'success');
     });
@@ -776,20 +778,21 @@ document.getElementById('importFile').addEventListener('change', e => {
             const newUnits = data.units ?? (data[Object.keys(data)[0]]?.base ? data : null);
             const newVirtualizationThreshold = Number(data.virtualizationThreshold);
 
-            if (!newSites && !newUnits && !VIRTUALIZATION_OPTIONS.includes(newVirtualizationThreshold)) {
+            const validVirtualizationThreshold = Number.isFinite(newVirtualizationThreshold) && newVirtualizationThreshold >= VIRTUALIZATION_MIN && newVirtualizationThreshold <= VIRTUALIZATION_MAX;
+            if (!newSites && !newUnits && !validVirtualizationThreshold) {
                 showToast('❌ Файл не распознан', 'error'); return;
             }
 
             const parts = [];
             if (newSites) { currentSites = newSites; renderSiteList(); syncSitesJsonEditor(); parts.push('сайты'); }
             if (newUnits) { currentUnits = newUnits; renderUnitsList(); syncUnitsJsonEditor(); parts.push('единицы'); }
-            if (VIRTUALIZATION_OPTIONS.includes(newVirtualizationThreshold)) { virtualizationThresholdSetting = newVirtualizationThreshold; renderVirtualizationSetting(newVirtualizationThreshold); parts.push('производительность'); }
+            if (validVirtualizationThreshold) { virtualizationThresholdSetting = Math.round(newVirtualizationThreshold); renderVirtualizationSetting(virtualizationThresholdSetting); parts.push('производительность'); }
 
             // save immediately
             const toSave = {};
             if (newSites) toSave.sites = currentSites;
             if (newUnits) toSave.units = currentUnits;
-            if (VIRTUALIZATION_OPTIONS.includes(newVirtualizationThreshold)) toSave.virtualizationThreshold = newVirtualizationThreshold;
+            if (validVirtualizationThreshold) toSave.virtualizationThreshold = Math.round(newVirtualizationThreshold);
             chrome.storage.local.set(toSave, () => {
                 markChanged();
                 showToast(`⬆ Импортировано: ${parts.join(', ')}`, 'success');

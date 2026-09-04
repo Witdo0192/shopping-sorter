@@ -229,19 +229,12 @@
     <div class="site-card" style="padding:16px">
       <div class="field-label">Порог включения виртуализации</div>
       <div style="display:flex;gap:10px;align-items:center;margin-top:8px">
-        <select id="virtualizationThreshold" class="field-input" style="width:auto;min-width:220px;font-family:inherit">
-          <option value="0">Никогда (обычный режим)</option>
-          <option value="300">От 300 карточек</option>
-          <option value="500">От 500 карточек — рекомендуется</option>
-          <option value="750">От 750 карточек</option>
-          <option value="1000">От 1000 карточек</option>
-          <option value="1500">От 1500 карточек</option>
-          <option value="2000">От 2000 карточек</option>
-        </select>
+        <input id="virtualizationThreshold" class="field-input" type="number" min="0" max="10000" step="1" value="500" inputmode="numeric" style="width:130px;font-family:inherit">
+        <span style="font-size:12px;color:var(--text2)">карточек</span>
         <span id="virtualizationStatus" style="font-size:12px;color:var(--text2)">загрузка…</span>
       </div>
       <div class="field-hint" style="margin-top:10px;line-height:1.6">
-        Например, при значении 500 обычный режим используется до 499 карточек, а начиная с 500 включается виртуализация. Чем меньше порог, тем раньше расширение начинает экономить DOM, но переключение режима добавляет небольшие накладные расходы.
+        Укажите любое целое число от 0 до 10000. Например, <b>500</b> — обычный режим до 499 карточек, а начиная с 500 включается виртуализация. Значение <b>0</b> полностью отключает виртуализацию.
       </div>
     </div>
   </div>
