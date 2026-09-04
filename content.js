@@ -44,9 +44,17 @@ function setExtensionEnabled(enabled) {
     if (!extensionInitialized && !extensionInitInProgress) init();
 }
 
-chrome.storage.local.get(['extensionEnabled'], d => {
+// Изначально extensionEnabled и liveCounterEnabled читались двумя ОТДЕЛЬНЫМИ
+// асинхронными chrome.storage.local.get — из-за этого при выключенном
+// расширении счётчик карточек (🔎 плашка внизу страницы) мог всё равно
+// показаться после обновления страницы: его собственный колбэк ничего не
+// знал про extensionEnabled и мог отработать раньше или независимо от него.
+// Читаем оба флага одним вызовом, чтобы решение принималось по обоим сразу.
+chrome.storage.local.get(['extensionEnabled', 'liveCounterEnabled'], d => {
     extensionEnabled = d.extensionEnabled !== false;
+    liveCounterEnabled = extensionEnabled && !!d.liveCounterEnabled;
     if (extensionEnabled) init();
+    updateLiveCounterBadge();
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -835,14 +843,11 @@ let liveCounterEl = null;
 let lastRejectedTiles = []; // [{ tile, reasons: string[], snippet: string }] — заполняется в collectTiles()
 let rejectedPanelEl = null;
 
-chrome.storage.local.get(['liveCounterEnabled'], d => {
-    liveCounterEnabled = !!d.liveCounterEnabled;
-    updateLiveCounterBadge();
-});
-
+// Начальное значение читается вместе с extensionEnabled (см. выше, в одном
+// storage.get) — здесь только реакция на изменение уже после загрузки страницы.
 chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local' || !changes.liveCounterEnabled) return;
-    liveCounterEnabled = !!changes.liveCounterEnabled.newValue;
+    liveCounterEnabled = extensionEnabled && !!changes.liveCounterEnabled.newValue;
     updateLiveCounterBadge();
 });
 
@@ -876,7 +881,7 @@ function getCurrentDomTileCount() {
 }
 
 function updateLiveCounterBadge() {
-    if (!liveCounterEnabled) {
+    if (!extensionEnabled || !liveCounterEnabled) {
         if (liveCounterEl) { liveCounterEl.remove(); liveCounterEl = null; }
         if (rejectedPanelEl) { rejectedPanelEl.remove(); rejectedPanelEl = null; }
         return;
@@ -4323,6 +4328,7 @@ function createSortedProductsPopup(mode = 'asc') {
             align-items: start;
             scrollbar-width: thin;
             scrollbar-color: #ccc transparent;
+            contain: layout style;
         }
         #products-sorted-popup .products-grid::-webkit-scrollbar { width: 8px; }
         #products-sorted-popup .products-grid::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
@@ -5309,7 +5315,18 @@ function createSortedProductsPopup(mode = 'asc') {
         searchInput.style.height = h + 'px';
         searchInput.style.overflowY = searchInput.scrollHeight > maxHeight ? 'auto' : 'hidden';
     }
-    searchInput.addEventListener('input', autoResizeSearchInput);
+    let _searchResizeRaf = null;
+    function scheduleAutoResizeSearchInput() {
+        // rAF вместо прямого вызова на каждый input — сам по себе ресайз
+        // читает scrollHeight (форсирует layout), это дешевле делать один раз
+        // за кадр, чем на каждое нажатие клавиши подряд при быстром наборе.
+        if (_searchResizeRaf != null) return;
+        _searchResizeRaf = requestAnimationFrame(() => {
+            _searchResizeRaf = null;
+            autoResizeSearchInput();
+        });
+    }
+    searchInput.addEventListener('input', scheduleAutoResizeSearchInput);
     searchInputWrap.appendChild(searchInput);
 
     // ── Автодополнение @атрибутов и подсказки диапазонов ──
@@ -8708,9 +8725,30 @@ async function init() {
 
         // Мутации, добавляющие узлы, дебаунсим — на SPA-сайтах один
         // «батч» рендера часто приходит несколькими последовательными мутациями.
+        //
+        // ВАЖНО: собственный попап расширения (#products-sorted-popup) тоже
+        // лежит внутри document.body, а значит попадает под subtree:true.
+        // Любое изменение ВНУТРИ попапа — набор текста в поиске (ресайз
+        // textarea), открытие/закрытие автодополнения, наведение на бейдж,
+        // любые меню и тултипы — это тоже мутации DOM, и раньше каждая из
+        // них ложно считалась «страница обновилась», перезапуская 220мс
+        // таймер и в итоге вызывая collectTiles() по ВСЕЙ странице (не по
+        // попапу!). При 500+ карточках это и ощущалось как лаг при вводе —
+        // причём совершенно независимо от галочки «авто», которая управляет
+        // только применением ФИЛЬТРОВ, а не пересбором карточек. Поэтому
+        // мутации внутри своего же попапа игнорируем целиком.
+        const isInsideOwnPopup = node => {
+            if (!node) return false;
+            const el = node.nodeType === 1 ? node : node.parentElement;
+            return !!el?.closest?.('#products-sorted-popup');
+        };
         ssMutationObserver = new MutationObserver((mutations) => {
             if (!extensionEnabled) return;
-            if (!mutations.some(m => m.addedNodes.length > 0 || m.type === 'characterData' || m.type === 'attributes')) return;
+            const relevant = mutations.some(m => {
+                if (isInsideOwnPopup(m.target)) return false;
+                return m.addedNodes.length > 0 || m.type === 'characterData' || m.type === 'attributes';
+            });
+            if (!relevant) return;
             clearTimeout(ssMutationTimer);
             ssMutationTimer = setTimeout(() => {
                 if (extensionEnabled) collectTiles();
