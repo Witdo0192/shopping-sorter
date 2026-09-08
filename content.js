@@ -5086,6 +5086,11 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         // обычный текущий фильтр для отображаемых значений.
         const filteredData = deliveryCalendarScope==='filtered' && Array.isArray(currentTiles)
             ? buildDeliveryCalendarData(currentTiles) : null;
+        // Все сводные показатели должны использовать тот же набор карточек,
+        // что и содержимое ячеек в выбранном режиме. В режиме «Фильтрованные»
+        // currentTiles уже содержит результат текущих фильтров (включая @доставка).
+        const summaryData = filteredData || data;
+        const summaryTiles = deliveryCalendarScope==='filtered' && Array.isArray(currentTiles) ? currentTiles : tiles;
         let totalMonthItems=data.size;
         const weekdays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 
@@ -5231,7 +5236,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         };
         // Короткая подсказка для принятия решения: самая ранняя доставка
         // и самая низкая цена среди текущих карточек.
-        const datedItems=[...data.values()].sort((a,b)=>a.ts-b.ts);
+        const datedItems=[...summaryData.values()].sort((a,b)=>a.ts-b.ts);
         const decision=document.createElement('div');
         decision.style.cssText=`display:flex;flex-wrap:wrap;gap:2px 7px;margin-top:4px;padding:4px 6px;border-radius:6px;background:#f7f9fb;font-size:9px;color:#555;line-height:1.2;box-sizing:border-box;overflow:hidden;flex:0 0 auto;`;
         if(datedItems.length){
@@ -5241,7 +5246,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         const showPriceDecision = deliveryCalendarAttributes.price !== false;
         const showUnitDecision = deliveryCalendarAttributes.perunit !== false;
         if(showPriceDecision){
-            const priced=[...data.values()].filter(x=>x.prices.length);
+            const priced=[...summaryData.values()].filter(x=>x.prices.length);
             if(priced.length){
                 const cheapest=priced.reduce((best,x)=>Math.min(best,Math.min(...x.prices)),Infinity);
                 const cheapDate=priced.find(x=>Math.min(...x.prices)===cheapest);
@@ -5253,7 +5258,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         }
         if(showUnitDecision){
             const unitCandidates=[];
-            for(const x of data.values()) for(const u of x.units.values()) if(u.values.length){
+            for(const x of summaryData.values()) for(const u of x.units.values()) if(u.values.length){
                 unitCandidates.push({x,u,min:Math.min(...u.values)});
             }
             if(unitCandidates.length){
@@ -5264,7 +5269,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         }
         deliveryCalendarPopover.appendChild(decision);
 
-        const statsValues=tiles.map(getPrice).filter(v=>Number.isFinite(v)&&v<99999999&&v>=0).sort((a,b)=>a-b);
+        const statsValues=summaryTiles.map(getPrice).filter(v=>Number.isFinite(v)&&v<99999999&&v>=0).sort((a,b)=>a-b);
         const stats=document.createElement('div'); stats.style.cssText='margin-top:4px;padding:4px 6px;border:1px solid #e6e9ed;border-radius:6px;background:#fff;font-size:9px;color:#555;line-height:1.2;box-sizing:border-box;overflow:hidden;white-space:normal;flex:0 0 auto;';
         if(statsValues.length){
             const sum=statsValues.reduce((a,b)=>a+b,0), avg=sum/statsValues.length, mid=Math.floor(statsValues.length/2), med=statsValues.length%2?statsValues[mid]:(statsValues[mid-1]+statsValues[mid])/2;
@@ -5277,7 +5282,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         footer.style.cssText='font-size:8.5px;color:#888;margin-top:3px;line-height:1.15;white-space:normal;overflow-wrap:anywhere;flex:0 0 auto;';
         const modeText=[deliveryCalendarAttributes.price!==false?'цена':'',deliveryCalendarAttributes.perunit!==false?'цена/ед.':'',...Object.keys(deliveryCalendarAttributes).filter(k=>k.startsWith('extra:')&&deliveryCalendarAttributes[k]).map(k=>k.slice(6))].filter(Boolean).join(', ') || 'ничего не выбрано';
         const scopeText=deliveryCalendarScope==='all'?'все карточки':'отфильтрованные';
-        footer.textContent=`${tiles.length} карточек с доставкой · ${totalMonthItems} дат · ${modeText} · ${scopeText}`;
+        footer.textContent=`${summaryTiles.length} карточек с доставкой · ${totalMonthItems} дат · ${modeText} · ${scopeText}`;
         deliveryCalendarPopover.appendChild(footer);
     }
 
