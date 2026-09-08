@@ -251,6 +251,46 @@ function parseOneDatePart(rawPart) {
     return buildDateRangeTs(body.slice(0, dashIdx), body.slice(dashIdx + 1));
 }
 
+
+function parseNumericAtom(raw) {
+    const s = String(raw || '').trim();
+    const m = s.match(/^(-?\d+(?:[.,]\d+)?)\s*(?:\.{2,3}|[–-]|до)\s*(-?\d+(?:[.,]\d+)?)$/i);
+    if (m) {
+        const min = parseFloat(m[1].replace(',', '.')), max = parseFloat(m[2].replace(',', '.'));
+        return Number.isFinite(min) && Number.isFinite(max) && min <= max ? {min, max} : null;
+    }
+    const mo = s.match(/^(-?\d+(?:[.,]\d+)?)$/);
+    if (mo) { const v=parseFloat(mo[1].replace(',', '.')); return Number.isFinite(v) ? {min:v,max:v} : null; }
+    const open = s.match(/^(-?\d+(?:[.,]\d+)?)\s*(?:[–-])\s*\*$/);
+    if (open) { const min=parseFloat(open[1].replace(',', '.')); return Number.isFinite(min) ? {min,max:Infinity} : null; }
+    const openMin = s.match(/^\*\s*(?:[–-])\s*(-?\d+(?:[.,]\d+)?)$/);
+    if (openMin) { const max=parseFloat(openMin[1].replace(',', '.')); return Number.isFinite(max) ? {min:-Infinity,max} : null; }
+    return null;
+}
+function tryParseNumericFieldBody(rawBody) {
+    const body=String(rawBody||'').trim(); if(!body) return null;
+    const parts=body.replace(/;/g,' ').split(/\s+/).filter(Boolean);
+    if(!parts.length) return null;
+    const items=[];
+    for(const raw of parts){
+        let exclude=false, part=raw;
+        if(part.startsWith('!')){exclude=true;part=part.slice(1);}
+        const r=parseNumericAtom(part); if(!r) return null;
+        items.push({...r,exclude});
+    }
+    return {items};
+}
+function matchesNumericFieldText(text, query) {
+    const normalized=normalizeNumberText(String(text??''));
+    const vals=[]; const numRe=/(?<![A-WYZa-wyzА-Яа-яЁё\d.,])(-?\d+(?:[.,]\d+)?)(?![.,\d])/g;
+    let m; while((m=numRe.exec(normalized))!==null){ const v=parseFloat(m[1].replace(',','.')); if(Number.isFinite(v)) vals.push(v); }
+    if(!vals.length) return false;
+    const positive=query.items.filter(x=>!x.exclude), negative=query.items.filter(x=>x.exclude);
+    const posOk=positive.length ? positive.some(r=>vals.some(v=>v>=r.min&&v<=r.max)) : true;
+    const negHit=negative.some(r=>vals.some(v=>v>=r.min&&v<=r.max));
+    return posOk && !negHit;
+}
+
 // Разбирает содержимое @доставка(...) целиком: одну дату/диапазон, или несколько
 // через | — @доставка({02.09-05.09}|{10.09-15.09}) / @доставка(02.09-05.09|10.09.2026)
 // / @доставка({02.09-05.09|10.09-15.09}). Совпадение — если дата попадает
@@ -261,18 +301,16 @@ function parseOneDatePart(rawPart) {
 function tryParseDateFieldBody(rawBody) {
     let body = String(rawBody || '').trim();
     if (!body) return null;
-    // Если вся строка целиком обёрнута в одну пару {...} — снимаем внешние скобки
-    // перед разбиением по |, чтобы {02.09-05.09|10.09-15.09} тоже работал.
-    if (body.startsWith('{') && body.endsWith('}') && findMatchingParenLike(body, '{', '}', 0) === body.length - 1) {
-        body = body.slice(1, -1).trim();
-    }
-    const parts = splitTopLevelExpression(body, '|').map(p => p.trim()).filter(Boolean);
+    if (body.startsWith('{') && body.endsWith('}') && findMatchingParenLike(body, '{', '}', 0) === body.length - 1) body = body.slice(1, -1).trim();
+    const parts = body.replace(/;/g, ' ').split(/\s+/).filter(Boolean);
     if (!parts.length) return null;
-    const ranges = [];
-    for (const part of parts) {
-        const r = parseOneDatePart(part);
-        if (!r) return null; // хоть одна часть не похожа на дату — откатываемся целиком
-        ranges.push(r);
+    const ranges=[];
+    for (let part of parts) {
+        let exclude=false;
+        if(part.startsWith('!')){ exclude=true; part=part.slice(1).trim(); }
+        const r=parseOneDatePart(part);
+        if(!r) return null;
+        ranges.push({...r, exclude});
     }
     return { ranges };
 }
@@ -287,6 +325,11 @@ function findMatchingParenLike(str, open, close, start) {
     return -1;
 }
 
+
+function isNumericPrimaryFieldName(name) {
+    const n=String(name||'').trim().toLowerCase().replace(/\s+/g,'');
+    return ['цена','стоимость','цена/ед','цена/ед.','ценазаединицу','рейтинг','отзывы','оценки'].includes(n);
+}
 
 function parseSearchQuery(searchQuery) {
     const tokens = [];
@@ -338,6 +381,15 @@ function parseSearchQuery(searchQuery) {
                             // Не похоже на дату/диапазон — не ломаем поведение, используем обычный разбор.
                             innerTokens = parseSearchQuery(innerText);
                         }
+                    } else if (isNumericPrimaryFieldName(name)) {
+                        const numericQuery = tryParseNumericFieldBody(innerText);
+                        if (numericQuery) dateQuery = null;
+                        if (numericQuery) {
+                            tokens.push({ type:'field', name, presence, exclude, innerTokens:[], numericQuery });
+                            i = pe + 1;
+                            continue;
+                        }
+                        innerTokens = parseSearchQuery(innerText);
                     } else {
                         // ! внутри запроса остаётся обычным отрицанием значения:
                         // @атрибут(!32) — атрибут не содержит 32.
@@ -434,11 +486,18 @@ function matchesTileSearchTokens(tile, tokens) {
                 // по timestamp'у даты доставки, а не через текстовое представление поля.
                 if (primaryField === 'delivery' && token.dateQuery) {
                     const ts = getDeliveryDate(tile);
-                    const inRange = ts != null && token.dateQuery.ranges.some(r => ts >= r.minTs && ts <= r.maxTs);
-                    const matched = token.dateQuery.exclude ? !inRange : inRange;
+                    const positives=token.dateQuery.ranges.filter(r=>!r.exclude);
+                    const negatives=token.dateQuery.ranges.filter(r=>r.exclude);
+                    const inPositive=positives.length ? positives.some(r => ts != null && ts >= r.minTs && ts <= r.maxTs) : true;
+                    const inNegative=negatives.some(r => ts != null && ts >= r.minTs && ts <= r.maxTs);
+                    const matched=inPositive && !inNegative;
                     return token.exclude ? !matched : matched;
                 }
                 const fieldText = formatPrimarySearchFieldValue(tile, primaryField);
+                if (token.numericQuery) {
+                    const matched=matchesNumericFieldText(fieldText, token.numericQuery);
+                    return token.exclude ? !matched : matched;
+                }
                 if (token.presence === 'exists') return token.exclude ? !fieldText : !!fieldText;
                 if (token.presence === 'missing') return token.exclude ? !!fieldText : !fieldText;
                 return token.exclude

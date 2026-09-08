@@ -4722,12 +4722,16 @@ function createSortedProductsPopup(mode = 'asc') {
     let deliveryCalendarDirty = true;
     let deliveryCalendarButton = null;
     let deliveryCalendarPopover = null;
+    let deliveryCalendarResizeObserver = null;
+    let deliveryCalendarWindowHandler = null;
+    let deliveryCalendarPosition = { left:null, top:null, width:520, height:null };
 
-    chrome.storage.local.get(['deliveryCalendarAutoRefresh', 'deliveryCalendarScope', 'deliveryCalendarMode', 'deliveryCalendarExcludeZeroUnit'], d => {
+    chrome.storage.local.get(['deliveryCalendarAutoRefresh', 'deliveryCalendarScope', 'deliveryCalendarMode', 'deliveryCalendarExcludeZeroUnit', 'deliveryCalendarPosition'], d => {
         deliveryCalendarAutoRefresh = d.deliveryCalendarAutoRefresh !== false;
         deliveryCalendarMode = ['price','unit','both'].includes(d.deliveryCalendarMode) ? d.deliveryCalendarMode : 'both';
         deliveryCalendarScope = d.deliveryCalendarScope === 'all' ? 'all' : 'filtered';
         deliveryCalendarExcludeZeroUnit = d.deliveryCalendarExcludeZeroUnit === true;
+        if (d.deliveryCalendarPosition && typeof d.deliveryCalendarPosition === 'object') deliveryCalendarPosition = {...deliveryCalendarPosition, ...d.deliveryCalendarPosition};
         updateDeliveryCalendarButton();
         if (deliveryCalendarOpen) renderDeliveryCalendar();
     });
@@ -4775,6 +4779,9 @@ function createSortedProductsPopup(mode = 'asc') {
         deliveryCalendarOpen = false;
         deliveryCalendarPopover?.remove();
         deliveryCalendarPopover = null;
+        deliveryCalendarResizeObserver?.disconnect();
+        deliveryCalendarResizeObserver = null;
+        if (deliveryCalendarWindowHandler) { window.removeEventListener('resize', deliveryCalendarWindowHandler); deliveryCalendarWindowHandler=null; }
     }
 
     function scheduleDeliveryCalendarRefresh(immediate = false) {
@@ -4793,6 +4800,7 @@ function createSortedProductsPopup(mode = 'asc') {
         const data = buildDeliveryCalendarData(tiles);
         deliveryCalendarDirty = false;
         deliveryCalendarPopover.innerHTML = '';
+        applyDeliveryCalendarGeometry();
 
         const head = document.createElement('div');
         head.style.cssText = 'display:flex;align-items:center;gap:6px;margin-bottom:8px;';
@@ -4840,6 +4848,12 @@ function createSortedProductsPopup(mode = 'asc') {
         refresh.style.cssText='padding:3px 6px;border:1px solid #ddd;border-radius:5px;background:#fff;cursor:pointer;font-size:12px;';
         refresh.onclick=()=>{ deliveryCalendarDirty=true; renderDeliveryCalendar(); };
         head.appendChild(refresh);
+
+        const reset = document.createElement('button');
+        reset.type='button'; reset.textContent='↺'; reset.title='Вернуть календарь в область видимости и сбросить размер';
+        reset.style.cssText='padding:3px 6px;border:1px solid #ddd;border-radius:5px;background:#fff;cursor:pointer;font-size:12px;';
+        reset.onclick=()=>{ deliveryCalendarPosition={left:null,top:null,width:520,height:null}; chrome.storage.local.set({deliveryCalendarPosition}); applyDeliveryCalendarGeometry(true); };
+        head.appendChild(reset);
 
         const close = document.createElement('button');
         close.type='button'; close.textContent='✕'; close.title='Закрыть';
@@ -5025,19 +5039,62 @@ function createSortedProductsPopup(mode = 'asc') {
         scheduleApplyFilters();
     }
 
+    function clampDeliveryCalendarPosition() {
+        if (!deliveryCalendarPopover) return;
+        const rect=deliveryCalendarPopover.getBoundingClientRect();
+        const margin=8, maxLeft=Math.max(margin, window.innerWidth-80), maxTop=Math.max(margin, window.innerHeight-50);
+        let left=Number.isFinite(deliveryCalendarPosition.left) ? deliveryCalendarPosition.left : Math.max(margin,(window.innerWidth-rect.width)/2);
+        let top=Number.isFinite(deliveryCalendarPosition.top) ? deliveryCalendarPosition.top : Math.max(margin,(window.innerHeight-rect.height)/2);
+        left=Math.min(Math.max(margin,left),maxLeft); top=Math.min(Math.max(margin,top),maxTop);
+        deliveryCalendarPosition.left=left; deliveryCalendarPosition.top=top;
+        deliveryCalendarPopover.style.left=`${left}px`; deliveryCalendarPopover.style.top=`${top}px`;
+    }
+    function applyDeliveryCalendarGeometry(reset=false) {
+        if (!deliveryCalendarPopover) return;
+        if (reset) { deliveryCalendarPopover.style.width='520px'; deliveryCalendarPopover.style.height=''; }
+        else {
+            deliveryCalendarPopover.style.width=`${Math.max(360, Math.min(Number(deliveryCalendarPosition.width)||520, Math.max(360,window.innerWidth-16)))}px`;
+            if (Number.isFinite(deliveryCalendarPosition.height)) deliveryCalendarPopover.style.height=`${Math.max(280,Math.min(deliveryCalendarPosition.height,window.innerHeight-16))}px`;
+        }
+        clampDeliveryCalendarPosition();
+    }
+    function setupDeliveryCalendarDragResize() {
+        if (!deliveryCalendarPopover) return;
+        if (!deliveryCalendarPopover.dataset.dragBound) {
+            deliveryCalendarPopover.dataset.dragBound='1';
+            deliveryCalendarPopover.addEventListener('mousedown', ev=>{
+                if (!ev.target.closest('.ss-delivery-calendar-drag') || ev.target.closest('button,select,input,label')) return;
+                ev.preventDefault();
+                const r=deliveryCalendarPopover.getBoundingClientRect(), sx=ev.clientX, sy=ev.clientY, ox=r.left, oy=r.top;
+                const move=e=>{ deliveryCalendarPosition.left=ox+(e.clientX-sx); deliveryCalendarPosition.top=oy+(e.clientY-sy); clampDeliveryCalendarPosition(); };
+                const up=()=>{ window.removeEventListener('mousemove',move); window.removeEventListener('mouseup',up); chrome.storage.local.set({deliveryCalendarPosition}); };
+                window.addEventListener('mousemove',move); window.addEventListener('mouseup',up);
+            });
+        }
+        deliveryCalendarResizeObserver?.disconnect();
+        deliveryCalendarResizeObserver=new ResizeObserver(()=>{
+            if (!deliveryCalendarPopover) return;
+            const r=deliveryCalendarPopover.getBoundingClientRect(); deliveryCalendarPosition.width=Math.round(r.width); deliveryCalendarPosition.height=Math.round(r.height);
+            clampDeliveryCalendarPosition(); chrome.storage.local.set({deliveryCalendarPosition});
+        });
+        deliveryCalendarResizeObserver.observe(deliveryCalendarPopover);
+    }
     function openDeliveryCalendar() {
         if (deliveryCalendarPopover) { closeDeliveryCalendar(); return; }
         deliveryCalendarOpen = true;
         if (deliveryCalendarDirty) {
-            const tiles=getDeliveryCalendarTiles();
-            const firstTs=tiles.map(getDeliveryDate).filter(v=>v!=null).sort((a,b)=>a-b)[0];
+            const tiles=getDeliveryCalendarTiles(); const firstTs=tiles.map(getDeliveryDate).filter(v=>v!=null).sort((a,b)=>a-b)[0];
             if (firstTs) { const d=new Date(firstTs); deliveryCalendarMonth=new Date(d.getFullYear(),d.getMonth(),1); }
         }
         deliveryCalendarPopover=document.createElement('div');
         deliveryCalendarPopover.id='ss-delivery-calendar';
-        deliveryCalendarPopover.style.cssText='position:relative;z-index:20;width:min(520px,100%);max-width:100%;align-self:center;background:#fff;color:#333;border:1px solid #d8d8d8;border-radius:10px;box-shadow:0 5px 18px rgba(0,0,0,.12);padding:10px;font:12px/1.3 sans-serif;box-sizing:border-box;';
-        header.insertBefore(deliveryCalendarPopover, searchRow);
+        deliveryCalendarPopover.style.cssText='position:fixed;z-index:2147483646;width:520px;min-width:360px;min-height:280px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);resize:both;overflow:auto;background:#fff;color:#333;border:1px solid #d8d8d8;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:10px;font:12px/1.3 sans-serif;box-sizing:border-box;';
+        document.body.appendChild(deliveryCalendarPopover);
+        applyDeliveryCalendarGeometry();
         renderDeliveryCalendar();
+        setupDeliveryCalendarDragResize();
+        deliveryCalendarWindowHandler=()=>{ clampDeliveryCalendarPosition(); chrome.storage.local.set({deliveryCalendarPosition}); };
+        window.addEventListener('resize',deliveryCalendarWindowHandler);
     }
 
     function updateDeliveryCalendarButton() {
