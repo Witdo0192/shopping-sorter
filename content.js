@@ -4726,13 +4726,24 @@ function createSortedProductsPopup(mode = 'asc') {
     let deliveryCalendarResizeObserver = null;
     let deliveryCalendarWindowHandler = null;
     let deliveryCalendarMenuClickHandler = null;
-    let deliveryCalendarPosition = { left:null, top:null, width:520, height:null };
-    let deliveryCalendarCellSize = 105;
+    let deliveryCalendarPositions = {
+        grid:{left:null,top:null,width:null,height:null},
+        horizontal:{left:null,top:null,width:null,height:null},
+        vertical:{left:null,top:null,width:null,height:null}
+    };
+    let deliveryCalendarCellSizes = {grid:105,horizontal:105,vertical:105};
+    let deliveryCalendarFontSize = 12;
     let deliveryCalendarLayout = 'grid';
+
+    function getCalendarLayoutPosition(){
+        if (!deliveryCalendarPositions[deliveryCalendarLayout]) deliveryCalendarPositions[deliveryCalendarLayout]={left:null,top:null,width:null,height:null};
+        return deliveryCalendarPositions[deliveryCalendarLayout];
+    }
+    function getCalendarCellSize(){ return Number(deliveryCalendarCellSizes[deliveryCalendarLayout]) || 105; }
     let deliveryCalendarRibbonScroll = { left:0, top:0, layout:null };
     let deliveryCalendarContentScrollTop = 0;
 
-    chrome.storage.local.get(['deliveryCalendarAutoRefresh', 'deliveryCalendarScope', 'deliveryCalendarMode', 'deliveryCalendarAttributes', 'deliveryCalendarExcludeZeroUnit', 'deliveryCalendarPosition', 'deliveryCalendarCellSize', 'deliveryCalendarLayout'], d => {
+    chrome.storage.local.get(['deliveryCalendarAutoRefresh', 'deliveryCalendarScope', 'deliveryCalendarMode', 'deliveryCalendarAttributes', 'deliveryCalendarExcludeZeroUnit', 'deliveryCalendarPositions', 'deliveryCalendarPosition', 'deliveryCalendarCellSizes', 'deliveryCalendarCellSize', 'deliveryCalendarFontSize', 'deliveryCalendarLayout'], d => {
         deliveryCalendarAutoRefresh = d.deliveryCalendarAutoRefresh !== false;
         deliveryCalendarMode = ['price','unit','both'].includes(d.deliveryCalendarMode) ? d.deliveryCalendarMode : 'both';
         if (d.deliveryCalendarAttributes && typeof d.deliveryCalendarAttributes === 'object') {
@@ -4744,15 +4755,14 @@ function createSortedProductsPopup(mode = 'asc') {
         if (!('perunit' in deliveryCalendarAttributes)) deliveryCalendarAttributes.perunit = true;
         deliveryCalendarScope = d.deliveryCalendarScope === 'all' ? 'all' : 'filtered';
         deliveryCalendarExcludeZeroUnit = d.deliveryCalendarExcludeZeroUnit === true;
-        if (d.deliveryCalendarPosition && typeof d.deliveryCalendarPosition === 'object') deliveryCalendarPosition = {...deliveryCalendarPosition, ...d.deliveryCalendarPosition};
-        
-        // Размер ячейки — числовой ползунок. Старые значения v20.5 мигрируем.
-        if (['compact','normal','large'].includes(d.deliveryCalendarCellSize)) {
-            deliveryCalendarCellSize = d.deliveryCalendarCellSize === 'compact' ? 80 : d.deliveryCalendarCellSize === 'large' ? 140 : 105;
-        } else {
-            const savedCellSize = Number(d.deliveryCalendarCellSize);
-            deliveryCalendarCellSize = Number.isFinite(savedCellSize) ? Math.min(180, Math.max(60, savedCellSize)) : 105;
-        }
+        if (d.deliveryCalendarPositions && typeof d.deliveryCalendarPositions === 'object') deliveryCalendarPositions = {...deliveryCalendarPositions,...d.deliveryCalendarPositions};
+        if (d.deliveryCalendarPosition && typeof d.deliveryCalendarPosition === 'object') deliveryCalendarPositions.grid = {...deliveryCalendarPositions.grid,...d.deliveryCalendarPosition};
+        const legacyCell = ['compact','normal','large'].includes(d.deliveryCalendarCellSize) ? (d.deliveryCalendarCellSize === 'compact' ? 80 : d.deliveryCalendarCellSize === 'large' ? 140 : 105) : Number(d.deliveryCalendarCellSize);
+        if (d.deliveryCalendarCellSizes && typeof d.deliveryCalendarCellSizes === 'object') deliveryCalendarCellSizes = {...deliveryCalendarCellSizes,...d.deliveryCalendarCellSizes};
+        if (Number.isFinite(legacyCell)) deliveryCalendarCellSizes.grid = Math.min(180,Math.max(60,legacyCell));
+        for (const k of ['grid','horizontal','vertical']) deliveryCalendarCellSizes[k] = Number.isFinite(Number(deliveryCalendarCellSizes[k])) ? Math.min(180,Math.max(60,Number(deliveryCalendarCellSizes[k]))) : 105;
+        const savedFont = Number(d.deliveryCalendarFontSize);
+        deliveryCalendarFontSize = Number.isFinite(savedFont) ? Math.min(20,Math.max(8,savedFont)) : 12;
         deliveryCalendarLayout = ['grid','horizontal','vertical'].includes(d.deliveryCalendarLayout) ? d.deliveryCalendarLayout : 'grid';
         updateDeliveryCalendarButton();
         if (deliveryCalendarOpen) renderDeliveryCalendar();
@@ -4803,6 +4813,28 @@ function createSortedProductsPopup(mode = 'asc') {
             keys.add(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`);
         });
         return keys;
+    }
+
+    function getDeliveryCalendarRemainingCounts() {
+        const counts = new Map();
+        const allTiles = [...seenTiles.values()];
+        let matched = allTiles;
+        if (searchInput && searchInput.value.trim()) {
+            const withoutDelivery = stripSortRulesFromQuery(searchInput.value)
+                .replace(/!?\s*@(?:доставка|дата)\((?:[^()]|\([^)]*\))*\)/giu, ' ')
+                .replace(/\s{2,}/g, ' ').trim();
+            if (withoutDelivery) {
+                const tokens = parseSearchQuery(withoutDelivery);
+                matched = allTiles.filter(tile => matchesTileSearchTokens(tile, tokens));
+            }
+        }
+        matched.forEach(tile => {
+            const ts=getDeliveryDate(tile); if(ts==null) return;
+            const d=new Date(ts); if(Number.isNaN(d.getTime())) return;
+            const key=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+            counts.set(key,(counts.get(key)||0)+1);
+        });
+        return counts;
     }
 
     function formatCalendarMoney(value, decimals = 2) {
@@ -5022,7 +5054,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
 
         const ribbon=document.createElement('div');
         ribbon.className='ss-delivery-calendar-days ss-delivery-calendar-date-list';
-        const sizeValue=Number(deliveryCalendarCellSize)||105;
+        const sizeValue=getCalendarCellSize();
         const cellScale=Math.min(1.55,Math.max(0.72,sizeValue/105));
         const sc={
             font:Math.max(11,Math.round(12*cellScale*10)/10),
@@ -5035,6 +5067,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         };
 
         const influenceKeys=getDeliveryCalendarInfluenceKeys();
+        const remainingCounts=getDeliveryCalendarRemainingCounts();
         let totalMonthItems=data.size;
         const weekdays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 
@@ -5047,17 +5080,18 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
             const cell=document.createElement('div');
             const viewScale=ribbonCell?cellScale:1;
             const viewMinHeight=ribbonCell?sc.minHeight:68;
+            const cellFont=ribbonCell ? Math.max(8,Math.min(20,Number(deliveryCalendarFontSize)||12)) : Math.max(8,Math.min(20,Number(deliveryCalendarFontSize)||12));
             cell.dataset.deliveryDateState=noInfluence?'no-influence':(subdued?'subdued':'active');
             cell.style.cssText=`position:relative;${ribbonCell?`width:${sc.width}px;min-width:${sc.width}px;flex:0 0 ${sc.width}px;`:''}min-height:${viewMinHeight}px;border:1px solid ${noInfluence?'#d89b00':selected?'#1976d2':subdued?'#ddd':'#eee'};border-radius:7px;padding:${Math.max(5,Math.round(5*cellScale))}px;box-sizing:border-box;background:${noInfluence?'#fff8df':selected?'#eaf3ff':subdued?'#fafafa':'#fff'};opacity:${subdued&&!noInfluence?'0.55':'1'};overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start;`;
             if(noInfluence) cell.style.boxShadow='inset 3px 0 0 #e0a000';
-            const dayEl=document.createElement('div');dayEl.textContent=String(day);dayEl.style.cssText=`font-size:${ribbonCell?sc.font:11}px;font-weight:700;color:${subdued?'#999':'#555'};line-height:1.2;`;cell.appendChild(dayEl);
+            const dayEl=document.createElement('div');dayEl.textContent=ribbonCell ? `${day} ${['пн','вт','ср','чт','пт','сб','вс'][(new Date(y,m,day).getDay()+6)%7]}` : String(day);dayEl.style.cssText=`font-size:${cellFont}px;font-weight:700;color:${subdued?'#999':'#555'};line-height:1.2;`;cell.appendChild(dayEl);
             if(noInfluence){const hint=document.createElement('span');hint.textContent='Не влияет';hint.style.cssText='position:absolute;right:4px;top:4px;font-size:8px;line-height:1;padding:2px 3px;border-radius:3px;background:#fff0b3;color:#9a6b00;font-weight:700;pointer-events:none;white-space:nowrap;';cell.appendChild(hint);}
             if(item){
                 const prices=item.prices, showPrice=deliveryCalendarAttributes.price!==false, showUnit=deliveryCalendarAttributes.perunit!==false;
                 if(showPrice&&prices.length){const min=Math.min(...prices),max=Math.max(...prices),val=document.createElement('div');val.textContent=`💰 ${min===max?formatCalendarMoney(min,2):`${formatCalendarMoney(min,2)}–${formatCalendarMoney(max,2)}`}`;val.style.cssText=`font-size:${ribbonCell?sc.price:9.5}px;font-weight:700;line-height:1.2;margin-top:3px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;`;cell.appendChild(val);}
                 if(showUnit&&item.units.size)[...item.units.values()].slice(0,2).forEach(u=>{const min=Math.min(...u.values),max=Math.max(...u.values),val=document.createElement('div'),minText=min.toLocaleString('ru-RU',{maximumFractionDigits:2}),maxText=max.toLocaleString('ru-RU',{maximumFractionDigits:2});val.textContent=`⚖️ ${min===max?minText:`${minText}–${maxText}`} ${detectCurrency()}/${u.unit}`;val.style.cssText=`font-size:${ribbonCell?sc.unit:8.5}px;font-weight:700;line-height:1.15;margin-top:2px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;`;cell.appendChild(val);});
                 for(const [attrName,vals] of item.attrs.entries()){if(deliveryCalendarAttributes[`extra:${attrName}`]===false||!vals.length)continue;const min=Math.min(...vals),max=Math.max(...vals),val=document.createElement('div');val.textContent=`${attrName}: ${min===max?min.toLocaleString('ru-RU',{maximumFractionDigits:2}):`${min.toLocaleString('ru-RU',{maximumFractionDigits:2})}–${max.toLocaleString('ru-RU',{maximumFractionDigits:2})}`}`;val.style.cssText=`font-size:${ribbonCell?sc.extra:8.5}px;line-height:1.15;margin-top:2px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;`;cell.appendChild(val);}
-                const count=document.createElement('div');count.textContent=`${item.count} шт.`;count.style.cssText=`font-size:${ribbonCell?sc.count:8}px;color:#999;margin-top:2px;line-height:1.1;`;cell.appendChild(count);
+                const count=document.createElement('div');const remaining=remainingCounts.get(key);count.textContent=`${item.count} шт. (${Number.isFinite(remaining)?remaining:0})`;count.style.cssText=`font-size:${ribbonCell?sc.count:8}px;color:#999;margin-top:2px;line-height:1.1;`;cell.appendChild(count);
                 const dateText=`${String(day).padStart(2,'0')}.${String(m+1).padStart(2,'0')}.${y}`;
                 cell.title=`${dateText} · ${item.count} шт. · клик — выбрать дату, Shift — диапазон, Ctrl/Cmd — добавить/убрать${noInfluence?' · текущие остальные фильтры не оставляют карточек на эту дату':''}`;
                 cell.style.cursor='pointer'; cell.dataset.deliveryDateKey=key; cell.addEventListener('click',ev=>toggleCalendarDate(key,dateText,ev));
@@ -5248,6 +5282,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         if (!deliveryCalendarPopover) return;
         const rect=deliveryCalendarPopover.getBoundingClientRect();
         const margin=8, maxLeft=Math.max(margin, window.innerWidth-80), maxTop=Math.max(margin, window.innerHeight-50);
+        const deliveryCalendarPosition=getCalendarLayoutPosition();
         let left=Number.isFinite(deliveryCalendarPosition.left) ? deliveryCalendarPosition.left : Math.max(margin,(window.innerWidth-rect.width)/2);
         let top=Number.isFinite(deliveryCalendarPosition.top) ? deliveryCalendarPosition.top : Math.max(margin,(window.innerHeight-rect.height)/2);
         left=Math.min(Math.max(margin,left),maxLeft); top=Math.min(Math.max(margin,top),maxTop);
@@ -5256,15 +5291,16 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
     }
     function applyDeliveryCalendarGeometry(reset=false) {
         if (!deliveryCalendarPopover) return;
-        const cell=Number(deliveryCalendarCellSize)||105;
+        const pos=getCalendarLayoutPosition();
+        const cell=getCalendarCellSize();
         let minWidth=360, preferredWidth=520, preferredHeight=null;
-        if(deliveryCalendarLayout==='vertical') { minWidth=Math.max(205,Math.min(320,cell+34)); preferredWidth=Math.max(220,Math.min(340,cell+34)); preferredHeight=Math.min(Math.max(420,window.innerHeight*0.72),Math.max(420,window.innerHeight-32)); }
+        if(deliveryCalendarLayout==='vertical') { minWidth=205; preferredWidth=Math.max(220,Math.min(340,cell+34)); preferredHeight=Math.min(Math.max(420,window.innerHeight*0.72),Math.max(420,window.innerHeight-32)); }
         else if(deliveryCalendarLayout==='horizontal') { minWidth=360; preferredWidth=Math.min(window.innerWidth-16,Math.max(520,Math.min(980,cell*6))); preferredHeight=Math.min(window.innerHeight-16,Math.max(250,cell*2.15)); }
         else { minWidth=520; preferredWidth=Math.min(window.innerWidth-16,Math.max(520,window.innerWidth*0.72)); preferredHeight=Math.min(window.innerHeight-16,Math.max(360,window.innerHeight*0.72)); }
-        if(reset || !Number.isFinite(deliveryCalendarPosition.width)) deliveryCalendarPopover.style.width=`${Math.max(minWidth,preferredWidth)}px`;
-        else deliveryCalendarPopover.style.width=`${Math.max(minWidth,Math.min(deliveryCalendarPosition.width,Math.max(minWidth,window.innerWidth-16)))}px`;
-        if(reset || !Number.isFinite(deliveryCalendarPosition.height)) deliveryCalendarPopover.style.height=preferredHeight?`${Math.max(280,preferredHeight)}px`:'';
-        else deliveryCalendarPopover.style.height=`${Math.max(280,Math.min(deliveryCalendarPosition.height,window.innerHeight-16))}px`;
+        if(reset || !Number.isFinite(pos.width)) deliveryCalendarPopover.style.width=`${Math.max(minWidth,preferredWidth)}px`;
+        else deliveryCalendarPopover.style.width=`${Math.max(minWidth,Math.min(pos.width,Math.max(minWidth,window.innerWidth-16)))}px`;
+        if(reset || !Number.isFinite(pos.height)) deliveryCalendarPopover.style.height=preferredHeight?`${Math.max(280,preferredHeight)}px`:'';
+        else deliveryCalendarPopover.style.height=`${Math.max(280,Math.min(pos.height,window.innerHeight-16))}px`;
         deliveryCalendarPopover.style.maxWidth='calc(100vw - 16px)';
         deliveryCalendarPopover.style.resize=deliveryCalendarLayout==='vertical'?'vertical':deliveryCalendarLayout==='horizontal'?'horizontal':'both';
         clampDeliveryCalendarPosition();
@@ -5277,8 +5313,8 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
                 if (!ev.target.closest('.ss-delivery-calendar-drag') || ev.target.closest('button,select,input,label')) return;
                 ev.preventDefault();
                 const r=deliveryCalendarPopover.getBoundingClientRect(), sx=ev.clientX, sy=ev.clientY, ox=r.left, oy=r.top;
-                const move=e=>{ deliveryCalendarPosition.left=ox+(e.clientX-sx); deliveryCalendarPosition.top=oy+(e.clientY-sy); clampDeliveryCalendarPosition(); };
-                const up=()=>{ window.removeEventListener('mousemove',move); window.removeEventListener('mouseup',up); chrome.storage.local.set({deliveryCalendarPosition}); };
+                const move=e=>{ const pos=getCalendarLayoutPosition(); pos.left=ox+(e.clientX-sx); pos.top=oy+(e.clientY-sy); clampDeliveryCalendarPosition(); };
+                const up=()=>{ window.removeEventListener('mousemove',move); window.removeEventListener('mouseup',up); chrome.storage.local.set({deliveryCalendarPositions}); };
                 window.addEventListener('mousemove',move); window.addEventListener('mouseup',up);
             });
         }
@@ -5286,9 +5322,10 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         deliveryCalendarResizeObserver=new ResizeObserver(()=>{
             if (!deliveryCalendarPopover) return;
             const r=deliveryCalendarPopover.getBoundingClientRect();
-            if(deliveryCalendarLayout!=='vertical') deliveryCalendarPosition.width=Math.round(r.width);
-            if(deliveryCalendarLayout!=='horizontal') deliveryCalendarPosition.height=Math.round(r.height);
-            clampDeliveryCalendarPosition(); chrome.storage.local.set({deliveryCalendarPosition});
+            const pos=getCalendarLayoutPosition();
+            if(deliveryCalendarLayout!=='vertical') pos.width=Math.round(r.width);
+            if(deliveryCalendarLayout!=='horizontal') pos.height=Math.round(r.height);
+            clampDeliveryCalendarPosition(); chrome.storage.local.set({deliveryCalendarPositions});
         });
         deliveryCalendarResizeObserver.observe(deliveryCalendarPopover);
     }
@@ -5307,7 +5344,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         applyDeliveryCalendarGeometry();
         renderDeliveryCalendar();
         setupDeliveryCalendarDragResize();
-        deliveryCalendarWindowHandler=()=>{ clampDeliveryCalendarPosition(); chrome.storage.local.set({deliveryCalendarPosition}); };
+        deliveryCalendarWindowHandler=()=>{ clampDeliveryCalendarPosition(); chrome.storage.local.set({deliveryCalendarPositions}); };
         window.addEventListener('resize',deliveryCalendarWindowHandler);
         deliveryCalendarMenuClickHandler = ev => {
             const attrWrap = deliveryCalendarPopover?.querySelector('.ss-delivery-calendar-attr-wrap');
@@ -5352,7 +5389,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
     const resetBtn=document.createElement('button');
     resetBtn.type='button'; resetBtn.textContent='↺ Вернуть и сбросить размер';
     resetBtn.style.cssText='width:100%;padding:6px 8px;border:0;background:#fff;text-align:left;cursor:pointer;font-size:11px;';
-    resetBtn.onclick=()=>{deliveryCalendarPosition={left:null,top:null,width:520,height:null};chrome.storage.local.set({deliveryCalendarPosition});applyDeliveryCalendarGeometry(true);moreMenu.style.display='none';};
+    resetBtn.onclick=()=>{deliveryCalendarPositions[deliveryCalendarLayout]={left:null,top:null,width:null,height:null};chrome.storage.local.set({deliveryCalendarPositions});applyDeliveryCalendarGeometry(true);moreMenu.style.display='none';};
     moreMenu.appendChild(resetBtn);
 
     const sizeLabel=document.createElement('label');
@@ -5362,18 +5399,30 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
     const sizeTitle=document.createElement('span'); sizeTitle.textContent='Размер ячеек';
     const sizeValue=document.createElement('span'); sizeValue.style.cssText='font-variant-numeric:tabular-nums;color:#666;min-width:42px;text-align:right;';
     const sizeRange=document.createElement('input');
-    sizeRange.type='range'; sizeRange.min='60'; sizeRange.max='180'; sizeRange.step='5'; sizeRange.value=String(deliveryCalendarCellSize);
+    sizeRange.type='range'; sizeRange.min='60'; sizeRange.max='180'; sizeRange.step='5'; sizeRange.value=String(getCalendarCellSize());
     sizeRange.title='Размер ячеек дат';
     sizeRange.style.cssText='width:100%;height:18px;cursor:pointer;';
     const updateSizeValue=()=>{sizeValue.textContent=`${sizeRange.value}px`;};
     updateSizeValue();
     sizeRange.oninput=()=>{
-        deliveryCalendarCellSize=Math.min(180,Math.max(60,Number(sizeRange.value)));
+        deliveryCalendarCellSizes[deliveryCalendarLayout]=Math.min(180,Math.max(60,Number(sizeRange.value)));
         updateSizeValue();
-        chrome.storage.local.set({deliveryCalendarCellSize});
+        chrome.storage.local.set({deliveryCalendarCellSizes});
         renderDeliveryCalendar();
     };
     sizeHead.append(sizeTitle,sizeValue); sizeLabel.append(sizeHead,sizeRange); moreMenu.appendChild(sizeLabel);
+    const syncSizeControl=()=>{ sizeLabel.style.display=deliveryCalendarLayout==='grid'?'none':'flex'; };
+    syncSizeControl();
+
+    const fontLabel=document.createElement('label');
+    fontLabel.style.cssText='display:flex;flex-direction:column;gap:5px;padding:7px 8px;font-size:11px;border-top:1px solid #eee;';
+    const fontHead=document.createElement('div'); fontHead.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;';
+    const fontTitle=document.createElement('span'); fontTitle.textContent='Шрифт в ячейках';
+    const fontValue=document.createElement('span'); fontValue.style.cssText='font-variant-numeric:tabular-nums;color:#666;min-width:38px;text-align:right;';
+    const fontRange=document.createElement('input'); fontRange.type='range'; fontRange.min='8'; fontRange.max='20'; fontRange.step='1'; fontRange.value=String(deliveryCalendarFontSize); fontRange.style.cssText='width:100%;height:18px;cursor:pointer;';
+    const updateFontValue=()=>{fontValue.textContent=`${fontRange.value}px`;}; updateFontValue();
+    fontRange.oninput=()=>{deliveryCalendarFontSize=Math.min(20,Math.max(8,Number(fontRange.value)));updateFontValue();chrome.storage.local.set({deliveryCalendarFontSize});renderDeliveryCalendar();};
+    fontHead.append(fontTitle,fontValue); fontLabel.append(fontHead,fontRange); moreMenu.appendChild(fontLabel);
 
     const layoutLabel=document.createElement('label');
     layoutLabel.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;font-size:11px;';
@@ -5382,7 +5431,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
     layoutSelect.style.cssText='font-size:11px;padding:3px 4px;border:1px solid #ddd;border-radius:5px;background:#fff;';
     [['grid','Календарь'],['horizontal','Горизонтальная лента'],['vertical','Вертикальная лента']].forEach(([v,l])=>{const o=document.createElement('option');o.value=v;o.textContent=l;layoutSelect.appendChild(o);});
     layoutSelect.value=deliveryCalendarLayout;
-    layoutSelect.onchange=()=>{deliveryCalendarLayout=layoutSelect.value;if(deliveryCalendarLayout==='vertical')deliveryCalendarPosition.width=null;if(deliveryCalendarLayout==='horizontal')deliveryCalendarPosition.height=null;if(deliveryCalendarLayout==='grid'){deliveryCalendarPosition.width=null;deliveryCalendarPosition.height=null;}chrome.storage.local.set({deliveryCalendarLayout,deliveryCalendarPosition});moreMenu.style.display='none';renderDeliveryCalendar();};
+    layoutSelect.onchange=()=>{deliveryCalendarLayout=layoutSelect.value;syncSizeControl();chrome.storage.local.set({deliveryCalendarLayout});moreMenu.style.display='none';renderDeliveryCalendar();};
     layoutLabel.appendChild(layoutSelect); moreMenu.appendChild(layoutLabel);
 
     more.onclick=ev=>{ev.stopPropagation();moreMenu.style.display=moreMenu.style.display==='none'?'block':'none';};
