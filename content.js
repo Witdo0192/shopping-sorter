@@ -4729,6 +4729,8 @@ function createSortedProductsPopup(mode = 'asc') {
     let deliveryCalendarPosition = { left:null, top:null, width:520, height:null };
     let deliveryCalendarCellSize = 105;
     let deliveryCalendarLayout = 'grid';
+    let deliveryCalendarRibbonScroll = { left:0, top:0, layout:null };
+    let deliveryCalendarContentScrollTop = 0;
 
     chrome.storage.local.get(['deliveryCalendarAutoRefresh', 'deliveryCalendarScope', 'deliveryCalendarMode', 'deliveryCalendarAttributes', 'deliveryCalendarExcludeZeroUnit', 'deliveryCalendarPosition', 'deliveryCalendarCellSize', 'deliveryCalendarLayout'], d => {
         deliveryCalendarAutoRefresh = d.deliveryCalendarAutoRefresh !== false;
@@ -4862,7 +4864,16 @@ function createSortedProductsPopup(mode = 'asc') {
         const tiles = getDeliveryCalendarTiles();
         const data = buildDeliveryCalendarData(tiles);
         const filteredKeys = getDeliveryCalendarFilteredKeys();
+        // Рендер пересоздаёт DOM, поэтому запоминаем прокрутку текущей ленты.
+        const previousGrid = deliveryCalendarPopover.querySelector('.ss-delivery-calendar-days');
+        if (previousGrid) {
+            deliveryCalendarRibbonScroll = { left: previousGrid.scrollLeft || 0, top: previousGrid.scrollTop || 0 };
+        }
         deliveryCalendarDirty = false;
+        // Сохраняем позицию прокрутки перед полной перерисовкой: выбор даты не должен возвращать ленту в начало.
+        const oldGrid = deliveryCalendarPopover.querySelector('.ss-delivery-calendar-date-list');
+        if (oldGrid) deliveryCalendarRibbonScroll = { left:oldGrid.scrollLeft, top:oldGrid.scrollTop, layout:deliveryCalendarLayout };
+        deliveryCalendarContentScrollTop = deliveryCalendarPopover.scrollTop;
         deliveryCalendarPopover.innerHTML = '';
         applyDeliveryCalendarGeometry();
 
@@ -4961,6 +4972,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
         const weekdays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
         const grid=document.createElement('div');
+        grid.className='ss-delivery-calendar-days';
         const cellScale = Math.min(1.55, Math.max(0.72, Number(deliveryCalendarCellSize || 105) / 105));
         const sc={
             minHeight:Math.round(72*cellScale),
@@ -4971,8 +4983,8 @@ function createSortedProductsPopup(mode = 'asc') {
             count:Math.max(7, Math.round(7.5*cellScale*10)/10),
             width:Math.round(122*cellScale)
         };
-        if(deliveryCalendarLayout==='horizontal') grid.style.cssText='display:flex;gap:5px;overflow-x:auto;overflow-y:hidden;padding:2px 1px 8px;';
-        else if(deliveryCalendarLayout==='vertical') grid.style.cssText='display:flex;flex-direction:column;gap:5px;overflow-y:auto;overflow-x:hidden;max-height:calc(100vh - 190px);padding:2px 5px 8px 1px;';
+        if(deliveryCalendarLayout==='horizontal') grid.style.cssText=`display:flex;gap:5px;overflow-x:auto;overflow-y:hidden;padding:2px 1px 8px;width:100%;box-sizing:border-box;overscroll-behavior:contain;`;
+        else if(deliveryCalendarLayout==='vertical') grid.style.cssText=`display:flex;flex-direction:column;align-items:stretch;gap:5px;overflow-y:auto;overflow-x:hidden;max-height:calc(100vh - 205px);padding:2px 7px 8px 1px;width:${sc.width}px;max-width:100%;box-sizing:border-box;overscroll-behavior:contain;`;
         else {
             grid.style.cssText='display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;';
             weekdays.forEach(w=>{const el=document.createElement('div');el.textContent=w;el.style.cssText=`font-size:${Math.max(9,sc.font-2)}px;color:#999;text-align:center;padding:2px 0;font-weight:700;`;grid.appendChild(el);});
@@ -4992,9 +5004,14 @@ function createSortedProductsPopup(mode = 'asc') {
             const selected=deliveryCalendarSelectedDates.has(key);
             const inFiltered=filteredKeys ? filteredKeys.has(key) : true;
             const subdued=deliveryCalendarScope==='filtered' && filteredKeys && !inFiltered;
+            // В режиме «Фильтрованные» дата с карточками, но без одной карточки в текущем
+            // результате, не сможет повлиять на результат при текущих остальных условиях.
+            const blocked = !!(subdued && item);
             const ribbon=deliveryCalendarLayout!=='grid';
-            cell.style.cssText=`min-height:${ribbon?'0':sc.minHeight}px;${ribbon?`min-width:${sc.width}px;width:${sc.width}px;flex:0 0 auto;`:''}border:1px solid ${selected?'#1976d2':subdued?'#e5e5e5':'#eee'};border-radius:6px;padding:${Math.max(4, Math.round(4*cellScale))}px;box-sizing:border-box;background:${selected?'#eaf3ff':subdued?'#fafafa':'#fff'};opacity:${subdued?'0.48':'1'};overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start;`;
+            cell.dataset.deliveryDateState = blocked ? 'blocked' : (subdued ? 'subdued' : 'active');
+            cell.style.cssText=`min-height:${ribbon?'0':sc.minHeight}px;${ribbon?`min-width:${sc.width}px;width:${deliveryCalendarLayout==='vertical'?'100%':sc.width}px;flex:0 0 auto;`:''}border:1px solid ${selected?'#1976d2':blocked?'#e8d5d5':subdued?'#e5e5e5':'#eee'};border-radius:6px;padding:${Math.max(4, Math.round(4*cellScale))}px;box-sizing:border-box;background:${selected?'#eaf3ff':blocked?'#fcf8f8':subdued?'#fafafa':'#fff'};opacity:${blocked?'0.62':subdued?'0.48':'1'};overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start;${blocked?'filter:saturate(.35);':''}`;
             const dayEl=document.createElement('div');dayEl.textContent=String(day);dayEl.style.cssText=`font-size:${sc.font}px;font-weight:700;color:${subdued?'#999':'#555'};line-height:1.2;`;cell.appendChild(dayEl);
+            if (blocked) { const hint=document.createElement('div'); hint.textContent='Не влияет'; hint.style.cssText=`font-size:${Math.max(7,sc.count)}px;color:#a08080;margin-top:1px;line-height:1.1;`; cell.appendChild(hint); }
             if(item){
                 monthItems++;
                 const prices=item.prices;
@@ -5039,6 +5056,12 @@ function createSortedProductsPopup(mode = 'asc') {
             grid.appendChild(cell);
         }
         deliveryCalendarPopover.appendChild(grid);
+        if (deliveryCalendarLayout !== 'grid') {
+            requestAnimationFrame(() => {
+                grid.scrollLeft = deliveryCalendarRibbonScroll.left;
+                grid.scrollTop = deliveryCalendarRibbonScroll.top;
+            });
+        }
 
         // Короткая подсказка для принятия решения: самая ранняя доставка
         // и самая низкая цена среди текущих карточек.
@@ -5151,9 +5174,11 @@ function createSortedProductsPopup(mode = 'asc') {
     }
     function applyDeliveryCalendarGeometry(reset=false) {
         if (!deliveryCalendarPopover) return;
-        if (reset) { deliveryCalendarPopover.style.width='520px'; deliveryCalendarPopover.style.height=''; }
+        const minWidth = deliveryCalendarLayout === 'vertical' ? 240 : 360;
+        if (reset) { deliveryCalendarPopover.style.width=deliveryCalendarLayout === 'vertical' ? `${Math.max(240, Math.min(360, deliveryCalendarCellSize+34))}px` : '520px'; deliveryCalendarPopover.style.height=''; }
         else {
-            deliveryCalendarPopover.style.width=`${Math.max(360, Math.min(Number(deliveryCalendarPosition.width)||520, Math.max(360,window.innerWidth-16)))}px`;
+            const preferredWidth = deliveryCalendarLayout === 'vertical' ? Math.max(240, Math.min(360, deliveryCalendarCellSize+34)) : 520;
+            deliveryCalendarPopover.style.width=`${Math.max(minWidth, Math.min(Number(deliveryCalendarPosition.width)||preferredWidth, Math.max(minWidth,window.innerWidth-16)))}px`;
             if (Number.isFinite(deliveryCalendarPosition.height)) deliveryCalendarPopover.style.height=`${Math.max(280,Math.min(deliveryCalendarPosition.height,window.innerHeight-16))}px`;
         }
         clampDeliveryCalendarPosition();
@@ -5188,7 +5213,9 @@ function createSortedProductsPopup(mode = 'asc') {
         }
         deliveryCalendarPopover=document.createElement('div');
         deliveryCalendarPopover.id='ss-delivery-calendar';
-        deliveryCalendarPopover.style.cssText='position:fixed;z-index:2147483646;width:520px;min-width:360px;min-height:280px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);resize:both;overflow:auto;background:#fff;color:#333;border:1px solid #d8d8d8;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:10px;font:12px/1.3 sans-serif;box-sizing:border-box;';
+        deliveryCalendarPopover.style.cssText='position:fixed;z-index:2147483646;width:520px;min-width:240px;min-height:280px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);resize:both;overflow:hidden;background:#fff;color:#333;border:1px solid #d8d8d8;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:10px;font:12px/1.3 sans-serif;box-sizing:border-box;';
+        // Лента не должна наследовать широкую сеточную геометрию.
+        if (deliveryCalendarLayout === 'vertical') { const w=Math.min(window.innerWidth-16, Math.max(210, Number(deliveryCalendarCellSize||105)*1.45)); deliveryCalendarPopover.style.width=w+'px'; deliveryCalendarPopover.style.minWidth='0'; }
         document.body.appendChild(deliveryCalendarPopover);
         applyDeliveryCalendarGeometry();
         renderDeliveryCalendar();
