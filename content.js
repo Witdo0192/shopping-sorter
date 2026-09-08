@@ -4970,6 +4970,15 @@ function createSortedProductsPopup(mode = 'asc') {
         close.style.cssText='padding:3px 6px;border:1px solid #ddd;border-radius:5px;background:#fff;cursor:pointer;font-size:12px;';
         close.onclick=closeDeliveryCalendar;
         head.appendChild(close);
+        if(deliveryCalendarLayout==='vertical') {
+            head.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:3px;margin:0 0 5px;flex:0 0 auto;cursor:grab;user-select:none;';
+            title.style.cssText='font-size:12px;flex:1 1 100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;border-radius:5px;background:#fff;cursor:pointer;white-space:nowrap;';
+            scope.style.cssText='font-size:9px;padding:3px 4px;border:1px solid #ddd;border-radius:5px;background:#fff;max-width:110px;';
+            auto.style.cssText='display:flex;align-items:center;gap:2px;font-size:9px;color:#777;white-space:nowrap;';
+            refresh.style.cssText='padding:2px 5px;border:1px solid #ddd;border-radius:5px;background:#fff;cursor:pointer;font-size:11px;';
+            close.style.cssText='padding:2px 5px;border:1px solid #ddd;border-radius:5px;background:#fff;cursor:pointer;font-size:11px;';
+        }
         deliveryCalendarPopover.appendChild(head);
 
         if (!tiles.length || !data.size) {
@@ -4981,7 +4990,7 @@ function createSortedProductsPopup(mode = 'asc') {
         }
 
         const selectInfo=document.createElement('div');
-        selectInfo.style.cssText='display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 7px;padding:6px 7px;border-radius:6px;background:#f7f9fb;font-size:10px;color:#666;';
+        selectInfo.style.cssText='display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:0 0 5px;padding:4px 5px;border-radius:6px;background:#f7f9fb;font-size:9px;color:#666;flex:0 0 auto;';
         const selText=document.createElement('span'); selText.textContent=deliveryCalendarSelectedDates.size ? `Выбрано дат: ${deliveryCalendarSelectedDates.size}` : 'Выберите даты'; selectInfo.appendChild(selText);
         const clearSel=document.createElement('button'); clearSel.type='button'; clearSel.textContent='Очистить'; clearSel.style.cssText='padding:3px 6px;border:1px solid #ddd;border-radius:5px;background:#fff;cursor:pointer;font-size:10px;'; clearSel.onclick=()=>{deliveryCalendarSelectedDates.clear();deliveryCalendarAnchorKey=null;removeCalendarDateFilter();renderDeliveryCalendar();}; selectInfo.appendChild(clearSel);
         const applySel=document.createElement('button'); applySel.type='button'; applySel.textContent='Применить фильтр'; applySel.style.cssText='padding:3px 7px;border:1px solid #90caf9;border-radius:5px;background:#eaf3ff;color:#1565c0;cursor:pointer;font-size:10px;'; applySel.disabled=!deliveryCalendarSelectedDates.size; applySel.onclick=()=>applyCalendarDateFilter([...deliveryCalendarSelectedDates]); selectInfo.appendChild(applySel);
@@ -4999,62 +5008,56 @@ function createSortedProductsPopup(mode = 'asc') {
         if(!monthList.length) monthList.push(new Date(deliveryCalendarMonth));
 
         const nav=document.createElement('div');
-        nav.style.cssText='display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;gap:6px;';
+        nav.className='ss-delivery-calendar-nav';
+        nav.style.cssText='display:flex;align-items:center;gap:5px;margin:0 0 5px;min-height:24px;flex:0 0 auto;';
         const currentLabel=document.createElement('strong');
-        currentLabel.textContent=`Непрерывный календарь · ${monthList.length} мес.`;
-        currentLabel.style.cssText='font-size:11px;color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
-        const jump=document.createElement('select');
-        jump.style.cssText='font-size:10px;padding:3px 5px;border:1px solid #ddd;border-radius:5px;background:#fff;max-width:170px;';
-        monthList.forEach(md=>{const o=document.createElement('option');o.value=`${md.getFullYear()}-${String(md.getMonth()+1).padStart(2,'0')}`;o.textContent=md.toLocaleDateString('ru-RU',{month:'long',year:'numeric'});jump.appendChild(o);});
-        jump.value=`${deliveryCalendarMonth.getFullYear()}-${String(deliveryCalendarMonth.getMonth()+1).padStart(2,'0')}`;
-        jump.onchange=()=>{ const [yy,mm]=jump.value.split('-').map(Number); deliveryCalendarMonth=new Date(yy,mm-1,1); renderDeliveryCalendar(); };
-        nav.append(currentLabel,jump);
+        currentLabel.textContent='';
+        currentLabel.title='Текущий месяц по положению прокрутки';
+        currentLabel.style.cssText='font-size:11px;color:#555;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;text-transform:capitalize;';
+        const todayBtn=document.createElement('button');
+        todayBtn.type='button'; todayBtn.textContent='Сегодня'; todayBtn.title='Прокрутить к сегодняшней дате';
+        todayBtn.style.cssText='padding:3px 6px;border:1px solid #ddd;border-radius:5px;background:#fff;cursor:pointer;font-size:10px;white-space:nowrap;flex:0 0 auto;';
+        nav.append(currentLabel,todayBtn);
         deliveryCalendarPopover.appendChild(nav);
 
         const ribbon=document.createElement('div');
         ribbon.className='ss-delivery-calendar-days ss-delivery-calendar-date-list';
-        const cellScale=Math.min(1.55,Math.max(0.72,Number(deliveryCalendarCellSize||105)/105));
+        const sizeValue=Number(deliveryCalendarCellSize)||105;
+        const cellScale=Math.min(1.55,Math.max(0.72,sizeValue/105));
         const sc={
             font:Math.max(11,Math.round(12*cellScale*10)/10),
             price:Math.max(9,Math.round(9.5*cellScale*10)/10),
             unit:Math.max(8.5,Math.round(8.5*cellScale*10)/10),
             extra:Math.max(8.5,Math.round(8.5*cellScale*10)/10),
             count:Math.max(8,Math.round(7.5*cellScale*10)/10),
-            width:Math.round(Number(deliveryCalendarCellSize||105)),
-            minHeight:Math.max(72,Math.round(Number(deliveryCalendarCellSize||105)*0.82))
+            width:Math.round(sizeValue),
+            minHeight:Math.max(72,Math.round(sizeValue*0.82))
         };
-
-        if(deliveryCalendarLayout==='horizontal') {
-            ribbon.style.cssText='display:flex;align-items:stretch;gap:6px;overflow-x:auto;overflow-y:hidden;padding:2px 2px 9px;width:100%;box-sizing:border-box;overscroll-behavior:contain;scrollbar-gutter:stable;';
-        } else if(deliveryCalendarLayout==='vertical') {
-            ribbon.style.cssText='display:block;position:relative;overflow-y:auto;overflow-x:hidden;flex:1 1 auto;min-height:150px;height:100%;padding:2px 3px 6px 2px;width:100%;box-sizing:border-box;overscroll-behavior:contain;scrollbar-gutter:stable;';
-        } else {
-            ribbon.style.cssText='display:flex;flex-direction:column;gap:10px;max-height:calc(100vh - 210px);overflow-y:auto;overflow-x:hidden;padding:2px 3px 9px;width:100%;box-sizing:border-box;overscroll-behavior:contain;scrollbar-gutter:stable;';
-        }
 
         const influenceKeys=getDeliveryCalendarInfluenceKeys();
         let totalMonthItems=data.size;
-        const monthBlocks=[];
         const weekdays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 
-        function makeDateCell(key, item, y, m, day, ribbonCell=true){
+        function makeDateCell(key,item,y,m,day,ribbonCell=true){
             const selected=deliveryCalendarSelectedDates.has(key);
             const inFiltered=filteredKeys ? filteredKeys.has(key) : true;
             const hasInfluence=influenceKeys ? influenceKeys.has(key) : true;
             const noInfluence=deliveryCalendarScope==='filtered' && influenceKeys && item && !hasInfluence;
             const subdued=deliveryCalendarScope==='filtered' && filteredKeys && !inFiltered;
             const cell=document.createElement('div');
+            const viewScale=ribbonCell?cellScale:1;
+            const viewMinHeight=ribbonCell?sc.minHeight:68;
             cell.dataset.deliveryDateState=noInfluence?'no-influence':(subdued?'subdued':'active');
-            cell.style.cssText=`position:relative;${ribbonCell?`width:${sc.width}px;min-width:${sc.width}px;flex:0 0 ${sc.width}px;`:''}min-height:${sc.minHeight}px;border:1px solid ${noInfluence?'#d89b00':selected?'#1976d2':subdued?'#ddd':'#eee'};border-radius:7px;padding:${Math.max(5,Math.round(5*cellScale))}px;box-sizing:border-box;background:${noInfluence?'#fff8df':selected?'#eaf3ff':subdued?'#fafafa':'#fff'};opacity:${subdued&&!noInfluence?'0.55':'1'};overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start;`;
+            cell.style.cssText=`position:relative;${ribbonCell?`width:${sc.width}px;min-width:${sc.width}px;flex:0 0 ${sc.width}px;`:''}min-height:${viewMinHeight}px;border:1px solid ${noInfluence?'#d89b00':selected?'#1976d2':subdued?'#ddd':'#eee'};border-radius:7px;padding:${Math.max(5,Math.round(5*cellScale))}px;box-sizing:border-box;background:${noInfluence?'#fff8df':selected?'#eaf3ff':subdued?'#fafafa':'#fff'};opacity:${subdued&&!noInfluence?'0.55':'1'};overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start;`;
             if(noInfluence) cell.style.boxShadow='inset 3px 0 0 #e0a000';
-            const dayEl=document.createElement('div');dayEl.textContent=String(day);dayEl.style.cssText=`font-size:${sc.font}px;font-weight:700;color:${subdued?'#999':'#555'};line-height:1.2;`;cell.appendChild(dayEl);
+            const dayEl=document.createElement('div');dayEl.textContent=String(day);dayEl.style.cssText=`font-size:${ribbonCell?sc.font:11}px;font-weight:700;color:${subdued?'#999':'#555'};line-height:1.2;`;cell.appendChild(dayEl);
             if(noInfluence){const hint=document.createElement('span');hint.textContent='Не влияет';hint.style.cssText='position:absolute;right:4px;top:4px;font-size:8px;line-height:1;padding:2px 3px;border-radius:3px;background:#fff0b3;color:#9a6b00;font-weight:700;pointer-events:none;white-space:nowrap;';cell.appendChild(hint);}
             if(item){
                 const prices=item.prices, showPrice=deliveryCalendarAttributes.price!==false, showUnit=deliveryCalendarAttributes.perunit!==false;
-                if(showPrice&&prices.length){const min=Math.min(...prices),max=Math.max(...prices),val=document.createElement('div');val.textContent=`💰 ${min===max?formatCalendarMoney(min,2):`${formatCalendarMoney(min,2)}–${formatCalendarMoney(max,2)}`}`;val.style.cssText=`font-size:${sc.price}px;font-weight:700;line-height:1.2;margin-top:3px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;`;cell.appendChild(val);}
-                if(showUnit&&item.units.size)[...item.units.values()].slice(0,2).forEach(u=>{const min=Math.min(...u.values),max=Math.max(...u.values),val=document.createElement('div'),minText=min.toLocaleString('ru-RU',{maximumFractionDigits:2}),maxText=max.toLocaleString('ru-RU',{maximumFractionDigits:2});val.textContent=`⚖️ ${min===max?minText:`${minText}–${maxText}`} ${detectCurrency()}/${u.unit}`;val.style.cssText=`font-size:${sc.unit}px;font-weight:700;line-height:1.15;margin-top:2px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;`;cell.appendChild(val);});
-                for(const [attrName,vals] of item.attrs.entries()){if(deliveryCalendarAttributes[`extra:${attrName}`]===false||!vals.length)continue;const min=Math.min(...vals),max=Math.max(...vals),val=document.createElement('div');val.textContent=`${attrName}: ${min===max?min.toLocaleString('ru-RU',{maximumFractionDigits:2}):`${min.toLocaleString('ru-RU',{maximumFractionDigits:2})}–${max.toLocaleString('ru-RU',{maximumFractionDigits:2})}`}`;val.style.cssText=`font-size:${sc.extra}px;line-height:1.15;margin-top:2px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;`;cell.appendChild(val);}
-                const count=document.createElement('div');count.textContent=`${item.count} шт.`;count.style.cssText=`font-size:${sc.count}px;color:#999;margin-top:2px;line-height:1.1;`;cell.appendChild(count);
+                if(showPrice&&prices.length){const min=Math.min(...prices),max=Math.max(...prices),val=document.createElement('div');val.textContent=`💰 ${min===max?formatCalendarMoney(min,2):`${formatCalendarMoney(min,2)}–${formatCalendarMoney(max,2)}`}`;val.style.cssText=`font-size:${ribbonCell?sc.price:9.5}px;font-weight:700;line-height:1.2;margin-top:3px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;`;cell.appendChild(val);}
+                if(showUnit&&item.units.size)[...item.units.values()].slice(0,2).forEach(u=>{const min=Math.min(...u.values),max=Math.max(...u.values),val=document.createElement('div'),minText=min.toLocaleString('ru-RU',{maximumFractionDigits:2}),maxText=max.toLocaleString('ru-RU',{maximumFractionDigits:2});val.textContent=`⚖️ ${min===max?minText:`${minText}–${maxText}`} ${detectCurrency()}/${u.unit}`;val.style.cssText=`font-size:${ribbonCell?sc.unit:8.5}px;font-weight:700;line-height:1.15;margin-top:2px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;`;cell.appendChild(val);});
+                for(const [attrName,vals] of item.attrs.entries()){if(deliveryCalendarAttributes[`extra:${attrName}`]===false||!vals.length)continue;const min=Math.min(...vals),max=Math.max(...vals),val=document.createElement('div');val.textContent=`${attrName}: ${min===max?min.toLocaleString('ru-RU',{maximumFractionDigits:2}):`${min.toLocaleString('ru-RU',{maximumFractionDigits:2})}–${max.toLocaleString('ru-RU',{maximumFractionDigits:2})}`}`;val.style.cssText=`font-size:${ribbonCell?sc.extra:8.5}px;line-height:1.15;margin-top:2px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;`;cell.appendChild(val);}
+                const count=document.createElement('div');count.textContent=`${item.count} шт.`;count.style.cssText=`font-size:${ribbonCell?sc.count:8}px;color:#999;margin-top:2px;line-height:1.1;`;cell.appendChild(count);
                 const dateText=`${String(day).padStart(2,'0')}.${String(m+1).padStart(2,'0')}.${y}`;
                 cell.title=`${dateText} · ${item.count} шт. · клик — выбрать дату, Shift — диапазон, Ctrl/Cmd — добавить/убрать${noInfluence?' · текущие остальные фильтры не оставляют карточек на эту дату':''}`;
                 cell.style.cursor='pointer'; cell.dataset.deliveryDateKey=key; cell.addEventListener('click',ev=>toggleCalendarDate(key,dateText,ev));
@@ -5062,72 +5065,70 @@ function createSortedProductsPopup(mode = 'asc') {
             return cell;
         }
 
-        if(deliveryCalendarLayout==='vertical') {
-            // Вертикальная лента — виртуализированный непрерывный список. В DOM
-            // находятся только видимые даты + небольшой буфер, поэтому даже годы
-            // данных не раздувают popup и не требуют прокрутки всего месяца.
-            ribbon.style.cssText='display:block;position:relative;overflow-y:auto;overflow-x:hidden;flex:1 1 auto;min-height:150px;height:100%;padding:2px 3px 6px 2px;width:100%;box-sizing:border-box;overscroll-behavior:contain;scrollbar-gutter:stable;';
-            const entries=[];
+        function updateCurrentMonthLabel(){
+            const months=monthList;
+            let active=null;
+            if(deliveryCalendarLayout==='vertical'){
+                const top=ribbon.scrollTop||0;
+                const rows=ribbon.querySelectorAll('[data-vmonth]');
+                let best=null;
+                rows.forEach(n=>{const r=n.getBoundingClientRect(), rr=ribbon.getBoundingClientRect(); const dist=Math.abs(r.top-Math.max(rr.top, r.top)); if(r.bottom>=rr.top+20 && (!best||dist<best.dist)) best={node:n,dist};});
+                if(best) active=best.node.dataset.vmonth;
+                if(!active && months.length) active=`${months[0].getFullYear()}-${String(months[0].getMonth()+1).padStart(2,'0')}`;
+            } else {
+                const blocks=ribbon.querySelectorAll('[data-month-key]');
+                const rr=ribbon.getBoundingClientRect();
+                let best=null;
+                blocks.forEach(b=>{const r=b.getBoundingClientRect(); const visible=deliveryCalendarLayout==='horizontal'?Math.max(0,Math.min(r.right,rr.right)-Math.max(r.left,rr.left)):Math.max(0,Math.min(r.bottom,rr.bottom)-Math.max(r.top,rr.top)); if(visible>0 && (!best||visible>best.visible)) best={key:b.dataset.monthKey,visible};});
+                if(best) active=best.key;
+            }
+            if(!active){const d=deliveryCalendarMonth;active=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;}
+            const [yy,mm]=active.split('-').map(Number);
+            const md=new Date(yy,mm-1,1);
+            currentLabel.textContent=md.toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
+            deliveryCalendarMonth=md;
+        }
+
+        if(deliveryCalendarLayout==='horizontal') {
+            ribbon.style.cssText='display:flex;align-items:stretch;gap:6px;overflow-x:auto;overflow-y:hidden;flex:1 1 auto;min-height:0;padding:2px 2px 9px;width:100%;box-sizing:border-box;overscroll-behavior:contain;scrollbar-gutter:stable;';
             for(const md of monthList){
                 const y=md.getFullYear(),m=md.getMonth();
-                entries.push({type:'month',y,m,ts:md.getTime()});
-                const days=new Date(y,m+1,0).getDate();
-                for(let day=1;day<=days;day++) entries.push({type:'date',y,m,day,key:`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`});
-            }
-            const monthH=27, rowH=sc.minHeight+6;
-            const offsets=new Array(entries.length+1); offsets[0]=0;
-            for(let i=0;i<entries.length;i++) offsets[i+1]=offsets[i]+(entries[i].type==='month'?monthH:rowH);
-            const totalHeight=offsets[entries.length];
-            const canvas=document.createElement('div'); canvas.style.cssText=`position:relative;width:100%;height:${totalHeight}px;`;
-            ribbon.appendChild(canvas);
-            const topSpacer=document.createElement('div');
-            const findIndex=scrollTop=>{let lo=0,hi=entries.length;while(lo<hi){const mid=(lo+hi)>>1;if(offsets[mid+1]<=scrollTop)lo=mid+1;else hi=mid;}return lo;};
-            const renderVirtual=()=>{
-                canvas.querySelectorAll('[data-vrow]').forEach(e=>e.remove());
-                const top=ribbon.scrollTop||0, viewport=ribbon.clientHeight||400, from=Math.max(0,findIndex(Math.max(0,top-rowH*4))), to=Math.min(entries.length,findIndex(top+viewport+rowH*4)+1);
-                for(let i=from;i<to;i++){
-                    const e=entries[i], node=document.createElement('div'); node.dataset.vrow='1'; node.style.cssText=`position:absolute;left:0;right:0;top:${offsets[i]}px;box-sizing:border-box;`;
-                    if(e.type==='month'){
-                        node.textContent=new Date(e.y,e.m,1).toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
-                        node.style.cssText+=`height:${monthH}px;padding:4px 6px;background:#f5f7fa;border:1px solid #e4e8ec;border-radius:6px;font-size:11px;font-weight:700;color:#667;text-transform:capitalize;display:flex;align-items:center;`;
-                    } else {
-                        const item=data.get(e.key);
-                        const cell=makeDateCell(e.key,item,e.y,e.m,e.day,false);
-                        cell.style.width='100%'; cell.style.minWidth='0'; cell.style.height=`${sc.minHeight}px`; node.appendChild(cell);
-                    }
-                    canvas.appendChild(node);
-                }
-            };
-            let virtualRaf=0;
-            ribbon.addEventListener('scroll',()=>{cancelAnimationFrame(virtualRaf);virtualRaf=requestAnimationFrame(renderVirtual);},{passive:true});
-            renderVirtual();
-        } else {
-            for(const md of monthList){
-                const y=md.getFullYear(), m=md.getMonth();
-                const monthLabel=document.createElement('div');
-                monthLabel.className='ss-delivery-calendar-month-label';
-                monthLabel.textContent=md.toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
-                monthLabel.style.cssText=deliveryCalendarLayout==='horizontal'
-                    ? `flex:0 0 auto;width:${Math.max(86,Math.round(sc.width*.9))}px;display:flex;align-items:center;justify-content:center;padding:5px 4px;background:#f5f7fa;border:1px solid #e4e8ec;border-radius:6px;font-size:10px;font-weight:700;color:#667;writing-mode:vertical-rl;transform:rotate(180deg);box-sizing:border-box;`
-                    : 'padding:4px 6px;background:#f5f7fa;border:1px solid #e4e8ec;border-radius:6px;font-size:11px;font-weight:700;color:#667;position:sticky;top:0;z-index:2;text-transform:capitalize;';
-                const monthWrap=document.createElement('div'); monthWrap.className='ss-delivery-calendar-month-block';
+                const monthWrap=document.createElement('div'); monthWrap.className='ss-delivery-calendar-month-block'; monthWrap.dataset.monthKey=`${y}-${String(m+1).padStart(2,'0')}`;
                 monthWrap.style.cssText='display:flex;align-items:stretch;gap:5px;flex:0 0 auto;';
-                monthWrap.appendChild(monthLabel);
-                const daysWrap=document.createElement('div'); daysWrap.className='ss-delivery-calendar-month-days'; daysWrap.style.cssText='display:flex;gap:5px;align-items:stretch;';
-                for(let day=1;day<=new Date(y,m+1,0).getDate();day++){
-                    const key=`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-                    const item=data.get(key);
-                    daysWrap.appendChild(makeDateCell(key,item,y,m,day,true));
-                }
-                monthWrap.appendChild(daysWrap); ribbon.appendChild(monthWrap);
+                const monthLabel=document.createElement('div'); monthLabel.textContent=md.toLocaleDateString('ru-RU',{month:'long',year:'numeric'}); monthLabel.style.cssText=`flex:0 0 auto;width:${Math.max(70,Math.round(sc.width*.62))}px;display:flex;align-items:center;justify-content:center;padding:4px;background:#f5f7fa;border:1px solid #e4e8ec;border-radius:6px;font-size:9px;font-weight:700;color:#667;writing-mode:vertical-rl;transform:rotate(180deg);box-sizing:border-box;`;
+                const daysWrap=document.createElement('div'); daysWrap.style.cssText='display:flex;gap:4px;align-items:stretch;';
+                for(let day=1;day<=new Date(y,m+1,0).getDate();day++){const key=`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;daysWrap.appendChild(makeDateCell(key,data.get(key),y,m,day,true));}
+                monthWrap.append(monthLabel,daysWrap); ribbon.appendChild(monthWrap);
             }
+        } else if(deliveryCalendarLayout==='vertical') {
+            ribbon.style.cssText='display:block;position:relative;overflow-y:auto;overflow-x:hidden;flex:1 1 auto;min-height:0;height:auto;padding:2px 3px 6px 2px;width:100%;box-sizing:border-box;overscroll-behavior:contain;scrollbar-gutter:stable;';
+            const entries=[];
+            for(const md of monthList){const y=md.getFullYear(),m=md.getMonth();entries.push({type:'month',y,m,ts:md.getTime()});for(let day=1;day<=new Date(y,m+1,0).getDate();day++)entries.push({type:'date',y,m,day,key:`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`});}
+            const monthH=24,rowH=sc.minHeight+5,offsets=new Array(entries.length+1);offsets[0]=0;
+            for(let i=0;i<entries.length;i++)offsets[i+1]=offsets[i]+(entries[i].type==='month'?monthH:rowH);
+            const canvas=document.createElement('div');canvas.style.cssText=`position:relative;width:100%;height:${offsets[entries.length]}px;`;ribbon.appendChild(canvas);
+            const findIndex=scrollTop=>{let lo=0,hi=entries.length;while(lo<hi){const mid=(lo+hi)>>1;if(offsets[mid+1]<=scrollTop)lo=mid+1;else hi=mid;}return lo;};
+            const renderVirtual=()=>{canvas.querySelectorAll('[data-vrow]').forEach(e=>e.remove());const top=ribbon.scrollTop||0,viewport=ribbon.clientHeight||400,from=Math.max(0,findIndex(Math.max(0,top-rowH*5))),to=Math.min(entries.length,findIndex(top+viewport+rowH*5)+1);for(let i=from;i<to;i++){const e=entries[i],node=document.createElement('div');node.dataset.vrow='1';node.style.cssText=`position:absolute;left:0;right:0;top:${offsets[i]}px;box-sizing:border-box;`;if(e.type==='month'){node.dataset.vmonth=`${e.y}-${String(e.m+1).padStart(2,'0')}`;node.textContent=new Date(e.y,e.m,1).toLocaleDateString('ru-RU',{month:'long',year:'numeric'});node.style.cssText+=`height:${monthH}px;padding:3px 6px;background:#f5f7fa;border:1px solid #e4e8ec;border-radius:6px;font-size:10px;font-weight:700;color:#667;text-transform:capitalize;display:flex;align-items:center;`;}else{const cell=makeDateCell(e.key,data.get(e.key),e.y,e.m,e.day,false);cell.style.width='100%';cell.style.minWidth='0';cell.style.height=`${sc.minHeight}px`;node.appendChild(cell);}canvas.appendChild(node);}};
+            let virtualRaf=0;ribbon.addEventListener('scroll',()=>{cancelAnimationFrame(virtualRaf);virtualRaf=requestAnimationFrame(()=>{renderVirtual();updateCurrentMonthLabel();});},{passive:true});renderVirtual();
+        } else {
+            // Стандартный календарь: полноценная сетка Пн–Вс для каждого месяца.
+            // Ширина ячеек определяется шириной окна, высота — доступной высотой.
+            ribbon.style.cssText='display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding:2px 3px 8px;width:100%;box-sizing:border-box;overscroll-behavior:contain;scrollbar-gutter:stable;';
+            for(const md of monthList){
+                const y=md.getFullYear(),m=md.getMonth(),block=document.createElement('div');block.dataset.monthKey=`${y}-${String(m+1).padStart(2,'0')}`;block.style.cssText='flex:0 0 auto;';
+                const ml=document.createElement('div');ml.textContent=md.toLocaleDateString('ru-RU',{month:'long',year:'numeric'});ml.style.cssText='padding:3px 6px;background:#f5f7fa;border:1px solid #e4e8ec;border-radius:6px 6px 0 0;font-size:10px;font-weight:700;color:#667;text-transform:capitalize;';block.appendChild(ml);
+                const week=document.createElement('div');week.style.cssText='display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;padding:3px 2px 0;';weekdays.forEach(w=>{const e=document.createElement('div');e.textContent=w;e.style.cssText='text-align:center;font-size:8px;font-weight:700;color:#999;line-height:14px;';week.appendChild(e);});block.appendChild(week);
+                const grid=document.createElement('div');grid.style.cssText='display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;padding:0 2px 3px;';
+                const first=(new Date(y,m,1).getDay()+6)%7, days=new Date(y,m+1,0).getDate();
+                for(let i=0;i<first;i++){const blank=document.createElement('div');blank.style.cssText='min-width:0;min-height:1px;';grid.appendChild(blank);}
+                for(let day=1;day<=days;day++){const key=`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;const cell=makeDateCell(key,data.get(key),y,m,day,false);cell.style.width='100%';cell.style.minWidth='0';grid.appendChild(cell);}
+                block.appendChild(grid);ribbon.appendChild(block);
+            }
+            ribbon.addEventListener('scroll',updateCurrentMonthLabel,{passive:true});
         }
         deliveryCalendarPopover.appendChild(ribbon);
-        // В горизонтальной ленте колесо мыши прокручивает по горизонтали без Shift.
-        ribbon.addEventListener('wheel', ev=>{
-            if(deliveryCalendarLayout!=='horizontal') return;
-            if(Math.abs(ev.deltaY)>Math.abs(ev.deltaX)){ ev.preventDefault(); ribbon.scrollLeft += ev.deltaY; }
-        }, {passive:false});
+        // В горизонтальной ленте обычное колесо мыши прокручивает по горизонтали.
+        if(deliveryCalendarLayout==='horizontal') ribbon.addEventListener('wheel',ev=>{if(Math.abs(ev.deltaY)>Math.abs(ev.deltaX)){ev.preventDefault();ribbon.scrollLeft+=ev.deltaY;}},{passive:false});
         requestAnimationFrame(()=>{
             if(deliveryCalendarLayout==='horizontal' || deliveryCalendarLayout==='vertical'){
                 ribbon.scrollLeft=deliveryCalendarRibbonScroll.left||0;
@@ -5135,12 +5136,20 @@ function createSortedProductsPopup(mode = 'asc') {
             } else {
                 ribbon.scrollTop=deliveryCalendarContentScrollTop||0;
             }
+            updateCurrentMonthLabel();
         });
+        todayBtn.onclick=()=>{
+            const now=new Date();
+            const key=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+            if(deliveryCalendarLayout==='horizontal'){const el=ribbon.querySelector(`[data-delivery-date-key="${key}"]`);if(el) ribbon.scrollTo({left:Math.max(0,el.offsetLeft-12),behavior:'smooth'});}
+            else if(deliveryCalendarLayout==='vertical'){const entries=[...ribbon.querySelectorAll('[data-delivery-date-key]')];const el=entries.find(x=>x.dataset.deliveryDateKey===key);if(el) el.scrollIntoView({block:'center',behavior:'smooth'});else{const d=new Date(now.getFullYear(),now.getMonth(),1);const all=[...monthList].findIndex(x=>x.getFullYear()===d.getFullYear()&&x.getMonth()===d.getMonth());if(all>=0){const monthH=24,rowH=sc.minHeight+5;let offset=0;for(let i=0;i<all;i++)offset+=24+new Date(monthList[i].getFullYear(),monthList[i].getMonth()+1,0).getDate()*rowH; ribbon.scrollTo({top:offset,behavior:'smooth'});}}}
+            else {const el=ribbon.querySelector(`[data-delivery-date-key="${key}"]`);if(el) el.scrollIntoView({block:'center',behavior:'smooth'});}
+        };
         // Короткая подсказка для принятия решения: самая ранняя доставка
         // и самая низкая цена среди текущих карточек.
         const datedItems=[...data.values()].sort((a,b)=>a.ts-b.ts);
         const decision=document.createElement('div');
-        decision.style.cssText=`display:flex;flex-wrap:wrap;gap:3px 7px;margin-top:6px;padding:5px 6px;border-radius:6px;background:#f7f9fb;font-size:${deliveryCalendarLayout==='vertical'?'9':'10'}px;color:#555;line-height:1.25;box-sizing:border-box;overflow:hidden;`;;
+        decision.style.cssText=`display:flex;flex-wrap:wrap;gap:2px 7px;margin-top:4px;padding:4px 6px;border-radius:6px;background:#f7f9fb;font-size:9px;color:#555;line-height:1.2;box-sizing:border-box;overflow:hidden;flex:0 0 auto;`;
         if(datedItems.length){
             const earliest=new Date(datedItems[0].ts).toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
             const fastest=document.createElement('span'); fastest.textContent=`⚡ Быстрее: ${earliest}`; decision.appendChild(fastest);
@@ -5172,7 +5181,7 @@ function createSortedProductsPopup(mode = 'asc') {
         deliveryCalendarPopover.appendChild(decision);
 
         const statsValues=tiles.map(getPrice).filter(v=>Number.isFinite(v)&&v<99999999&&v>=0).sort((a,b)=>a-b);
-        const stats=document.createElement('div'); stats.style.cssText=`margin-top:5px;padding:5px 6px;border:1px solid #e6e9ed;border-radius:6px;background:#fff;font-size:${deliveryCalendarLayout==='vertical'?'9':'10'}px;color:#555;line-height:1.3;box-sizing:border-box;overflow:hidden;white-space:normal;`;;
+        const stats=document.createElement('div'); stats.style.cssText='margin-top:4px;padding:4px 6px;border:1px solid #e6e9ed;border-radius:6px;background:#fff;font-size:9px;color:#555;line-height:1.2;box-sizing:border-box;overflow:hidden;white-space:normal;flex:0 0 auto;';
         if(statsValues.length){
             const sum=statsValues.reduce((a,b)=>a+b,0), avg=sum/statsValues.length, mid=Math.floor(statsValues.length/2), med=statsValues.length%2?statsValues[mid]:(statsValues[mid-1]+statsValues[mid])/2;
             const freq=new Map(); statsValues.forEach(v=>freq.set(v,(freq.get(v)||0)+1)); const maxFreq=Math.max(...freq.values()); const modes=[...freq.entries()].filter(([,n])=>n===maxFreq).map(([v])=>v).sort((a,b)=>a-b);
@@ -5181,7 +5190,7 @@ function createSortedProductsPopup(mode = 'asc') {
         deliveryCalendarPopover.appendChild(stats);
 
         const footer=document.createElement('div');
-        footer.style.cssText=`font-size:${deliveryCalendarLayout==='vertical'?'8.5':'9'}px;color:#888;margin-top:4px;line-height:1.2;white-space:normal;overflow-wrap:anywhere;`;;
+        footer.style.cssText='font-size:8.5px;color:#888;margin-top:3px;line-height:1.15;white-space:normal;overflow-wrap:anywhere;flex:0 0 auto;';
         const modeText=[deliveryCalendarAttributes.price!==false?'цена':'',deliveryCalendarAttributes.perunit!==false?'цена/ед.':'',...Object.keys(deliveryCalendarAttributes).filter(k=>k.startsWith('extra:')&&deliveryCalendarAttributes[k]).map(k=>k.slice(6))].filter(Boolean).join(', ') || 'ничего не выбрано';
         const scopeText=deliveryCalendarScope==='all'?'все карточки':'отфильтрованные';
         footer.textContent=`${tiles.length} карточек с доставкой · ${totalMonthItems} дат · ${modeText} · ${scopeText}`;
@@ -5249,14 +5258,15 @@ function createSortedProductsPopup(mode = 'asc') {
         if (!deliveryCalendarPopover) return;
         const cell=Number(deliveryCalendarCellSize)||105;
         let minWidth=360, preferredWidth=520, preferredHeight=null;
-        if(deliveryCalendarLayout==='vertical') { minWidth=Math.max(190,Math.min(320,cell+30)); preferredWidth=Math.max(205,Math.min(320,cell+30)); preferredHeight=Math.min(Math.max(420,window.innerHeight*0.72),Math.max(420,window.innerHeight-32)); }
-        else if(deliveryCalendarLayout==='horizontal') { minWidth=360; preferredWidth=Math.min(window.innerWidth-16,Math.max(520,Math.min(900,cell*6))); preferredHeight=Math.min(window.innerHeight-16,Math.max(300,cell*2.15)); }
-        else { minWidth=520; preferredWidth=Math.min(window.innerWidth-16,Math.max(520,cell*6)); preferredHeight=Math.min(window.innerHeight-16,Math.max(420,cell*5.0)); }
+        if(deliveryCalendarLayout==='vertical') { minWidth=Math.max(205,Math.min(320,cell+34)); preferredWidth=Math.max(220,Math.min(340,cell+34)); preferredHeight=Math.min(Math.max(420,window.innerHeight*0.72),Math.max(420,window.innerHeight-32)); }
+        else if(deliveryCalendarLayout==='horizontal') { minWidth=360; preferredWidth=Math.min(window.innerWidth-16,Math.max(520,Math.min(980,cell*6))); preferredHeight=Math.min(window.innerHeight-16,Math.max(250,cell*2.15)); }
+        else { minWidth=520; preferredWidth=Math.min(window.innerWidth-16,Math.max(520,window.innerWidth*0.72)); preferredHeight=Math.min(window.innerHeight-16,Math.max(360,window.innerHeight*0.72)); }
         if(reset || !Number.isFinite(deliveryCalendarPosition.width)) deliveryCalendarPopover.style.width=`${Math.max(minWidth,preferredWidth)}px`;
         else deliveryCalendarPopover.style.width=`${Math.max(minWidth,Math.min(deliveryCalendarPosition.width,Math.max(minWidth,window.innerWidth-16)))}px`;
         if(reset || !Number.isFinite(deliveryCalendarPosition.height)) deliveryCalendarPopover.style.height=preferredHeight?`${Math.max(280,preferredHeight)}px`:'';
         else deliveryCalendarPopover.style.height=`${Math.max(280,Math.min(deliveryCalendarPosition.height,window.innerHeight-16))}px`;
         deliveryCalendarPopover.style.maxWidth='calc(100vw - 16px)';
+        deliveryCalendarPopover.style.resize=deliveryCalendarLayout==='vertical'?'vertical':deliveryCalendarLayout==='horizontal'?'horizontal':'both';
         clampDeliveryCalendarPosition();
     }
     function setupDeliveryCalendarDragResize() {
@@ -5275,7 +5285,9 @@ function createSortedProductsPopup(mode = 'asc') {
         deliveryCalendarResizeObserver?.disconnect();
         deliveryCalendarResizeObserver=new ResizeObserver(()=>{
             if (!deliveryCalendarPopover) return;
-            const r=deliveryCalendarPopover.getBoundingClientRect(); deliveryCalendarPosition.width=Math.round(r.width); deliveryCalendarPosition.height=Math.round(r.height);
+            const r=deliveryCalendarPopover.getBoundingClientRect();
+            if(deliveryCalendarLayout!=='vertical') deliveryCalendarPosition.width=Math.round(r.width);
+            if(deliveryCalendarLayout!=='horizontal') deliveryCalendarPosition.height=Math.round(r.height);
             clampDeliveryCalendarPosition(); chrome.storage.local.set({deliveryCalendarPosition});
         });
         deliveryCalendarResizeObserver.observe(deliveryCalendarPopover);
@@ -5289,7 +5301,7 @@ function createSortedProductsPopup(mode = 'asc') {
         }
         deliveryCalendarPopover=document.createElement('div');
         deliveryCalendarPopover.id='ss-delivery-calendar';
-        deliveryCalendarPopover.style.cssText='position:fixed;z-index:2147483646;width:520px;min-width:240px;min-height:280px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);resize:both;overflow:hidden;background:#fff;color:#333;border:1px solid #d8d8d8;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:10px;font:12px/1.3 sans-serif;box-sizing:border-box;';
+        deliveryCalendarPopover.style.cssText='position:fixed;z-index:2147483646;width:520px;min-width:240px;min-height:280px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);resize:both;overflow:hidden;background:#fff;color:#333;border:1px solid #d8d8d8;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:8px;font:12px/1.3 sans-serif;box-sizing:border-box;display:flex;flex-direction:column;min-height:280px;';
         // Лента не должна наследовать широкую сеточную геометрию.
         document.body.appendChild(deliveryCalendarPopover);
         applyDeliveryCalendarGeometry();
@@ -5370,7 +5382,7 @@ function createSortedProductsPopup(mode = 'asc') {
     layoutSelect.style.cssText='font-size:11px;padding:3px 4px;border:1px solid #ddd;border-radius:5px;background:#fff;';
     [['grid','Календарь'],['horizontal','Горизонтальная лента'],['vertical','Вертикальная лента']].forEach(([v,l])=>{const o=document.createElement('option');o.value=v;o.textContent=l;layoutSelect.appendChild(o);});
     layoutSelect.value=deliveryCalendarLayout;
-    layoutSelect.onchange=()=>{deliveryCalendarLayout=layoutSelect.value;deliveryCalendarPosition.width=null;deliveryCalendarPosition.height=null;chrome.storage.local.set({deliveryCalendarLayout,deliveryCalendarPosition});moreMenu.style.display='none';renderDeliveryCalendar();};
+    layoutSelect.onchange=()=>{deliveryCalendarLayout=layoutSelect.value;if(deliveryCalendarLayout==='vertical')deliveryCalendarPosition.width=null;if(deliveryCalendarLayout==='horizontal')deliveryCalendarPosition.height=null;if(deliveryCalendarLayout==='grid'){deliveryCalendarPosition.width=null;deliveryCalendarPosition.height=null;}chrome.storage.local.set({deliveryCalendarLayout,deliveryCalendarPosition});moreMenu.style.display='none';renderDeliveryCalendar();};
     layoutLabel.appendChild(layoutSelect); moreMenu.appendChild(layoutLabel);
 
     more.onclick=ev=>{ev.stopPropagation();moreMenu.style.display=moreMenu.style.display==='none'?'block':'none';};
