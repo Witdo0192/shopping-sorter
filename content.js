@@ -4818,6 +4818,31 @@ function createSortedProductsPopup(mode = 'asc') {
         return keys;
     }
 
+    // Возвращает функцию, которая проверяет, попадает ли дата в явно заданный
+    // @доставка/@дата из текущего запроса. Нужна отдельно от currentTiles:
+    // currentTiles уже отфильтрован по @доставка, а для отображения ячейки за
+    // пределами диапазона нужно сохранить исходную информацию о дате.
+    function getDeliveryCalendarQueryDateMatcher() {
+        if (!searchInput || !searchInput.value.trim()) return null;
+        const re=/@(?:доставка|дата)\((?:[^()]|\([^)]*\))*\)/giu;
+        const matches=[...searchInput.value.matchAll(re)];
+        if (!matches.length) return null;
+        const ranges=[];
+        for (const match of matches) {
+            const open=match[0].indexOf('(');
+            const close=match[0].lastIndexOf(')');
+            if (open<0 || close<=open) continue;
+            const parsed=tryParseDateFieldBody(match[0].slice(open+1,close));
+            if (!parsed) continue;
+            for (const r of parsed.ranges) ranges.push(r);
+        }
+        if (!ranges.length) return null;
+        return ts => ranges.some(r => {
+            const hit=ts>=r.minTs && ts<=r.maxTs;
+            return r.exclude ? !hit : hit;
+        });
+    }
+
     function getDeliveryCalendarRemainingCounts() {
         const counts = new Map();
         const allTiles = [...seenTiles.values()];
@@ -5080,12 +5105,13 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
 
         const influenceKeys=getDeliveryCalendarInfluenceKeys();
         const remainingCounts=getDeliveryCalendarRemainingCounts();
-        // В режиме «Фильтрованные» сами значения в ячейке (цена, цена/ед. и
-        // дополнительные числовые атрибуты) тоже считаем только по карточкам,
-        // оставшимся после текущих фильтров. @доставка при этом учитывается как
-        // обычный текущий фильтр для отображаемых значений.
+        // В режиме «Фильтрованные» значения внутри диапазона @доставка считаем
+        // по текущему результату поиска. Но ячейки ВНЕ диапазона @доставка не
+        // должны терять информацию: для них показываем исходные данные даты.
         const filteredData = deliveryCalendarScope==='filtered' && Array.isArray(currentTiles)
             ? buildDeliveryCalendarData(currentTiles) : null;
+        const deliveryQueryMatcher = deliveryCalendarScope==='filtered'
+            ? getDeliveryCalendarQueryDateMatcher() : null;
         // Все сводные показатели должны использовать тот же набор карточек,
         // что и содержимое ячеек в выбранном режиме. В режиме «Фильтрованные»
         // currentTiles уже содержит результат текущих фильтров (включая @доставка).
@@ -5110,7 +5136,12 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
             const dayEl=document.createElement('div');dayEl.textContent=ribbonCell ? `${day} ${['пн','вт','ср','чт','пт','сб','вс'][(new Date(y,m,day).getDay()+6)%7]}` : String(day);dayEl.style.cssText=`font-size:${cellFont}px;font-weight:700;color:${subdued?'#999':'#555'};line-height:1.2;`;cell.appendChild(dayEl);
             if(noInfluence){const hint=document.createElement('span');hint.textContent='Не влияет';hint.style.cssText='position:absolute;right:4px;top:4px;font-size:8px;line-height:1;padding:2px 3px;border-radius:3px;background:#fff0b3;color:#9a6b00;font-weight:700;pointer-events:none;white-space:nowrap;';cell.appendChild(hint);}
             if(item){
-                const displayItem = filteredData ? filteredData.get(key) : item;
+                // Если есть @доставка и дата ячейки вне его диапазона —
+                // оставляем исходные значения. Внутри диапазона используем
+                // пересчитанные по текущему фильтру данные.
+                const cellTs=new Date(y,m,day).getTime();
+                const useFilteredValues=!!filteredData && (!deliveryQueryMatcher || deliveryQueryMatcher(cellTs));
+                const displayItem = useFilteredValues ? (filteredData.get(key) || null) : item;
                 const prices=displayItem?.prices || [], showPrice=deliveryCalendarAttributes.price!==false, showUnit=deliveryCalendarAttributes.perunit!==false;
                 if(showPrice&&prices.length){const min=Math.min(...prices),max=Math.max(...prices),val=document.createElement('div');val.textContent=`💰 ${min===max?formatCalendarMoney(min,2):`${formatCalendarMoney(min,2)}–${formatCalendarMoney(max,2)}`}`;val.style.cssText=`font-size:${cellFont}px;font-weight:700;line-height:1.2;margin-top:3px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;`;cell.appendChild(val);}
                 if(showUnit&&displayItem?.units?.size)[...displayItem.units.values()].slice(0,2).forEach(u=>{const min=Math.min(...u.values),max=Math.max(...u.values),val=document.createElement('div'),minText=min.toLocaleString('ru-RU',{maximumFractionDigits:2}),maxText=max.toLocaleString('ru-RU',{maximumFractionDigits:2});val.textContent=`⚖️ ${min===max?minText:`${minText}–${maxText}`} ${detectCurrency()}/${u.unit}`;val.style.cssText=`font-size:${cellFont}px;font-weight:700;line-height:1.15;margin-top:2px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;`;cell.appendChild(val);});
