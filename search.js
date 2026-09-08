@@ -254,17 +254,18 @@ function parseOneDatePart(rawPart) {
 
 function parseNumericAtom(raw) {
     const s = String(raw || '').trim();
-    const m = s.match(/^(-?\d+(?:[.,]\d+)?)\s*(?:\.{2,3}|[–-]|до)\s*(-?\d+(?:[.,]\d+)?)$/i);
+    const normUnit = u => String(u || '').trim().toLowerCase().replace(/^\//,'').replace(/\s+/g,'');
+    const withUnit = (base, tail) => { const unit=normUnit(tail); return unit ? {...base, unit} : base; };
+    const m = s.match(/^(-?\d+(?:[.,]\d+)?)\s*(?:\.{2,3}|[–-]|до)\s*(-?\d+(?:[.,]\d+)?|\*)(?:\s+(.+))?$/i);
     if (m) {
-        const min = parseFloat(m[1].replace(',', '.')), max = parseFloat(m[2].replace(',', '.'));
-        return Number.isFinite(min) && Number.isFinite(max) && min <= max ? {min, max} : null;
+        const min = parseFloat(m[1].replace(',', '.'));
+        const max = m[2] === '*' ? Infinity : parseFloat(m[2].replace(',', '.'));
+        return Number.isFinite(min) && (max === Infinity || Number.isFinite(max)) && min <= max ? withUnit({min, max}, m[3]) : null;
     }
-    const mo = s.match(/^(-?\d+(?:[.,]\d+)?)$/);
-    if (mo) { const v=parseFloat(mo[1].replace(',', '.')); return Number.isFinite(v) ? {min:v,max:v} : null; }
-    const open = s.match(/^(-?\d+(?:[.,]\d+)?)\s*(?:[–-])\s*\*$/);
-    if (open) { const min=parseFloat(open[1].replace(',', '.')); return Number.isFinite(min) ? {min,max:Infinity} : null; }
-    const openMin = s.match(/^\*\s*(?:[–-])\s*(-?\d+(?:[.,]\d+)?)$/);
-    if (openMin) { const max=parseFloat(openMin[1].replace(',', '.')); return Number.isFinite(max) ? {min:-Infinity,max} : null; }
+    const openMin = s.match(/^\*\s*(?:[–-])\s*(-?\d+(?:[.,]\d+)?)\s*(.*)$/);
+    if (openMin) { const max=parseFloat(openMin[1].replace(',', '.')); return Number.isFinite(max) ? withUnit({min:-Infinity,max},openMin[2]) : null; }
+    const mo = s.match(/^(-?\d+(?:[.,]\d+)?)\s*(.*)$/);
+    if (mo) { const v=parseFloat(mo[1].replace(',', '.')); return Number.isFinite(v) ? withUnit({min:v,max:v},mo[2]) : null; }
     return null;
 }
 function tryParseNumericFieldBody(rawBody) {
@@ -282,12 +283,13 @@ function tryParseNumericFieldBody(rawBody) {
 }
 function matchesNumericFieldText(text, query) {
     const normalized=normalizeNumberText(String(text??''));
-    const vals=[]; const numRe=/(?<![A-WYZa-wyzА-Яа-яЁё\d.,])(-?\d+(?:[.,]\d+)?)(?![.,\d])/g;
-    let m; while((m=numRe.exec(normalized))!==null){ const v=parseFloat(m[1].replace(',','.')); if(Number.isFinite(v)) vals.push(v); }
-    if(!vals.length) return false;
+    const entries=[]; const numRe=/(?<![A-WYZa-wyzА-Яа-яЁё\d.,])(-?\d+(?:[.,]\d+)?)(?![.,\d])/g;
+    let m; while((m=numRe.exec(normalized))!==null){ const v=parseFloat(m[1].replace(',','.')); if(Number.isFinite(v)) entries.push({value:v, unit:normalized.slice(m.index+m[0].length).match(/^\s*(?:\/\s*)?([^\d\s.,;|)]+)/)?.[1]?.toLowerCase().replace(/\s+/g,'') || ''}); }
+    if(!entries.length) return false;
+    const matches=(r,e)=>e.value>=r.min&&e.value<=r.max&&(!r.unit || e.unit===r.unit || e.unit.includes(r.unit) || r.unit.includes(e.unit));
     const positive=query.items.filter(x=>!x.exclude), negative=query.items.filter(x=>x.exclude);
-    const posOk=positive.length ? positive.some(r=>vals.some(v=>v>=r.min&&v<=r.max)) : true;
-    const negHit=negative.some(r=>vals.some(v=>v>=r.min&&v<=r.max));
+    const posOk=positive.length ? positive.some(r=>entries.some(e=>matches(r,e))) : true;
+    const negHit=negative.some(r=>entries.some(e=>matches(r,e)));
     return posOk && !negHit;
 }
 

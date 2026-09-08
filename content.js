@@ -4711,7 +4711,8 @@ function createSortedProductsPopup(mode = 'asc') {
     // По умолчанию обновляется автоматически при изменении текущего набора карточек,
     // но пользователь может отключить автообновление и обновлять календарь вручную.
     let deliveryCalendarAutoRefresh = true;
-    let deliveryCalendarMode = 'both'; // 'price' | 'unit' | 'both'
+    let deliveryCalendarMode = 'both'; // legacy compatibility
+    let deliveryCalendarAttributes = {price:true, perunit:true};
     let deliveryCalendarScope = 'filtered'; // 'filtered' | 'all'
     let deliveryCalendarExcludeZeroUnit = false;
     let deliveryCalendarSelectedDates = new Set();
@@ -4726,9 +4727,16 @@ function createSortedProductsPopup(mode = 'asc') {
     let deliveryCalendarWindowHandler = null;
     let deliveryCalendarPosition = { left:null, top:null, width:520, height:null };
 
-    chrome.storage.local.get(['deliveryCalendarAutoRefresh', 'deliveryCalendarScope', 'deliveryCalendarMode', 'deliveryCalendarExcludeZeroUnit', 'deliveryCalendarPosition'], d => {
+    chrome.storage.local.get(['deliveryCalendarAutoRefresh', 'deliveryCalendarScope', 'deliveryCalendarMode', 'deliveryCalendarAttributes', 'deliveryCalendarExcludeZeroUnit', 'deliveryCalendarPosition'], d => {
         deliveryCalendarAutoRefresh = d.deliveryCalendarAutoRefresh !== false;
         deliveryCalendarMode = ['price','unit','both'].includes(d.deliveryCalendarMode) ? d.deliveryCalendarMode : 'both';
+        if (d.deliveryCalendarAttributes && typeof d.deliveryCalendarAttributes === 'object') {
+            deliveryCalendarAttributes = {...d.deliveryCalendarAttributes};
+        } else {
+            deliveryCalendarAttributes = {price: deliveryCalendarMode !== 'unit', perunit: deliveryCalendarMode !== 'price'};
+        }
+        if (!('price' in deliveryCalendarAttributes)) deliveryCalendarAttributes.price = true;
+        if (!('perunit' in deliveryCalendarAttributes)) deliveryCalendarAttributes.perunit = true;
         deliveryCalendarScope = d.deliveryCalendarScope === 'all' ? 'all' : 'filtered';
         deliveryCalendarExcludeZeroUnit = d.deliveryCalendarExcludeZeroUnit === true;
         if (d.deliveryCalendarPosition && typeof d.deliveryCalendarPosition === 'object') deliveryCalendarPosition = {...deliveryCalendarPosition, ...d.deliveryCalendarPosition};
@@ -4749,6 +4757,32 @@ function createSortedProductsPopup(mode = 'asc') {
         return `${value.toLocaleString('ru-RU', {minimumFractionDigits: digits, maximumFractionDigits: digits})} ${detectCurrency()}`;
     }
 
+    function getCalendarNumericAttributes(tiles) {
+        const defs = new Map();
+        for (const tile of tiles) {
+            const extra = getExtraTileAttributes(tile) || {};
+            for (const [name, raw] of Object.entries(extra)) {
+                const values = Array.isArray(raw) ? raw : [raw];
+                const nums = [];
+                for (const value of values) {
+                    const m = String(value ?? '').replace(/,/g,'.').match(/-?\d+(?:\.\d+)?/);
+                    if (m) { const n = Number(m[0]); if (Number.isFinite(n)) nums.push(n); }
+                }
+                if (nums.length) {
+                    if (!defs.has(name)) defs.set(name, {name, values:[]});
+                    defs.get(name).values.push(...nums);
+                }
+            }
+        }
+        return [...defs.values()].sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+    }
+    function getCalendarAttrValues(tile, name) {
+        const raw = getExtraTileAttributes(tile)?.[name];
+        const values = Array.isArray(raw) ? raw : [raw];
+        return values.map(v=>String(v??'').replace(/,/g,'.').match(/-?\d+(?:\.\d+)?/))
+            .filter(Boolean).map(m=>Number(m[0])).filter(Number.isFinite);
+    }
+
     function buildDeliveryCalendarData(tiles) {
         const byDate = new Map();
         for (const tile of tiles) {
@@ -4759,12 +4793,19 @@ function createSortedProductsPopup(mode = 'asc') {
             const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
             let item = byDate.get(key);
             if (!item) {
-                item = { ts: new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), prices: [], units: new Map(), count: 0 };
+                item = { ts: new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(), prices: [], units: new Map(), attrs: new Map(), count: 0 };
                 byDate.set(key, item);
             }
             item.count++;
             const price = getPrice(tile);
             if (price != null && price < 99999999 && Number.isFinite(price)) item.prices.push(price);
+            for (const [attrName, attrValues] of Object.entries(getExtraTileAttributes(tile) || {})) {
+                const nums = (Array.isArray(attrValues) ? attrValues : [attrValues]).flatMap(v => {
+                    const m = String(v ?? '').replace(/,/g,'.').match(/-?\d+(?:\.\d+)?/);
+                    return m && Number.isFinite(Number(m[0])) ? [Number(m[0])] : [];
+                });
+                if (nums.length) { if (!item.attrs.has(attrName)) item.attrs.set(attrName, []); item.attrs.get(attrName).push(...nums); }
+            }
             const ppg = getPricePerUnit(tile);
             if (ppg && Number.isFinite(ppg.value) && !(deliveryCalendarExcludeZeroUnit && ppg.value <= 0)) {
                 const unitKey = `${ppg.category}|${ppg.unit}`;
@@ -4809,13 +4850,30 @@ function createSortedProductsPopup(mode = 'asc') {
         title.style.cssText = 'font-size:13px;flex:1;';
         head.appendChild(title);
 
-        const mode = document.createElement('select');
-        mode.style.cssText = 'font-size:11px;padding:3px 5px;border:1px solid #ddd;border-radius:5px;background:#fff;';
-        [['price','Цена'],['unit','Цена/ед.'],['both','Обе']].forEach(([v,l])=>{ const o=document.createElement('option'); o.value=v; o.textContent=l; mode.appendChild(o); });
-        mode.value = deliveryCalendarMode;
-        mode.title = deliveryCalendarMode === 'unit' ? getUnitPricePriorityLabel() : deliveryCalendarMode === 'both' ? 'Показывать цену и цену/ед. одновременно' : 'Минимум—максимум цены товара';
-        mode.onchange = () => { deliveryCalendarMode = mode.value; chrome.storage.local.set({deliveryCalendarMode}); renderDeliveryCalendar(); };
-        head.appendChild(mode);
+        const attrWrap=document.createElement('div');
+        attrWrap.style.cssText='position:relative;';
+        const attrBtn=document.createElement('button');
+        attrBtn.type='button'; attrBtn.textContent='Атрибуты ▾';
+        attrBtn.style.cssText='font-size:11px;padding:4px 7px;border:1px solid #ddd;border-radius:5px;background:#fff;cursor:pointer;';
+        const attrMenu=document.createElement('div');
+        attrMenu.style.cssText='display:none;position:absolute;right:0;top:30px;z-index:20;min-width:190px;max-height:260px;overflow:auto;padding:7px;background:#fff;border:1px solid #ddd;border-radius:7px;box-shadow:0 5px 18px rgba(0,0,0,.18);';
+        const attrDefs=[{key:'price',label:'💰 Цена'},{key:'perunit',label:'⚖️ Цена/ед.'},...getCalendarNumericAttributes(tiles).map(x=>({key:`extra:${x.name}`,label:x.name}))];
+        attrDefs.forEach(def=>{
+            const lab=document.createElement('label'); lab.style.cssText='display:flex;align-items:center;gap:6px;padding:4px 2px;font-size:11px;cursor:pointer;';
+            const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=deliveryCalendarAttributes[def.key] !== false;
+            cb.onchange=()=>{ deliveryCalendarAttributes[def.key]=cb.checked; chrome.storage.local.set({deliveryCalendarAttributes}); renderDeliveryCalendar(); };
+            lab.append(cb,document.createTextNode(def.label)); attrMenu.appendChild(lab);
+        });
+        attrBtn.onclick=ev=>{ev.stopPropagation(); attrMenu.style.display=attrMenu.style.display==='none'?'block':'none';};
+        attrWrap.append(attrBtn,attrMenu);
+        head.appendChild(attrWrap);
+        const more=document.createElement('button'); more.type='button'; more.textContent='⋮'; more.title='Дополнительные действия';
+        more.style.cssText='padding:3px 7px;border:1px solid #ddd;border-radius:5px;background:#fff;cursor:pointer;font-size:16px;line-height:18px;';
+        const moreWrap=document.createElement('div'); moreWrap.style.cssText='position:relative;';
+        const moreMenu=document.createElement('div'); moreMenu.style.cssText='display:none;position:absolute;right:0;top:30px;z-index:20;min-width:210px;padding:6px;background:#fff;border:1px solid #ddd;border-radius:7px;box-shadow:0 5px 18px rgba(0,0,0,.18);';
+        const resetBtn=document.createElement('button'); resetBtn.type='button'; resetBtn.textContent='↺ Вернуть и сбросить размер'; resetBtn.style.cssText='width:100%;padding:6px 8px;border:0;background:#fff;text-align:left;cursor:pointer;font-size:11px;';
+        resetBtn.onclick=()=>{deliveryCalendarPosition={left:null,top:null,width:520,height:null};chrome.storage.local.set({deliveryCalendarPosition});applyDeliveryCalendarGeometry(true);moreMenu.style.display='none';};
+        moreMenu.appendChild(resetBtn); more.onclick=ev=>{ev.stopPropagation();moreMenu.style.display=moreMenu.style.display==='none'?'block':'none';}; moreWrap.append(more,moreMenu); head.appendChild(moreWrap);
 
         const scope = document.createElement('select');
         scope.style.cssText = 'font-size:11px;padding:3px 5px;border:1px solid #ddd;border-radius:5px;background:#fff;';
@@ -4849,12 +4907,6 @@ function createSortedProductsPopup(mode = 'asc') {
         refresh.onclick=()=>{ deliveryCalendarDirty=true; renderDeliveryCalendar(); };
         head.appendChild(refresh);
 
-        const reset = document.createElement('button');
-        reset.type='button'; reset.textContent='↺'; reset.title='Вернуть календарь в область видимости и сбросить размер';
-        reset.style.cssText='padding:3px 6px;border:1px solid #ddd;border-radius:5px;background:#fff;cursor:pointer;font-size:12px;';
-        reset.onclick=()=>{ deliveryCalendarPosition={left:null,top:null,width:520,height:null}; chrome.storage.local.set({deliveryCalendarPosition}); applyDeliveryCalendarGeometry(true); };
-        head.appendChild(reset);
-
         const close = document.createElement('button');
         close.type='button'; close.textContent='✕'; close.title='Закрыть';
         close.style.cssText='padding:3px 6px;border:1px solid #ddd;border-radius:5px;background:#fff;cursor:pointer;font-size:12px;';
@@ -4873,7 +4925,7 @@ function createSortedProductsPopup(mode = 'asc') {
         const selectInfo=document.createElement('div');
         selectInfo.style.cssText='display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 7px;padding:6px 7px;border-radius:6px;background:#f7f9fb;font-size:10px;color:#666;';
         const selText=document.createElement('span'); selText.textContent=deliveryCalendarSelectedDates.size ? `Выбрано дат: ${deliveryCalendarSelectedDates.size}` : 'Выберите даты'; selectInfo.appendChild(selText);
-        const clearSel=document.createElement('button'); clearSel.type='button'; clearSel.textContent='Очистить'; clearSel.style.cssText='padding:3px 6px;border:1px solid #ddd;border-radius:5px;background:#fff;cursor:pointer;font-size:10px;'; clearSel.onclick=()=>{deliveryCalendarSelectedDates.clear();deliveryCalendarAnchorKey=null;renderDeliveryCalendar();}; selectInfo.appendChild(clearSel);
+        const clearSel=document.createElement('button'); clearSel.type='button'; clearSel.textContent='Очистить'; clearSel.style.cssText='padding:3px 6px;border:1px solid #ddd;border-radius:5px;background:#fff;cursor:pointer;font-size:10px;'; clearSel.onclick=()=>{deliveryCalendarSelectedDates.clear();deliveryCalendarAnchorKey=null;removeCalendarDateFilter();renderDeliveryCalendar();}; selectInfo.appendChild(clearSel);
         const applySel=document.createElement('button'); applySel.type='button'; applySel.textContent='Применить фильтр'; applySel.style.cssText='padding:3px 7px;border:1px solid #90caf9;border-radius:5px;background:#eaf3ff;color:#1565c0;cursor:pointer;font-size:10px;'; applySel.disabled=!deliveryCalendarSelectedDates.size; applySel.onclick=()=>applyCalendarDateFilter([...deliveryCalendarSelectedDates]); selectInfo.appendChild(applySel);
         const zeroLabel=document.createElement('label'); zeroLabel.style.cssText='display:flex;align-items:center;gap:3px;margin-left:auto;'; const zeroCb=document.createElement('input'); zeroCb.type='checkbox'; zeroCb.checked=deliveryCalendarExcludeZeroUnit; zeroCb.onchange=()=>{deliveryCalendarExcludeZeroUnit=zeroCb.checked;chrome.storage.local.set({deliveryCalendarExcludeZeroUnit});renderDeliveryCalendar();}; zeroLabel.append(zeroCb,document.createTextNode('Не учитывать 0 ₽/ед.')); selectInfo.appendChild(zeroLabel);
         deliveryCalendarPopover.appendChild(selectInfo);
@@ -4912,8 +4964,8 @@ function createSortedProductsPopup(mode = 'asc') {
             if(item){
                 monthItems++;
                 const prices=item.prices;
-                const showPrice = deliveryCalendarMode === 'price' || deliveryCalendarMode === 'both';
-                const showUnit = deliveryCalendarMode === 'unit' || deliveryCalendarMode === 'both';
+                const showPrice = deliveryCalendarAttributes.price !== false;
+                const showUnit = deliveryCalendarAttributes.perunit !== false;
                 if(showPrice && prices.length){
                     const min=Math.min(...prices), max=Math.max(...prices);
                     const val=document.createElement('div');val.textContent=`💰 ${min===max?formatCalendarMoney(min,2):`${formatCalendarMoney(min,2)}–${formatCalendarMoney(max,2)}`}`;
@@ -4928,6 +4980,13 @@ function createSortedProductsPopup(mode = 'asc') {
                         val.textContent=`⚖️ ${min===max?minText:`${minText}–${maxText}`} ${detectCurrency()}/${u.unit}`;
                         val.style.cssText='font-size:8px;font-weight:700;line-height:1.15;margin-top:2px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;';cell.appendChild(val);
                     });
+                }
+                for (const [attrName, vals] of item.attrs.entries()) {
+                    if (deliveryCalendarAttributes[`extra:${attrName}`] === false) continue;
+                    if (!vals.length) continue;
+                    const min=Math.min(...vals), max=Math.max(...vals);
+                    const val=document.createElement('div'); val.textContent=`${attrName}: ${min===max?min.toLocaleString('ru-RU',{maximumFractionDigits:2}):`${min.toLocaleString('ru-RU',{maximumFractionDigits:2})}–${max.toLocaleString('ru-RU',{maximumFractionDigits:2})}`}`;
+                    val.style.cssText='font-size:8px;line-height:1.15;margin-top:2px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;'; cell.appendChild(val);
                 }
                 const count=document.createElement('div');count.textContent=`${item.count} шт.`;count.style.cssText='font-size:7.5px;color:#999;margin-top:2px;line-height:1.1;';cell.appendChild(count);
                 const dateText=`${String(day).padStart(2,'0')}.${String(m+1).padStart(2,'0')}.${y}`;
@@ -4956,8 +5015,8 @@ function createSortedProductsPopup(mode = 'asc') {
             const earliest=new Date(datedItems[0].ts).toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
             const fastest=document.createElement('span'); fastest.textContent=`⚡ Быстрее: ${earliest}`; decision.appendChild(fastest);
         }
-        const showPriceDecision = deliveryCalendarMode === 'price' || deliveryCalendarMode === 'both';
-        const showUnitDecision = deliveryCalendarMode === 'unit' || deliveryCalendarMode === 'both';
+        const showPriceDecision = deliveryCalendarAttributes.price !== false;
+        const showUnitDecision = deliveryCalendarAttributes.perunit !== false;
         if(showPriceDecision){
             const priced=[...data.values()].filter(x=>x.prices.length);
             if(priced.length){
@@ -4993,7 +5052,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
         const footer=document.createElement('div');
         footer.style.cssText='font-size:9.5px;color:#777;margin-top:7px;line-height:1.35;';
-        const modeText=deliveryCalendarMode==='price'?'цена':deliveryCalendarMode==='unit'?'цена/ед.':'цена + цена/ед.';
+        const modeText=[deliveryCalendarAttributes.price!==false?'цена':'',deliveryCalendarAttributes.perunit!==false?'цена/ед.':'',...Object.keys(deliveryCalendarAttributes).filter(k=>k.startsWith('extra:')&&deliveryCalendarAttributes[k]).map(k=>k.slice(6))].filter(Boolean).join(', ') || 'ничего не выбрано';
         const scopeText=deliveryCalendarScope==='all'?'все карточки':'отфильтрованные';
         footer.textContent=`${tiles.length} карточек с доставкой · ${monthItems} дат в ${monthTitle.textContent} · ${modeText} · ${scopeText}`;
         deliveryCalendarPopover.appendChild(footer);
@@ -5015,6 +5074,13 @@ function createSortedProductsPopup(mode = 'asc') {
         }
         renderDeliveryCalendar();
         if (!ev.shiftKey && !ev.ctrlKey && !ev.metaKey) applyCalendarDateFilter([...deliveryCalendarSelectedDates]);
+    }
+
+    function removeCalendarDateFilter() {
+        if (!searchInput || activeTab !== 'search') return;
+        const dateRe=/\s*@(?:доставка|дата)\((?:[^()]|\([^)]*\))*\)/giu;
+        const next=searchInput.value.replace(dateRe,' ').replace(/\s{2,}/g,' ').trim();
+        if (next!==searchInput.value.trim()) { searchInput.value=next; searchInput.dispatchEvent(new Event('input',{bubbles:true})); scheduleApplyFilters(); }
     }
 
     function applyCalendarDateFilter(dateKeysOrTexts) {
