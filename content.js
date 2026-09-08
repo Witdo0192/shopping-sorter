@@ -5038,6 +5038,13 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         const monthList=[];
         for(let md=new Date(firstMonth); md<=lastMonth; md=new Date(md.getFullYear(),md.getMonth()+1,1)) monthList.push(new Date(md));
         if(!monthList.length) monthList.push(new Date(deliveryCalendarMonth));
+        // Для лент диапазон прокрутки ограничиваем точными датами доставки всех карточек,
+        // а не началом/концом календарных месяцев. В режиме «Фильтрованные» этот
+        // диапазон намеренно остаётся тем же, поскольку data построена по всем tiles.
+        const deliveryRangeStart = firstDataTs != null ? new Date(firstDataTs) : null;
+        const deliveryRangeEnd = lastDataTs != null ? new Date(lastDataTs) : null;
+        const deliveryStartDay = deliveryRangeStart ? deliveryRangeStart.getDate() : 1;
+        const deliveryEndDay = deliveryRangeEnd ? deliveryRangeEnd.getDate() : 31;
 
         const nav=document.createElement('div');
         nav.className='ss-delivery-calendar-nav';
@@ -5102,7 +5109,12 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
                 const dateText=`${String(day).padStart(2,'0')}.${String(m+1).padStart(2,'0')}.${y}`;
                 cell.title=`${dateText} · ${item.count} шт. · клик — выбрать дату, Shift — диапазон, Ctrl/Cmd — добавить/убрать${noInfluence?' · текущие остальные фильтры не оставляют карточек на эту дату':''}`;
                 cell.style.cursor='pointer'; cell.dataset.deliveryDateKey=key; cell.addEventListener('click',ev=>toggleCalendarDate(key,dateText,ev));
-            } else cell.style.background='#fafafa';
+            } else {
+                cell.style.background='#fafafa';
+                // Пустая дата всё равно является точкой прокрутки: кнопка «Сегодня»
+                // должна работать даже если на сегодня нет карточки с доставкой.
+                cell.dataset.deliveryDateKey=key;
+            }
             return cell;
         }
 
@@ -5138,13 +5150,15 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
                 monthWrap.style.cssText='display:flex;align-items:stretch;gap:5px;flex:0 0 auto;';
                 const monthLabel=document.createElement('div'); monthLabel.textContent=md.toLocaleDateString('ru-RU',{month:'long',year:'numeric'}); monthLabel.style.cssText=`flex:0 0 auto;width:${Math.max(70,Math.round(sc.width*.62))}px;display:flex;align-items:center;justify-content:center;padding:4px;background:#f5f7fa;border:1px solid #e4e8ec;border-radius:6px;font-size:9px;font-weight:700;color:#667;writing-mode:vertical-rl;transform:rotate(180deg);box-sizing:border-box;`;
                 const daysWrap=document.createElement('div'); daysWrap.style.cssText='display:flex;gap:4px;align-items:stretch;';
-                for(let day=1;day<=new Date(y,m+1,0).getDate();day++){const key=`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;daysWrap.appendChild(makeDateCell(key,data.get(key),y,m,day,true));}
+                const monthFirstDay=(y===firstMonth.getFullYear()&&m===firstMonth.getMonth())?deliveryStartDay:1;
+                const monthLastDay=(y===lastMonth.getFullYear()&&m===lastMonth.getMonth())?deliveryEndDay:new Date(y,m+1,0).getDate();
+                for(let day=monthFirstDay;day<=monthLastDay;day++){const key=`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;daysWrap.appendChild(makeDateCell(key,data.get(key),y,m,day,true));}
                 monthWrap.append(monthLabel,daysWrap); ribbon.appendChild(monthWrap);
             }
         } else if(deliveryCalendarLayout==='vertical') {
             ribbon.style.cssText='display:block;position:relative;overflow-y:auto;overflow-x:hidden;flex:1 1 auto;min-height:0;height:auto;padding:2px 3px 6px 2px;width:100%;box-sizing:border-box;overscroll-behavior:contain;scrollbar-gutter:stable;';
             const entries=[];
-            for(const md of monthList){const y=md.getFullYear(),m=md.getMonth();entries.push({type:'month',y,m,ts:md.getTime()});for(let day=1;day<=new Date(y,m+1,0).getDate();day++)entries.push({type:'date',y,m,day,key:`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`});}
+            for(const md of monthList){const y=md.getFullYear(),m=md.getMonth();entries.push({type:'month',y,m,ts:md.getTime()});const monthFirstDay=(y===firstMonth.getFullYear()&&m===firstMonth.getMonth())?deliveryStartDay:1;const monthLastDay=(y===lastMonth.getFullYear()&&m===lastMonth.getMonth())?deliveryEndDay:new Date(y,m+1,0).getDate();for(let day=monthFirstDay;day<=monthLastDay;day++)entries.push({type:'date',y,m,day,key:`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`});}
             const monthH=24,rowH=sc.minHeight+5,offsets=new Array(entries.length+1);offsets[0]=0;
             for(let i=0;i<entries.length;i++)offsets[i+1]=offsets[i]+(entries[i].type==='month'?monthH:rowH);
             const canvas=document.createElement('div');canvas.style.cssText=`position:relative;width:100%;height:${offsets[entries.length]}px;`;ribbon.appendChild(canvas);
@@ -5181,10 +5195,34 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         });
         todayBtn.onclick=()=>{
             const now=new Date();
-            const key=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
-            if(deliveryCalendarLayout==='horizontal'){const el=ribbon.querySelector(`[data-delivery-date-key="${key}"]`);if(el) ribbon.scrollTo({left:Math.max(0,el.offsetLeft-12),behavior:'smooth'});}
-            else if(deliveryCalendarLayout==='vertical'){const entries=[...ribbon.querySelectorAll('[data-delivery-date-key]')];const el=entries.find(x=>x.dataset.deliveryDateKey===key);if(el) el.scrollIntoView({block:'center',behavior:'smooth'});else{const d=new Date(now.getFullYear(),now.getMonth(),1);const all=[...monthList].findIndex(x=>x.getFullYear()===d.getFullYear()&&x.getMonth()===d.getMonth());if(all>=0){const monthH=24,rowH=sc.minHeight+5;let offset=0;for(let i=0;i<all;i++)offset+=24+new Date(monthList[i].getFullYear(),monthList[i].getMonth()+1,0).getDate()*rowH; ribbon.scrollTo({top:offset,behavior:'smooth'});}}}
-            else {const el=ribbon.querySelector(`[data-delivery-date-key="${key}"]`);if(el) el.scrollIntoView({block:'center',behavior:'smooth'});}
+            const todayTs=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime();
+            const clampTs=deliveryRangeStart&&deliveryRangeEnd ? Math.min(Math.max(todayTs,deliveryRangeStart.getTime()),deliveryRangeEnd.getTime()) : todayTs;
+            const targetDate=new Date(clampTs);
+            const key=`${targetDate.getFullYear()}-${String(targetDate.getMonth()+1).padStart(2,'0')}-${String(targetDate.getDate()).padStart(2,'0')}`;
+            if(deliveryCalendarLayout==='horizontal'){
+                const el=ribbon.querySelector(`[data-delivery-date-key="${key}"]`);
+                if(el) ribbon.scrollTo({left:Math.max(0,el.offsetLeft-12),behavior:'smooth'});
+            } else if(deliveryCalendarLayout==='vertical'){
+                // В виртуальной ленте ячейка может отсутствовать в DOM. Вычисляем её
+                // положение по той же геометрии, поэтому «Сегодня» работает и для
+                // пустой даты, и при большом количестве месяцев.
+                const monthH=24,rowH=sc.minHeight+5;
+                let offset=0,found=false;
+                for(const md of monthList){
+                    const y=md.getFullYear(),m=md.getMonth();
+                    offset+=monthH;
+                    const first=(y===firstMonth.getFullYear()&&m===firstMonth.getMonth())?deliveryStartDay:1;
+                    const last=(y===lastMonth.getFullYear()&&m===lastMonth.getMonth())?deliveryEndDay:new Date(y,m+1,0).getDate();
+                    if(y===targetDate.getFullYear()&&m===targetDate.getMonth()){
+                        offset+=(Math.max(0,targetDate.getDate()-first))*rowH; found=true; break;
+                    }
+                    offset+=(last-first+1)*rowH;
+                }
+                if(found) ribbon.scrollTo({top:Math.max(0,offset-(ribbon.clientHeight-rowH)/2),behavior:'smooth'});
+            } else {
+                const el=ribbon.querySelector(`[data-delivery-date-key="${key}"]`);
+                if(el) el.scrollIntoView({block:'center',behavior:'smooth'});
+            }
         };
         // Короткая подсказка для принятия решения: самая ранняя доставка
         // и самая низкая цена среди текущих карточек.
