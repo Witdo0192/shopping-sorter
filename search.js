@@ -304,7 +304,7 @@ function tryParseDateFieldBody(rawBody) {
     let body = String(rawBody || '').trim();
     if (!body) return null;
     if (body.startsWith('{') && body.endsWith('}') && findMatchingParenLike(body, '{', '}', 0) === body.length - 1) body = body.slice(1, -1).trim();
-    const parts = body.replace(/;/g, ' ').split(/\s+/).filter(Boolean);
+    const parts = body.replace(/;/g, ' ').replace(/\|/g, ' ').split(/\s+/).filter(Boolean);
     if (!parts.length) return null;
     const ranges=[];
     for (let part of parts) {
