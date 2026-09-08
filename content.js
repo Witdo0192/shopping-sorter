@@ -4713,6 +4713,9 @@ function createSortedProductsPopup(mode = 'asc') {
     let deliveryCalendarAutoRefresh = true;
     let deliveryCalendarMode = 'both'; // 'price' | 'unit' | 'both'
     let deliveryCalendarScope = 'filtered'; // 'filtered' | 'all'
+    let deliveryCalendarExcludeZeroUnit = false;
+    let deliveryCalendarSelectedDates = new Set();
+    let deliveryCalendarAnchorKey = null;
     let deliveryCalendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
     let deliveryCalendarOpen = false;
     let deliveryCalendarRefreshTimer = null;
@@ -4720,10 +4723,11 @@ function createSortedProductsPopup(mode = 'asc') {
     let deliveryCalendarButton = null;
     let deliveryCalendarPopover = null;
 
-    chrome.storage.local.get(['deliveryCalendarAutoRefresh', 'deliveryCalendarScope', 'deliveryCalendarMode'], d => {
+    chrome.storage.local.get(['deliveryCalendarAutoRefresh', 'deliveryCalendarScope', 'deliveryCalendarMode', 'deliveryCalendarExcludeZeroUnit'], d => {
         deliveryCalendarAutoRefresh = d.deliveryCalendarAutoRefresh !== false;
         deliveryCalendarMode = ['price','unit','both'].includes(d.deliveryCalendarMode) ? d.deliveryCalendarMode : 'both';
         deliveryCalendarScope = d.deliveryCalendarScope === 'all' ? 'all' : 'filtered';
+        deliveryCalendarExcludeZeroUnit = d.deliveryCalendarExcludeZeroUnit === true;
         updateDeliveryCalendarButton();
         if (deliveryCalendarOpen) renderDeliveryCalendar();
     });
@@ -4758,7 +4762,7 @@ function createSortedProductsPopup(mode = 'asc') {
             const price = getPrice(tile);
             if (price != null && price < 99999999 && Number.isFinite(price)) item.prices.push(price);
             const ppg = getPricePerUnit(tile);
-            if (ppg && Number.isFinite(ppg.value)) {
+            if (ppg && Number.isFinite(ppg.value) && !(deliveryCalendarExcludeZeroUnit && ppg.value <= 0)) {
                 const unitKey = `${ppg.category}|${ppg.unit}`;
                 if (!item.units.has(unitKey)) item.units.set(unitKey, { unit: ppg.unit, values: [], decimals: ppg.decimals ?? 2 });
                 item.units.get(unitKey).values.push(ppg.value);
@@ -4852,6 +4856,14 @@ function createSortedProductsPopup(mode = 'asc') {
             return;
         }
 
+        const selectInfo=document.createElement('div');
+        selectInfo.style.cssText='display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 7px;padding:6px 7px;border-radius:6px;background:#f7f9fb;font-size:10px;color:#666;';
+        const selText=document.createElement('span'); selText.textContent=deliveryCalendarSelectedDates.size ? `Выбрано дат: ${deliveryCalendarSelectedDates.size}` : 'Выберите даты'; selectInfo.appendChild(selText);
+        const clearSel=document.createElement('button'); clearSel.type='button'; clearSel.textContent='Очистить'; clearSel.style.cssText='padding:3px 6px;border:1px solid #ddd;border-radius:5px;background:#fff;cursor:pointer;font-size:10px;'; clearSel.onclick=()=>{deliveryCalendarSelectedDates.clear();deliveryCalendarAnchorKey=null;renderDeliveryCalendar();}; selectInfo.appendChild(clearSel);
+        const applySel=document.createElement('button'); applySel.type='button'; applySel.textContent='Применить фильтр'; applySel.style.cssText='padding:3px 7px;border:1px solid #90caf9;border-radius:5px;background:#eaf3ff;color:#1565c0;cursor:pointer;font-size:10px;'; applySel.disabled=!deliveryCalendarSelectedDates.size; applySel.onclick=()=>applyCalendarDateFilter([...deliveryCalendarSelectedDates]); selectInfo.appendChild(applySel);
+        const zeroLabel=document.createElement('label'); zeroLabel.style.cssText='display:flex;align-items:center;gap:3px;margin-left:auto;'; const zeroCb=document.createElement('input'); zeroCb.type='checkbox'; zeroCb.checked=deliveryCalendarExcludeZeroUnit; zeroCb.onchange=()=>{deliveryCalendarExcludeZeroUnit=zeroCb.checked;chrome.storage.local.set({deliveryCalendarExcludeZeroUnit});renderDeliveryCalendar();}; zeroLabel.append(zeroCb,document.createTextNode('Не учитывать 0 ₽/ед.')); selectInfo.appendChild(zeroLabel);
+        deliveryCalendarPopover.appendChild(selectInfo);
+
         const nav=document.createElement('div');
         nav.style.cssText='display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;';
         const prev=document.createElement('button'); prev.textContent='‹';
@@ -4880,8 +4892,9 @@ function createSortedProductsPopup(mode = 'asc') {
             const key=`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
             const item=data.get(key);
             const cell=document.createElement('div');
-            cell.style.cssText='min-height:48px;border:1px solid #eee;border-radius:6px;padding:3px;box-sizing:border-box;background:#fff;overflow:hidden;';
-            const dayEl=document.createElement('div');dayEl.textContent=String(day);dayEl.style.cssText='font-size:10px;font-weight:700;color:#555;';cell.appendChild(dayEl);
+            const selected=deliveryCalendarSelectedDates.has(key);
+            cell.style.cssText=`min-height:66px;border:1px solid ${selected?'#1976d2':'#eee'};border-radius:6px;padding:4px;box-sizing:border-box;background:${selected?'#eaf3ff':'#fff'};overflow:visible;display:flex;flex-direction:column;justify-content:flex-start;`;
+            const dayEl=document.createElement('div');dayEl.textContent=String(day);dayEl.style.cssText='font-size:10px;font-weight:700;color:#555;line-height:1.2;';cell.appendChild(dayEl);
             if(item){
                 monthItems++;
                 const prices=item.prices;
@@ -4890,7 +4903,7 @@ function createSortedProductsPopup(mode = 'asc') {
                 if(showPrice && prices.length){
                     const min=Math.min(...prices), max=Math.max(...prices);
                     const val=document.createElement('div');val.textContent=`💰 ${min===max?formatCalendarMoney(min,2):`${formatCalendarMoney(min,2)}–${formatCalendarMoney(max,2)}`}`;
-                    val.style.cssText='font-size:9px;font-weight:700;line-height:1.25;margin-top:2px;';cell.appendChild(val);
+                    val.style.cssText='font-size:8.5px;font-weight:700;line-height:1.2;margin-top:2px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;';cell.appendChild(val);
                 }
                 if(showUnit && item.units.size){
                     [...item.units.values()].slice(0,2).forEach(u=>{
@@ -4899,20 +4912,20 @@ function createSortedProductsPopup(mode = 'asc') {
                         const minText=min.toLocaleString('ru-RU',{maximumFractionDigits:2});
                         const maxText=max.toLocaleString('ru-RU',{maximumFractionDigits:2});
                         val.textContent=`⚖️ ${min===max?minText:`${minText}–${maxText}`} ${detectCurrency()}/${u.unit}`;
-                        val.style.cssText='font-size:8.5px;font-weight:700;line-height:1.2;margin-top:2px;white-space:nowrap;';cell.appendChild(val);
+                        val.style.cssText='font-size:8px;font-weight:700;line-height:1.15;margin-top:2px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;';cell.appendChild(val);
                     });
                 }
-                const count=document.createElement('div');count.textContent=`${item.count} шт.`;count.style.cssText='font-size:8px;color:#999;margin-top:2px;';cell.appendChild(count);
+                const count=document.createElement('div');count.textContent=`${item.count} шт.`;count.style.cssText='font-size:7.5px;color:#999;margin-top:2px;line-height:1.1;';cell.appendChild(count);
                 const dateText=`${String(day).padStart(2,'0')}.${String(m+1).padStart(2,'0')}.${y}`;
                 const priceTip=prices.length ? ` · цена ${formatCalendarMoney(Math.min(...prices),2)}–${formatCalendarMoney(Math.max(...prices),2)}` : '';
                 const unitTip=[...item.units.values()].slice(0,2).map(u=>{
                     const min=Math.min(...u.values),max=Math.max(...u.values);
                     return ` · ${u.unit}: ${min===max?min.toLocaleString('ru-RU',{maximumFractionDigits:2}):`${min.toLocaleString('ru-RU',{maximumFractionDigits:2})}–${max.toLocaleString('ru-RU',{maximumFractionDigits:2})}`} ${detectCurrency()}/${u.unit}`;
                 }).join('');
-                cell.title=`${dateText} · ${item.count} шт.${priceTip}${unitTip} · клик — фильтр по этой дате`;
+                cell.title=`${dateText} · ${item.count} шт.${priceTip}${unitTip} · клик — выбрать дату, Shift — диапазон, Ctrl/Cmd — добавить/убрать`;
                 cell.style.cursor='pointer';
                 cell.dataset.deliveryDateKey=key;
-                cell.addEventListener('click', () => applyCalendarDateFilter(dateText));
+                cell.addEventListener('click', ev => toggleCalendarDate(key, dateText, ev));
             } else {
                 cell.style.background='#fafafa';
             }
@@ -4955,6 +4968,15 @@ function createSortedProductsPopup(mode = 'asc') {
         }
         deliveryCalendarPopover.appendChild(decision);
 
+        const statsValues=tiles.map(getPrice).filter(v=>Number.isFinite(v)&&v<99999999&&v>=0).sort((a,b)=>a-b);
+        const stats=document.createElement('div'); stats.style.cssText='margin-top:7px;padding:7px;border:1px solid #e6e9ed;border-radius:6px;background:#fff;font-size:10px;color:#555;line-height:1.5;';
+        if(statsValues.length){
+            const sum=statsValues.reduce((a,b)=>a+b,0), avg=sum/statsValues.length, mid=Math.floor(statsValues.length/2), med=statsValues.length%2?statsValues[mid]:(statsValues[mid-1]+statsValues[mid])/2;
+            const freq=new Map(); statsValues.forEach(v=>freq.set(v,(freq.get(v)||0)+1)); const maxFreq=Math.max(...freq.values()); const modes=[...freq.entries()].filter(([,n])=>n===maxFreq).map(([v])=>v).sort((a,b)=>a-b);
+            stats.innerHTML=`<b>Сводка цен:</b> Средняя ${formatCalendarMoney(avg,2)} · Медиана ${formatCalendarMoney(med,2)} · Мода ${modes.slice(0,3).map(v=>formatCalendarMoney(v,2)).join(', ')}${modes.length>3?'…':''}`;
+        } else stats.textContent='Сводка цен: нет корректных цен.';
+        deliveryCalendarPopover.appendChild(stats);
+
         const footer=document.createElement('div');
         footer.style.cssText='font-size:9.5px;color:#777;margin-top:7px;line-height:1.35;';
         const modeText=deliveryCalendarMode==='price'?'цена':deliveryCalendarMode==='unit'?'цена/ед.':'цена + цена/ед.';
@@ -4963,19 +4985,43 @@ function createSortedProductsPopup(mode = 'asc') {
         deliveryCalendarPopover.appendChild(footer);
     }
 
-    function applyCalendarDateFilter(dateText) {
+    function toggleCalendarDate(key, dateText, ev) {
+        const keys=[...document.querySelectorAll('#ss-delivery-calendar [data-delivery-date-key]')].map(x=>x.dataset.deliveryDateKey);
+        if (ev.shiftKey && deliveryCalendarAnchorKey) {
+            const all=[...getDeliveryCalendarTiles()].map(getDeliveryDate).filter(v=>v!=null).sort((a,b)=>a-b).map(ts=>{const d=new Date(ts);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;});
+            const a=all.indexOf(deliveryCalendarAnchorKey), b=all.indexOf(key);
+            if(a>=0 && b>=0){ const lo=Math.min(a,b), hi=Math.max(a,b); for(let i=lo;i<=hi;i++) deliveryCalendarSelectedDates.add(all[i]); }
+        } else if (ev.ctrlKey || ev.metaKey) {
+            if(deliveryCalendarSelectedDates.has(key)) deliveryCalendarSelectedDates.delete(key); else deliveryCalendarSelectedDates.add(key);
+            deliveryCalendarAnchorKey=key;
+        } else {
+            if(deliveryCalendarSelectedDates.size===1 && deliveryCalendarSelectedDates.has(key)) deliveryCalendarSelectedDates.delete(key);
+            else { deliveryCalendarSelectedDates.clear(); deliveryCalendarSelectedDates.add(key); }
+            deliveryCalendarAnchorKey=key;
+        }
+        renderDeliveryCalendar();
+        if (!ev.shiftKey && !ev.ctrlKey && !ev.metaKey) applyCalendarDateFilter([...deliveryCalendarSelectedDates]);
+    }
+
+    function applyCalendarDateFilter(dateKeysOrTexts) {
         if (!searchInput || activeTab !== 'search') return;
-        const escaped = String(dateText).replace(/\./g, '\.')
-        const dateClause = `@доставка({${dateText}})`;
-        const current = searchInput.value.trim();
-        const dateRe = /@(?:доставка|дата)\((?:[^()]|\([^)]*\))*\)/giu;
-        let next;
-        if (dateRe.test(current)) next = current.replace(dateRe, dateClause);
-        else next = current ? `${current} ${dateClause}` : dateClause;
-        searchInput.value = next.trim();
-        searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-        searchInput.focus();
-        searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
+        const arr=Array.isArray(dateKeysOrTexts)?dateKeysOrTexts:[dateKeysOrTexts];
+        const dates=arr.map(v=>{
+            if(/^\d{4}-\d{2}-\d{2}$/.test(String(v))){const [y,m,d]=String(v).split('-');return `${d}.${m}.${y}`;}
+            return String(v);
+        }).filter(Boolean);
+        if(!dates.length) return;
+        const ts=dates.map(x=>{const m=x.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/);return m?new Date(Number(m[3].length===2?'20'+m[3]:m[3]),Number(m[2])-1,Number(m[1])).getTime():NaN;}).filter(Number.isFinite).sort((a,b)=>a-b);
+        const ranges=[];
+        for(const t of ts){ if(!ranges.length || t>ranges[ranges.length-1].max+86400000) ranges.push({min:t,max:t}); else ranges[ranges.length-1].max=t; }
+        const fmt=t=>{const d=new Date(t);return `${String(d.getDate()).padStart(2,'0')}.${String(d.getMonth()+1).padStart(2,'0')}.${d.getFullYear()}`;};
+        const clause=ranges.map(r=>r.min===r.max?`{${fmt(r.min)}}`:`{${fmt(r.min)}-${fmt(r.max)}}`).join('|');
+        const dateClause=`@доставка(${clause})`;
+        const current=searchInput.value.trim();
+        const dateRe=/@(?:доставка|дата)\((?:[^()]|\([^)]*\))*\)/giu;
+        const next=dateRe.test(current)?current.replace(dateRe,dateClause):(current?`${current} ${dateClause}`:dateClause);
+        searchInput.value=next.trim();
+        searchInput.dispatchEvent(new Event('input',{bubbles:true}));
         scheduleApplyFilters();
     }
 
@@ -4989,14 +5035,8 @@ function createSortedProductsPopup(mode = 'asc') {
         }
         deliveryCalendarPopover=document.createElement('div');
         deliveryCalendarPopover.id='ss-delivery-calendar';
-        deliveryCalendarPopover.style.cssText='position:fixed;z-index:2147483647;width:390px;max-width:calc(100vw - 20px);background:#fff;color:#333;border:1px solid #d8d8d8;border-radius:10px;box-shadow:0 10px 35px rgba(0,0,0,.22);padding:10px;font:12px/1.3 sans-serif;';
-        document.body.appendChild(deliveryCalendarPopover);
-        const r=deliveryCalendarButton.getBoundingClientRect();
-        let left=Math.min(Math.max(8,r.left),window.innerWidth-398);
-        let top=r.bottom+7;
-        if(top+430>window.innerHeight) top=Math.max(8,r.top-437);
-        deliveryCalendarPopover.style.left=`${left}px`;
-        deliveryCalendarPopover.style.top=`${top}px`;
+        deliveryCalendarPopover.style.cssText='position:relative;z-index:20;width:min(520px,100%);max-width:100%;align-self:center;background:#fff;color:#333;border:1px solid #d8d8d8;border-radius:10px;box-shadow:0 5px 18px rgba(0,0,0,.12);padding:10px;font:12px/1.3 sans-serif;box-sizing:border-box;';
+        header.insertBefore(deliveryCalendarPopover, searchRow);
         renderDeliveryCalendar();
     }
 
