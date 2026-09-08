@@ -5799,7 +5799,73 @@ function createSortedProductsPopup(mode = 'asc') {
         if (activeTab === 'saved') {
             renderSavedTiles();
         } else {
-            renderTiles(getFilteredAndSorted(''));
+        
+    // Делегирование hover/click для карточек. Не создаём по 3 listener'а на каждую карточку.
+    function updateVisibleSelectionState() {
+        productsContainer.querySelectorAll('[data-tile-key]').forEach(wrap => {
+            const key = wrap.dataset.tileKey || '';
+            const selected = selectedKeys.has(key);
+            wrap.style.outline = selected ? '2px solid #2196F3' : '';
+            wrap.style.borderRadius = selected ? '8px' : '';
+            const checkbox = wrap.querySelector('[data-selection-checkbox]');
+            if (checkbox) {
+                checkbox.style.background = selected ? '#2196F3' : 'rgba(255,255,255,0.9)';
+                checkbox.style.borderColor = selected ? '#2196F3' : '#ccc';
+                checkbox.style.display = selected ? 'flex' : 'none';
+                checkbox.textContent = selected ? '✓' : '';
+            }
+        });
+    }
+
+    productsContainer.addEventListener('mouseover', e => {
+        const wrap = e.target.closest('[data-tile-key]');
+        if (!wrap || !productsContainer.contains(wrap)) return;
+        const from = e.relatedTarget;
+        if (from && wrap.contains(from)) return;
+        const checkbox = wrap.querySelector('[data-selection-checkbox]');
+        if (checkbox) checkbox.style.display = 'flex';
+    });
+    productsContainer.addEventListener('mouseout', e => {
+        const wrap = e.target.closest('[data-tile-key]');
+        if (!wrap || !productsContainer.contains(wrap)) return;
+        const to = e.relatedTarget;
+        if (to && wrap.contains(to)) return;
+        if (!selectedKeys.has(wrap.dataset.tileKey || '')) {
+            const checkbox = wrap.querySelector('[data-selection-checkbox]');
+            if (checkbox) checkbox.style.display = 'none';
+        }
+    });
+    productsContainer.addEventListener('click', e => {
+        const wrap = e.target.closest('[data-tile-key]');
+        if (!wrap || !productsContainer.contains(wrap)) return;
+        const checkbox = e.target.closest('[data-selection-checkbox]');
+        if (!e.ctrlKey && !e.shiftKey && !checkbox) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+        const tileKey = wrap.dataset.tileKey || '';
+        if (!tileKey) return;
+
+        if (e.shiftKey && lastSelectedKey) {
+            const allKeys = currentTiles.map(tile => getTileKey(tile)).filter(Boolean);
+            const fromIdx = allKeys.indexOf(lastSelectedKey);
+            const toIdx = allKeys.indexOf(tileKey);
+            if (fromIdx !== -1 && toIdx !== -1) {
+                const lo = Math.min(fromIdx, toIdx);
+                const hi = Math.max(fromIdx, toIdx);
+                for (let i = lo; i <= hi; i++) selectedKeys.add(allKeys[i]);
+            }
+        } else {
+            if (selectedKeys.has(tileKey)) selectedKeys.delete(tileKey);
+            else selectedKeys.add(tileKey);
+            lastSelectedKey = tileKey;
+            lastSelectedIndex = currentTiles.findIndex(tile => getTileKey(tile) === tileKey);
+        }
+        updateSelectionPanel();
+        updateVisibleSelectionState();
+    });
+
+    renderTiles(getFilteredAndSorted(''));
         }
     });
 
@@ -6385,7 +6451,7 @@ function createSortedProductsPopup(mode = 'asc') {
             else selectedKeys.add(k);
         });
         updateSelectionPanel();
-        renderTiles(currentTiles);
+        updateVisibleSelectionState();
     });
 
     selectionPanel.appendChild(selectionCounter);
@@ -6405,14 +6471,14 @@ function createSortedProductsPopup(mode = 'asc') {
         });
         lastSelectedIndex = -1; lastSelectedKey = null;
         updateSelectionPanel();
-        renderTiles(currentTiles);
+        updateVisibleSelectionState();
     });
 
     deselectBtn.addEventListener('click', () => {
         selectedKeys.clear();
         lastSelectedIndex = -1; lastSelectedKey = null;
         updateSelectionPanel();
-        renderTiles(currentTiles);
+        updateVisibleSelectionState();
     });
 
     saveSelectedBtn.addEventListener('click', async () => {
@@ -8297,6 +8363,26 @@ function createSortedProductsPopup(mode = 'asc') {
         }
     }
 
+    // Ограниченный LRU-кэш готовых клонов карточек для site-style.
+    // Не держим тысячи DOM-клонов: максимум несколько последних экранов.
+    const _renderCloneCache = new Map();
+    const RENDER_CLONE_CACHE_LIMIT = 120;
+    function getCachedSiteClone(tile) {
+        let clone = _renderCloneCache.get(tile);
+        if (clone) {
+            _renderCloneCache.delete(tile);
+            _renderCloneCache.set(tile, clone);
+            return clone;
+        }
+        clone = tile.cloneNode(true);
+        _renderCloneCache.set(tile, clone);
+        while (_renderCloneCache.size > RENDER_CLONE_CACHE_LIMIT) {
+            const first = _renderCloneCache.keys().next().value;
+            _renderCloneCache.delete(first);
+        }
+        return clone;
+    }
+
     function renderTiles(tiles) {
         refreshExtraControls([...seenTiles.values()]);
         currentTiles = tiles;
@@ -8477,8 +8563,16 @@ function createSortedProductsPopup(mode = 'asc') {
 
         tiles.forEach(tile => renderOneTile(tile, null, false));
 
-        function renderOneTile(tile, groupColor, inGroup, groupLabel, append = true) {
-            const wrap = document.createElement('div');
+        function renderOneTile(tile, groupColor, inGroup, groupLabel, append = true, reuseWrap = null) {
+            const wrap = reuseWrap || document.createElement('div');
+            if (reuseWrap) {
+                wrap.innerHTML = '';
+                wrap.removeAttribute('style');
+                wrap.removeAttribute('data-tooltip');
+                wrap.removeAttribute('data-tile-key');
+                wrap.removeAttribute('data-tile-url');
+                wrap.removeAttribute('data-virtual-index');
+            }
             // ВАЖНО: раньше здесь стояло height:100% — из-за известной особенности CSS Grid
             // процентная высота на элементе грида резолвится относительно итоговой высоты
             // строки (даже при align-items:start это правило не спасает), поэтому все карточки
@@ -8535,7 +8629,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
             const clone = searchCardStyle === 'custom'
                 ? createCustomSearchTile(tile, cardScale)
-                : tile.cloneNode(true);
+                : getCachedSiteClone(tile);
             const tileKey = getTileKey(tile);
             const tileIndex = tiles.indexOf(tile);
             const tileUrl = tile.dataset?.ssUrl || clone.dataset?.ssUrl || '';
@@ -8562,49 +8656,9 @@ function createSortedProductsPopup(mode = 'asc') {
                 wrap.style.borderRadius = '8px';
             }
 
-            // Показывать чекбокс при наведении
-            wrap.addEventListener('mouseenter', () => {
-                checkbox.style.display = 'flex';
-            });
-            wrap.addEventListener('mouseleave', () => {
-                if (!selectedKeys.has(tileKey)) checkbox.style.display = 'none';
-            });
-
-            // Клик по чекбоксу / Ctrl+клик / Shift+клик
-            wrap.addEventListener('click', (e) => {
-                if (!e.ctrlKey && !e.shiftKey && e.target !== checkbox) return;
-
-                e.preventDefault();
-                e.stopPropagation();
-
-                if (e.shiftKey && lastSelectedKey) {
-                    // Диапазон по реальному порядку DOM — работает и в режиме похожих
-                    const allWraps = [...productsContainer.querySelectorAll('[data-tile-key]')];
-                    const allKeys = allWraps.map(w => w.dataset.tileKey);
-                    const fromIdx = allKeys.indexOf(lastSelectedKey);
-                    const toIdx = allKeys.indexOf(tileKey);
-                    if (fromIdx !== -1 && toIdx !== -1) {
-                        const lo = Math.min(fromIdx, toIdx);
-                        const hi = Math.max(fromIdx, toIdx);
-                        for (let i = lo; i <= hi; i++) {
-                            if (allKeys[i]) selectedKeys.add(allKeys[i]);
-                        }
-                    }
-                } else {
-                    // Ctrl+клик или клик по чекбоксу — toggle
-                    if (selectedKeys.has(tileKey)) {
-                        selectedKeys.delete(tileKey);
-                    } else {
-                        selectedKeys.add(tileKey);
-                    }
-                    lastSelectedKey = tileKey;
-                    lastSelectedIndex = tileIndex; // для обратной совместимости
-                }
-
-                updateSelectionPanel();
-                renderTiles(currentTiles); // перерисовываем с новым выделением
-            });
-
+            // События карточек обрабатываются делегированно на productsContainer.
+            // Это существенно уменьшает количество listener'ов при виртуализации.
+            checkbox.dataset.selectionCheckbox = '1';
             wrap.appendChild(checkbox);
 
             const fullTitle = getTileTitle(tile);
@@ -8618,7 +8672,7 @@ function createSortedProductsPopup(mode = 'asc') {
                 // Добавляем кликабельную ссылку на картинку
                 const linkEl = safeQuerySelector(clone, SELECTORS?.link);
                 const imgEl = clone.querySelector('img');
-                if (linkEl && imgEl) {
+                if (linkEl && imgEl && imgEl.parentElement?.tagName !== 'A') {
                     const href = linkEl.getAttribute('href');
                     if (href) {
                         const a = document.createElement('a');
@@ -8680,6 +8734,8 @@ function createSortedProductsPopup(mode = 'asc') {
             let savedScrollTop = productsContainer.scrollTop;
             let resizeHandler = null;
             let scrollHandler = null;
+            // Переиспользуем wrapper'ы при прокрутке вместо постоянного create/remove.
+            const wrapperPool = [];
 
             productsContainer.innerHTML = '';
             productsContainer.style.display = 'block';
@@ -8702,11 +8758,10 @@ function createSortedProductsPopup(mode = 'asc') {
                 return { columns, cellWidth };
             }
 
-            function updateStageHeight() {
-                const { columns } = getMetrics();
+            function updateStageHeight(columns) {
                 const rows = Math.ceil(virtualTiles.length / columns);
                 stage.style.height = Math.max(0, rows * rowHeight - gap) + 'px';
-                return { columns, rows };
+                return rows;
             }
 
             function renderWindow(force = false) {
@@ -8714,7 +8769,7 @@ function createSortedProductsPopup(mode = 'asc') {
                 const { columns, cellWidth } = getMetrics();
                 const rows = Math.ceil(virtualTiles.length / columns);
                 stage.style.height = Math.max(0, rows * rowHeight - gap) + 'px';
-                if (!rows) { stage.innerHTML = ''; return; }
+                if (!rows) { stage.replaceChildren(); return; }
 
                 const viewportHeight = productsContainer.clientHeight || 600;
                 const scrollTop = productsContainer.scrollTop;
@@ -8724,44 +8779,49 @@ function createSortedProductsPopup(mode = 'asc') {
                 if (!force && rangeKey === lastRange) return;
                 lastRange = rangeKey;
 
+                const count = Math.max(0, (lastRow - firstRow + 1) * columns);
                 const fragment = document.createDocumentFragment();
-                const visibleKeys = new Set();
-                for (let row = firstRow; row <= lastRow; row++) {
-                    for (let col = 0; col < columns; col++) {
-                        const index = row * columns + col;
-                        if (index >= virtualTiles.length) break;
-                        const tile = virtualTiles[index];
-                        const wrap = renderOneTile(tile, null, false, null, false);
-                        wrap.dataset.virtualIndex = String(index);
-                        wrap.style.position = 'absolute';
-                        wrap.style.left = `${col * (cellWidth + gap)}px`;
-                        wrap.style.top = `${row * rowHeight}px`;
-                        wrap.style.width = `${cellWidth}px`;
-                        wrap.style.margin = '0';
-                        visibleKeys.add(getTileKey(tile));
-                        fragment.appendChild(wrap);
-                    }
+                for (let slot = 0; slot < count; slot++) {
+                    const linear = firstRow * columns + slot;
+                    if (linear >= virtualTiles.length) break;
+                    const row = Math.floor(linear / columns);
+                    const col = linear % columns;
+                    const tile = virtualTiles[linear];
+                    const wrap = renderOneTile(tile, null, false, null, false, wrapperPool[slot] || null);
+                    wrapperPool[slot] = wrap;
+                    wrap.dataset.virtualIndex = String(linear);
+                    wrap.style.position = 'absolute';
+                    wrap.style.left = `${col * (cellWidth + gap)}px`;
+                    wrap.style.top = `${row * rowHeight}px`;
+                    wrap.style.width = `${cellWidth}px`;
+                    wrap.style.margin = '0';
+                    fragment.appendChild(wrap);
                 }
                 stage.replaceChildren(fragment);
 
                 if (resizeObserver) resizeObserver.disconnect();
-                resizeObserver = new ResizeObserver(entries => {
-                    let changed = false;
-                    for (const entry of entries) {
-                        const h = entry.borderBoxSize?.[0]?.blockSize || entry.contentRect.height;
-                        if (Number.isFinite(h) && h + gap > rowHeight + 2) {
-                            rowHeight = Math.ceil(h + gap);
-                            changed = true;
-                        }
-                    }
-                    if (changed) {
-                        updateStageHeight();
-                        lastRange = '';
-                        scheduleRender();
-                    }
-                });
-                stage.querySelectorAll('[data-virtual-index]').forEach(el => resizeObserver.observe(el));
+                for (let slot = 0; slot < count; slot++) {
+                    const wrap = wrapperPool[slot];
+                    if (wrap) resizeObserver.observe(wrap);
+                }
             }
+
+            resizeObserver = new ResizeObserver(entries => {
+                let changed = false;
+                for (const entry of entries) {
+                    const h = entry.borderBoxSize?.[0]?.blockSize || entry.contentRect.height;
+                    if (Number.isFinite(h) && h + gap > rowHeight + 2) {
+                        rowHeight = Math.ceil(h + gap);
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    const { columns } = getMetrics();
+                    updateStageHeight(columns);
+                    lastRange = '';
+                    scheduleRender();
+                }
+            });
 
             function scheduleRender() {
                 if (raf) return;
@@ -8777,8 +8837,11 @@ function createSortedProductsPopup(mode = 'asc') {
                 productsContainer.removeEventListener('scroll', scrollHandler);
                 window.removeEventListener('resize', resizeHandler);
                 if (resizeObserver) resizeObserver.disconnect();
+                wrapperPool.length = 0;
             };
-            updateStageHeight();
+
+            const { columns } = getMetrics();
+            updateStageHeight(columns);
             renderWindow(true);
             productsContainer.scrollTop = Math.min(savedScrollTop, Math.max(0, stage.scrollHeight - productsContainer.clientHeight));
             renderWindow(true);
@@ -8809,6 +8872,72 @@ function createSortedProductsPopup(mode = 'asc') {
             updateDebugVisibility();
         }
     }
+
+
+    // Делегирование hover/click для карточек. Не создаём по 3 listener'а на каждую карточку.
+    function updateVisibleSelectionState() {
+        productsContainer.querySelectorAll('[data-tile-key]').forEach(wrap => {
+            const key = wrap.dataset.tileKey || '';
+            const selected = selectedKeys.has(key);
+            wrap.style.outline = selected ? '2px solid #2196F3' : '';
+            wrap.style.borderRadius = selected ? '8px' : '';
+            const checkbox = wrap.querySelector('[data-selection-checkbox]');
+            if (checkbox) {
+                checkbox.style.background = selected ? '#2196F3' : 'rgba(255,255,255,0.9)';
+                checkbox.style.borderColor = selected ? '#2196F3' : '#ccc';
+                checkbox.style.display = selected ? 'flex' : 'none';
+                checkbox.textContent = selected ? '✓' : '';
+            }
+        });
+    }
+
+    productsContainer.addEventListener('mouseover', e => {
+        const wrap = e.target.closest('[data-tile-key]');
+        if (!wrap || !productsContainer.contains(wrap)) return;
+        const from = e.relatedTarget;
+        if (from && wrap.contains(from)) return;
+        const checkbox = wrap.querySelector('[data-selection-checkbox]');
+        if (checkbox) checkbox.style.display = 'flex';
+    });
+    productsContainer.addEventListener('mouseout', e => {
+        const wrap = e.target.closest('[data-tile-key]');
+        if (!wrap || !productsContainer.contains(wrap)) return;
+        const to = e.relatedTarget;
+        if (to && wrap.contains(to)) return;
+        if (!selectedKeys.has(wrap.dataset.tileKey || '')) {
+            const checkbox = wrap.querySelector('[data-selection-checkbox]');
+            if (checkbox) checkbox.style.display = 'none';
+        }
+    });
+    productsContainer.addEventListener('click', e => {
+        const wrap = e.target.closest('[data-tile-key]');
+        if (!wrap || !productsContainer.contains(wrap)) return;
+        const checkbox = e.target.closest('[data-selection-checkbox]');
+        if (!e.ctrlKey && !e.shiftKey && !checkbox) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+        const tileKey = wrap.dataset.tileKey || '';
+        if (!tileKey) return;
+
+        if (e.shiftKey && lastSelectedKey) {
+            const allKeys = currentTiles.map(tile => getTileKey(tile)).filter(Boolean);
+            const fromIdx = allKeys.indexOf(lastSelectedKey);
+            const toIdx = allKeys.indexOf(tileKey);
+            if (fromIdx !== -1 && toIdx !== -1) {
+                const lo = Math.min(fromIdx, toIdx);
+                const hi = Math.max(fromIdx, toIdx);
+                for (let i = lo; i <= hi; i++) selectedKeys.add(allKeys[i]);
+            }
+        } else {
+            if (selectedKeys.has(tileKey)) selectedKeys.delete(tileKey);
+            else selectedKeys.add(tileKey);
+            lastSelectedKey = tileKey;
+            lastSelectedIndex = currentTiles.findIndex(tile => getTileKey(tile) === tileKey);
+        }
+        updateSelectionPanel();
+        updateVisibleSelectionState();
+    });
 
     renderTiles(getFilteredAndSorted(''));
 
