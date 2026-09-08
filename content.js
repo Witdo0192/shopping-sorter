@@ -4711,7 +4711,7 @@ function createSortedProductsPopup(mode = 'asc') {
     // По умолчанию обновляется автоматически при изменении текущего набора карточек,
     // но пользователь может отключить автообновление и обновлять календарь вручную.
     let deliveryCalendarAutoRefresh = true;
-    let deliveryCalendarMode = 'price'; // 'price' | 'unit'
+    let deliveryCalendarMode = 'both'; // 'price' | 'unit' | 'both'
     let deliveryCalendarScope = 'filtered'; // 'filtered' | 'all'
     let deliveryCalendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
     let deliveryCalendarOpen = false;
@@ -4720,8 +4720,9 @@ function createSortedProductsPopup(mode = 'asc') {
     let deliveryCalendarButton = null;
     let deliveryCalendarPopover = null;
 
-    chrome.storage.local.get(['deliveryCalendarAutoRefresh', 'deliveryCalendarScope'], d => {
+    chrome.storage.local.get(['deliveryCalendarAutoRefresh', 'deliveryCalendarScope', 'deliveryCalendarMode'], d => {
         deliveryCalendarAutoRefresh = d.deliveryCalendarAutoRefresh !== false;
+        deliveryCalendarMode = ['price','unit','both'].includes(d.deliveryCalendarMode) ? d.deliveryCalendarMode : 'both';
         deliveryCalendarScope = d.deliveryCalendarScope === 'all' ? 'all' : 'filtered';
         updateDeliveryCalendarButton();
         if (deliveryCalendarOpen) renderDeliveryCalendar();
@@ -4798,10 +4799,10 @@ function createSortedProductsPopup(mode = 'asc') {
 
         const mode = document.createElement('select');
         mode.style.cssText = 'font-size:11px;padding:3px 5px;border:1px solid #ddd;border-radius:5px;background:#fff;';
-        [['price','Цена'],['unit','Цена/ед.']].forEach(([v,l])=>{ const o=document.createElement('option'); o.value=v; o.textContent=l; mode.appendChild(o); });
+        [['price','Цена'],['unit','Цена/ед.'],['both','Обе']].forEach(([v,l])=>{ const o=document.createElement('option'); o.value=v; o.textContent=l; mode.appendChild(o); });
         mode.value = deliveryCalendarMode;
-        mode.title = deliveryCalendarMode === 'unit' ? getUnitPricePriorityLabel() : 'Минимум—максимум цены товара';
-        mode.onchange = () => { deliveryCalendarMode = mode.value; renderDeliveryCalendar(); };
+        mode.title = deliveryCalendarMode === 'unit' ? getUnitPricePriorityLabel() : deliveryCalendarMode === 'both' ? 'Показывать цену и цену/ед. одновременно' : 'Минимум—максимум цены товара';
+        mode.onchange = () => { deliveryCalendarMode = mode.value; chrome.storage.local.set({deliveryCalendarMode}); renderDeliveryCalendar(); };
         head.appendChild(mode);
 
         const scope = document.createElement('select');
@@ -4884,22 +4885,34 @@ function createSortedProductsPopup(mode = 'asc') {
             if(item){
                 monthItems++;
                 const prices=item.prices;
-                if(deliveryCalendarMode==='price' && prices.length){
+                const showPrice = deliveryCalendarMode === 'price' || deliveryCalendarMode === 'both';
+                const showUnit = deliveryCalendarMode === 'unit' || deliveryCalendarMode === 'both';
+                if(showPrice && prices.length){
                     const min=Math.min(...prices), max=Math.max(...prices);
-                    const val=document.createElement('div');val.textContent=min===max?formatCalendarMoney(min,2):`${formatCalendarMoney(min,2)}–${formatCalendarMoney(max,2)}`;
+                    const val=document.createElement('div');val.textContent=`💰 ${min===max?formatCalendarMoney(min,2):`${formatCalendarMoney(min,2)}–${formatCalendarMoney(max,2)}`}`;
                     val.style.cssText='font-size:9px;font-weight:700;line-height:1.25;margin-top:2px;';cell.appendChild(val);
-                } else if(deliveryCalendarMode==='unit' && item.units.size){
+                }
+                if(showUnit && item.units.size){
                     [...item.units.values()].slice(0,2).forEach(u=>{
                         const min=Math.min(...u.values),max=Math.max(...u.values);
                         const val=document.createElement('div');
                         const minText=min.toLocaleString('ru-RU',{maximumFractionDigits:2});
                         const maxText=max.toLocaleString('ru-RU',{maximumFractionDigits:2});
-                        val.textContent=`${min===max?minText:`${minText}–${maxText}`} ${detectCurrency()}/${u.unit}`;
+                        val.textContent=`⚖️ ${min===max?minText:`${minText}–${maxText}`} ${detectCurrency()}/${u.unit}`;
                         val.style.cssText='font-size:8.5px;font-weight:700;line-height:1.2;margin-top:2px;white-space:nowrap;';cell.appendChild(val);
                     });
                 }
                 const count=document.createElement('div');count.textContent=`${item.count} шт.`;count.style.cssText='font-size:8px;color:#999;margin-top:2px;';cell.appendChild(count);
-                cell.title=deliveryCalendarMode==='price' && prices.length ? `Дата: ${day}.${String(m+1).padStart(2,'0')} · ${item.count} шт. · ${formatCalendarMoney(Math.min(...prices),2)}–${formatCalendarMoney(Math.max(...prices),2)}` : `Дата: ${day}.${String(m+1).padStart(2,'0')} · ${item.count} шт.`;
+                const dateText=`${String(day).padStart(2,'0')}.${String(m+1).padStart(2,'0')}.${y}`;
+                const priceTip=prices.length ? ` · цена ${formatCalendarMoney(Math.min(...prices),2)}–${formatCalendarMoney(Math.max(...prices),2)}` : '';
+                const unitTip=[...item.units.values()].slice(0,2).map(u=>{
+                    const min=Math.min(...u.values),max=Math.max(...u.values);
+                    return ` · ${u.unit}: ${min===max?min.toLocaleString('ru-RU',{maximumFractionDigits:2}):`${min.toLocaleString('ru-RU',{maximumFractionDigits:2})}–${max.toLocaleString('ru-RU',{maximumFractionDigits:2})}`} ${detectCurrency()}/${u.unit}`;
+                }).join('');
+                cell.title=`${dateText} · ${item.count} шт.${priceTip}${unitTip} · клик — фильтр по этой дате`;
+                cell.style.cursor='pointer';
+                cell.dataset.deliveryDateKey=key;
+                cell.addEventListener('click', () => applyCalendarDateFilter(dateText));
             } else {
                 cell.style.background='#fafafa';
             }
@@ -4916,7 +4929,9 @@ function createSortedProductsPopup(mode = 'asc') {
             const earliest=new Date(datedItems[0].ts).toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
             const fastest=document.createElement('span'); fastest.textContent=`⚡ Быстрее: ${earliest}`; decision.appendChild(fastest);
         }
-        if(deliveryCalendarMode==='price'){
+        const showPriceDecision = deliveryCalendarMode === 'price' || deliveryCalendarMode === 'both';
+        const showUnitDecision = deliveryCalendarMode === 'unit' || deliveryCalendarMode === 'both';
+        if(showPriceDecision){
             const priced=[...data.values()].filter(x=>x.prices.length);
             if(priced.length){
                 const cheapest=priced.reduce((best,x)=>Math.min(best,Math.min(...x.prices)),Infinity);
@@ -4927,14 +4942,41 @@ function createSortedProductsPopup(mode = 'asc') {
                 }
             }
         }
+        if(showUnitDecision){
+            const unitCandidates=[];
+            for(const x of data.values()) for(const u of x.units.values()) if(u.values.length){
+                unitCandidates.push({x,u,min:Math.min(...u.values)});
+            }
+            if(unitCandidates.length){
+                const best=unitCandidates.reduce((a,b)=>b.min<a.min?b:a);
+                const label=new Date(best.x.ts).toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
+                const cheap=document.createElement('span'); cheap.textContent=`⚖️ Дешевле/ед.: ${label} · ${best.min.toLocaleString('ru-RU',{maximumFractionDigits:2})} ${detectCurrency()}/${best.u.unit}`; decision.appendChild(cheap);
+            }
+        }
         deliveryCalendarPopover.appendChild(decision);
 
         const footer=document.createElement('div');
         footer.style.cssText='font-size:9.5px;color:#777;margin-top:7px;line-height:1.35;';
-        const modeText=deliveryCalendarMode==='price'?'минимум—максимум цены':'цены за единицу';
+        const modeText=deliveryCalendarMode==='price'?'цена':deliveryCalendarMode==='unit'?'цена/ед.':'цена + цена/ед.';
         const scopeText=deliveryCalendarScope==='all'?'все карточки':'отфильтрованные';
         footer.textContent=`${tiles.length} карточек с доставкой · ${monthItems} дат в ${monthTitle.textContent} · ${modeText} · ${scopeText}`;
         deliveryCalendarPopover.appendChild(footer);
+    }
+
+    function applyCalendarDateFilter(dateText) {
+        if (!searchInput || activeTab !== 'search') return;
+        const escaped = String(dateText).replace(/\./g, '\.')
+        const dateClause = `@доставка({${dateText}})`;
+        const current = searchInput.value.trim();
+        const dateRe = /@(?:доставка|дата)\((?:[^()]|\([^)]*\))*\)/giu;
+        let next;
+        if (dateRe.test(current)) next = current.replace(dateRe, dateClause);
+        else next = current ? `${current} ${dateClause}` : dateClause;
+        searchInput.value = next.trim();
+        searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+        searchInput.focus();
+        searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
+        scheduleApplyFilters();
     }
 
     function openDeliveryCalendar() {
@@ -6490,8 +6532,189 @@ function createSortedProductsPopup(mode = 'asc') {
     rangeRow2.appendChild(deliverySep);
     rangeRow2.appendChild(deliveryMax);
 
+    // ── Связь «поисковая строка ↔ поля фильтра» ────────────────────────────────
+    // Поля и DSL используют один источник смысла. Простые диапазоны синхронизируются
+    // в обе стороны, а сложные выражения (несколько диапазонов, OR, вложенные группы)
+    // оставляем в поисковой строке, чтобы не потерять её более богатый синтаксис.
+    let linkedFiltersEnabled = true;
+    let linkedFiltersSyncing = false;
+    let linkedFiltersStatus = null;
+
+    chrome.storage.local.get(['linkedFiltersEnabled'], d => {
+        linkedFiltersEnabled = d.linkedFiltersEnabled !== false;
+        if (linkedFiltersStatus) updateLinkedFiltersStatus();
+    });
+
+    function getLinkedFieldInputSet(field) {
+        return {
+            price: [priceMin, priceMax],
+            perunit: [priceUnitMin, priceUnitMax],
+            rating: [ratingMin, ratingMax],
+            reviews: [reviewsMin, reviewsMax],
+            delivery: [deliveryMin, deliveryMax]
+        }[field] || null;
+    }
+
+    function clearLinkedField(field) {
+        const pair = getLinkedFieldInputSet(field);
+        if (pair) pair.forEach(i => { i.value = ''; });
+    }
+
+    function formatLinkedNumeric(v) {
+        return String(v).replace(',', '.').trim();
+    }
+
+    function formatLinkedDateInput(v) {
+        const s = String(v || '').trim();
+        if (!s) return '';
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+            const [y,m,d] = s.split('-');
+            return `${d}.${m}.${y}`;
+        }
+        return s;
+    }
+
+    function parseLinkedRangeToken(token) {
+        if (!token || token.type !== 'range') return null;
+        return { min: token.min, max: token.max };
+    }
+
+    function extractLinkedSearchRanges(query) {
+        const tokens = parseSearchQuery(stripSortRulesFromQuery(query || ''));
+        const out = { price: [], perunit: [], rating: [], reviews: [], delivery: [] };
+        let incompatible = false;
+        const walk = arr => {
+            for (const token of arr) {
+                if (token.type === 'field') {
+                    const field = normalizePrimarySearchFieldName(token.name);
+                    if (!field || field === 'title' || token.exclude || token.presence) { incompatible = true; continue; }
+                    if (field === 'delivery' && token.dateQuery) {
+                        if (token.dateQuery.exclude || !token.dateQuery.ranges?.length) { incompatible = true; continue; }
+                        for (const r of token.dateQuery.ranges) out.delivery.push({min:r.minTs,max:r.maxTs});
+                        continue;
+                    }
+                    if (!token.innerTokens?.length) { incompatible = true; continue; }
+                    const ranges = token.innerTokens.filter(t => t.type === 'range');
+                    if (ranges.length !== token.innerTokens.length || !ranges.length) { incompatible = true; continue; }
+                    ranges.forEach(r => out[field].push({min:r.min,max:r.max}));
+                } else if (token.type === 'or-group' || token.type === 'query-group') {
+                    incompatible = true;
+                } else {
+                    incompatible = true;
+                }
+            }
+        };
+        walk(tokens);
+        return { out, incompatible };
+    }
+
+    function updateLinkedFiltersStatus(text = null) {
+        if (!linkedFiltersStatus) return;
+        if (text) { linkedFiltersStatus.textContent = text; linkedFiltersStatus.style.color = '#b26a00'; return; }
+        linkedFiltersStatus.textContent = linkedFiltersEnabled ? '↔ Связано' : '↔ Связь выкл.';
+        linkedFiltersStatus.style.color = linkedFiltersEnabled ? '#2e7d32' : '#999';
+    }
+
+    function syncFieldsFromSearch() {
+        if (!linkedFiltersEnabled || linkedFiltersSyncing) return;
+        const query = searchInput.value.trim();
+        if (!query) {
+            linkedFiltersSyncing = true;
+            ['price','perunit','rating','reviews','delivery'].forEach(clearLinkedField);
+            linkedFiltersSyncing = false;
+            updateLinkedFiltersStatus();
+            return;
+        }
+        const parsed = extractLinkedSearchRanges(query);
+        if (parsed.incompatible) {
+            updateLinkedFiltersStatus('↔ Сложный запрос — поля не меняют его');
+            return;
+        }
+        linkedFiltersSyncing = true;
+        ['price','perunit','rating','reviews','delivery'].forEach(clearLinkedField);
+        const setPair = (field, r) => {
+            const pair=getLinkedFieldInputSet(field); if(!pair || !r) return;
+            if(field==='delivery') {
+                pair[0].value = formatDateInputFromTs(r.min);
+                pair[1].value = formatDateInputFromTs(r.max);
+            } else {
+                pair[0].value = formatLinkedNumeric(r.min);
+                pair[1].value = formatLinkedNumeric(r.max);
+            }
+        };
+        for (const field of Object.keys(parsed.out)) {
+            const ranges=parsed.out[field];
+            if (ranges.length === 1) setPair(field, ranges[0]);
+            else if (ranges.length > 1) { linkedFiltersSyncing=false; updateLinkedFiltersStatus(`↔ ${field === 'delivery' ? 'Доставка' : field}: несколько диапазонов — управляются из строки поиска`); return; }
+        }
+        linkedFiltersSyncing = false;
+        updateLinkedFiltersStatus();
+    }
+
+    function formatDateInputFromTs(ts) {
+        const d = new Date(ts);
+        if (!Number.isFinite(d.getTime())) return '';
+        return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    }
+
+    function isSimpleLinkedFieldClauseName(name) {
+        const f=normalizePrimarySearchFieldName(name);
+        return ['price','perunit','rating','reviews','delivery'].includes(f);
+    }
+
+    function fieldClauseFromInputs(field) {
+        const pair=getLinkedFieldInputSet(field); if(!pair) return null;
+        const a=String(pair[0].value||'').trim(), b=String(pair[1].value||'').trim();
+        if(!a && !b) return null;
+        if(!a || !b) return { unsupported:true };
+        if(field==='delivery') {
+            const da=parseStrictDate(a,'start'), db=parseStrictDate(b,'end');
+            if(!Number.isFinite(da)||!Number.isFinite(db)) return {unsupported:true};
+            const d1=new Date(da), d2=new Date(db);
+            const f=d=>`${String(d.getDate()).padStart(2,'0')}.${String(d.getMonth()+1).padStart(2,'0')}.${d.getFullYear()}`;
+            return `@доставка({${f(d1)}-${f(d2)}})`;
+        }
+        const min=formatLinkedNumeric(a), max=formatLinkedNumeric(b);
+        if(!/^[-+]?\d+(?:\.\d+)?$/.test(min)||!/^[-+]?\d+(?:\.\d+)?$/.test(max)) return {unsupported:true};
+        const names={price:'цена',perunit:'цена/ед.',rating:'рейтинг',reviews:'отзывы'};
+        return `@${names[field]}({${min}-${max}})`;
+    }
+
+    function syncSearchFromFields() {
+        if (!linkedFiltersEnabled || linkedFiltersSyncing) return;
+        const clauses=[];
+        for (const field of ['price','perunit','rating','reviews','delivery']) {
+            const clause=fieldClauseFromInputs(field);
+            if (clause?.unsupported) { updateLinkedFiltersStatus('↔ Заполните обе границы диапазона'); return; }
+            if (clause) clauses.push(clause);
+        }
+        let query=searchInput.value.trim();
+        // Удаляем только простые primary-field clauses. Остальной пользовательский
+        // запрос (например, «корм*») сохраняем. Сложные field-выражения не трогаем.
+        const simpleClauseRe=/@([\p{L}\p{N}_\/.-]+)\((\{[^(){}]+\})\)/giu;
+        query=query.replace(simpleClauseRe, (full,name)=> isSimpleLinkedFieldClauseName(name) ? '' : full).replace(/\s{2,}/g,' ').trim();
+        if (clauses.length) query=query ? `${query} ${clauses.join(' ')}` : clauses.join(' ');
+        linkedFiltersSyncing=true;
+        searchInput.value=query;
+        linkedFiltersSyncing=false;
+        updateLinkedFiltersStatus();
+        searchInput.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+
+    const linkedToggleWrap=document.createElement('label');
+    linkedToggleWrap.style.cssText='display:flex;align-items:center;gap:4px;font-size:10px;color:#777;white-space:nowrap;margin-left:4px;';
+    const linkedToggle=document.createElement('input'); linkedToggle.type='checkbox'; linkedToggle.checked=linkedFiltersEnabled;
+    linkedToggle.title='Синхронизировать простые диапазоны между поисковой строкой и полями';
+    linkedToggle.addEventListener('change',()=>{linkedFiltersEnabled=linkedToggle.checked;chrome.storage.local.set({linkedFiltersEnabled});updateLinkedFiltersStatus();if(linkedFiltersEnabled) syncFieldsFromSearch();});
+    linkedToggleWrap.append(linkedToggle,document.createTextNode('↔ Поиск/поля'));
+    linkedFiltersStatus=document.createElement('span');
+    linkedFiltersStatus.style.cssText='font-size:10px;color:#2e7d32;white-space:nowrap;';
+    updateLinkedFiltersStatus();
+    rangeRow2.appendChild(linkedToggleWrap);
+    rangeRow2.appendChild(linkedFiltersStatus);
+
     [priceMin, priceMax, priceUnitMin, priceUnitMax, ratingMin, ratingMax, reviewsMin, reviewsMax, deliveryMin, deliveryMax].forEach(input => {
-        input.addEventListener('input', () => scheduleApplyFilters());
+        input.addEventListener('input', () => { syncSearchFromFields(); scheduleApplyFilters(); });
     });
 
     function updatePricePlaceholders(tiles) {
@@ -9221,6 +9444,7 @@ function createSortedProductsPopup(mode = 'asc') {
 
     searchInput.addEventListener('input', () => {
         if (activeTab === 'search') {
+            syncFieldsFromSearch();
             scheduleApplyFilters();
         } else {
             if (autoFilterEnabled) {
