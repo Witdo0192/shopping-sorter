@@ -4762,11 +4762,19 @@ function createSortedProductsPopup(mode = 'asc') {
         if (d.deliveryCalendarCellSizes && typeof d.deliveryCalendarCellSizes === 'object') deliveryCalendarCellSizes = {...deliveryCalendarCellSizes,...d.deliveryCalendarCellSizes};
         if (Number.isFinite(legacyCell)) deliveryCalendarCellSizes.grid = Math.min(180,Math.max(60,legacyCell));
         for (const k of ['grid','horizontal','vertical']) deliveryCalendarCellSizes[k] = Number.isFinite(Number(deliveryCalendarCellSizes[k])) ? Math.min(180,Math.max(60,Number(deliveryCalendarCellSizes[k]))) : 105;
-        if (d.deliveryCalendarFontSizes && typeof d.deliveryCalendarFontSizes === 'object') deliveryCalendarFontSizes = {...deliveryCalendarFontSizes,...d.deliveryCalendarFontSizes};
+        const hasPerLayoutFonts = d.deliveryCalendarFontSizes && typeof d.deliveryCalendarFontSizes === 'object';
+        if (hasPerLayoutFonts) deliveryCalendarFontSizes = {...deliveryCalendarFontSizes,...d.deliveryCalendarFontSizes};
         const legacyFont = Number(d.deliveryCalendarFontSize);
-        if (Number.isFinite(legacyFont)) deliveryCalendarFontSizes = {grid:legacyFont,horizontal:legacyFont,vertical:legacyFont};
+        // Старый единый параметр используем только как миграцию, если новых
+        // раздельных настроек ещё нет. Иначе он не должен затирать значения
+        // для grid / horizontal / vertical при каждом запуске.
+        if (!hasPerLayoutFonts && Number.isFinite(legacyFont)) deliveryCalendarFontSizes = {grid:legacyFont,horizontal:legacyFont,vertical:legacyFont};
         for (const k of ['grid','horizontal','vertical']) deliveryCalendarFontSizes[k] = Number.isFinite(Number(deliveryCalendarFontSizes[k])) ? Math.min(20,Math.max(8,Number(deliveryCalendarFontSizes[k]))) : 12;
         deliveryCalendarLayout = ['grid','horizontal','vertical'].includes(d.deliveryCalendarLayout) ? d.deliveryCalendarLayout : 'grid';
+        // Восстанавливаем не только переменную, но и уже созданные элементы меню.
+        if (typeof layoutSelect !== 'undefined' && layoutSelect) layoutSelect.value = deliveryCalendarLayout;
+        if (typeof syncSizeControl === 'function') syncSizeControl();
+        if (typeof syncFontControl === 'function') syncFontControl();
         updateDeliveryCalendarButton();
         if (deliveryCalendarOpen) renderDeliveryCalendar();
     });
@@ -5556,7 +5564,16 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
     layoutSelect.style.cssText='font-size:11px;padding:3px 4px;border:1px solid #ddd;border-radius:5px;background:#fff;';
     [['grid','Календарь'],['horizontal','Горизонтальная лента'],['vertical','Вертикальная лента']].forEach(([v,l])=>{const o=document.createElement('option');o.value=v;o.textContent=l;layoutSelect.appendChild(o);});
     layoutSelect.value=deliveryCalendarLayout;
-    layoutSelect.onchange=()=>{deliveryCalendarLayout=layoutSelect.value;syncSizeControl();syncFontControl();chrome.storage.local.set({deliveryCalendarLayout});moreMenu.style.display='none';renderDeliveryCalendar();};
+    layoutSelect.onchange=()=>{
+        deliveryCalendarLayout=layoutSelect.value;
+        syncSizeControl();
+        syncFontControl();
+        chrome.storage.local.set({deliveryCalendarLayout});
+        // Меню не закрываем: выбор в выпадающем списке — обычное действие
+        // внутри меню. Закрытие происходит только по повторному клику по ⋮
+        // или по клику вне меню.
+        renderDeliveryCalendar();
+    };
     layoutLabel.appendChild(layoutSelect); moreMenu.appendChild(layoutLabel);
 
     more.onclick=ev=>{ev.stopPropagation();moreMenu.style.display=moreMenu.style.display==='none'?'block':'none';};
