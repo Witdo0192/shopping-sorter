@@ -5164,7 +5164,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
             else if(isCheapest&&isCheapestUnit) cell.style.boxShadow='inset 3px 0 0 #7b4fa3';
             else if(isCheapest) cell.style.boxShadow='inset 3px 0 0 #4d9854';
             else if(isCheapestUnit) cell.style.boxShadow='inset 3px 0 0 #7b5aa6';
-            const dayEl=document.createElement('div');dayEl.textContent=ribbonCell ? `${day} ${['пн','вт','ср','чт','пт','сб','вс'][(new Date(y,m,day).getDay()+6)%7]}` : String(day);dayEl.style.cssText=`font-size:${cellFont}px;font-weight:700;color:${subdued?'#999':'#555'};line-height:1.2;`;cell.appendChild(dayEl);
+            const dayEl=document.createElement('div');dayEl.textContent=`${day} ${['пн','вт','ср','чт','пт','сб','вс'][(new Date(y,m,day).getDay()+6)%7]}`;dayEl.style.cssText=`font-size:${cellFont}px;font-weight:700;color:${subdued?'#999':'#555'};line-height:1.2;`;cell.appendChild(dayEl);
             if(noInfluence){const hint=document.createElement('span');hint.textContent='Не влияет';hint.style.cssText='position:absolute;right:4px;top:4px;font-size:8px;line-height:1;padding:2px 3px;border-radius:3px;background:#fff0b3;color:#9a6b00;font-weight:700;pointer-events:none;white-space:nowrap;';cell.appendChild(hint);}
             if(!noInfluence && (isCheapest || isCheapestUnit)){
                 const badge=document.createElement('span');
