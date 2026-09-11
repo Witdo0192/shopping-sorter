@@ -5106,6 +5106,16 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         const influenceKeys=getDeliveryCalendarInfluenceKeys();
         const remainingCounts=getDeliveryCalendarRemainingCounts();
 
+        const filteredData = deliveryCalendarScope==='filtered' && Array.isArray(currentTiles)
+            ? buildDeliveryCalendarData(currentTiles) : null;
+        const deliveryQueryMatcher = deliveryCalendarScope==='filtered'
+            ? getDeliveryCalendarQueryDateMatcher() : null;
+        // Все сводные показатели должны использовать тот же набор карточек,
+        // что и содержимое ячеек в выбранном режиме. В режиме «Фильтрованные»
+        // currentTiles уже содержит результат текущих фильтров (включая @доставка).
+        const summaryData = filteredData || data;
+        const summaryTiles = deliveryCalendarScope==='filtered' && Array.isArray(currentTiles) ? currentTiles : tiles;
+
         // Даты лучших вариантов для визуального выделения непосредственно в ячейках.
         // Набор строится из summaryData, поэтому в режиме «Фильтрованные» он
         // автоматически соответствует текущему набору карточек.
@@ -5131,15 +5141,6 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         // В режиме «Фильтрованные» значения внутри диапазона @доставка считаем
         // по текущему результату поиска. Но ячейки ВНЕ диапазона @доставка не
         // должны терять информацию: для них показываем исходные данные даты.
-        const filteredData = deliveryCalendarScope==='filtered' && Array.isArray(currentTiles)
-            ? buildDeliveryCalendarData(currentTiles) : null;
-        const deliveryQueryMatcher = deliveryCalendarScope==='filtered'
-            ? getDeliveryCalendarQueryDateMatcher() : null;
-        // Все сводные показатели должны использовать тот же набор карточек,
-        // что и содержимое ячеек в выбранном режиме. В режиме «Фильтрованные»
-        // currentTiles уже содержит результат текущих фильтров (включая @доставка).
-        const summaryData = filteredData || data;
-        const summaryTiles = deliveryCalendarScope==='filtered' && Array.isArray(currentTiles) ? currentTiles : tiles;
         let totalMonthItems=data.size;
         const weekdays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 
