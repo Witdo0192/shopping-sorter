@@ -6691,6 +6691,125 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
 
     searchRow.appendChild(searchInputWrap);
 
+    // ── Сохранённые поисковые запросы ─────────────────────────────────────────
+    // Запросы хранятся локально в браузере и доступны при следующих открытиях
+    // Shopping Sorter на любых страницах. Сохраняем только текст запроса и имя.
+    let savedSearchQueries = [];
+    const savedQueriesBtn = document.createElement('button');
+    savedQueriesBtn.type = 'button';
+    savedQueriesBtn.textContent = '🔖';
+    savedQueriesBtn.title = 'Сохранённые поисковые запросы';
+    savedQueriesBtn.style.cssText = 'padding:7px 9px; border:1px solid #ddd; border-radius:6px; cursor:pointer; background:#fff; color:#555; font-size:14px; white-space:nowrap; flex:0 0 auto;';
+
+    const savedQueriesMenu = document.createElement('div');
+    savedQueriesMenu.style.cssText = 'display:none; position:fixed; z-index:2147483647; width:330px; max-width:calc(100vw - 24px); max-height:420px; overflow:auto; background:#fff; border:1px solid #ddd; border-radius:9px; box-shadow:0 8px 28px rgba(0,0,0,.22); padding:8px; font:12px sans-serif; box-sizing:border-box;';
+    document.body.appendChild(savedQueriesMenu);
+
+    function positionSavedQueriesMenu() {
+        const r = savedQueriesBtn.getBoundingClientRect();
+        const w = Math.min(330, Math.max(220, window.innerWidth - 24));
+        savedQueriesMenu.style.width = w + 'px';
+        let left = Math.min(r.left, window.innerWidth - w - 12);
+        left = Math.max(12, left);
+        const h = Math.min(420, window.innerHeight - 24);
+        savedQueriesMenu.style.maxHeight = h + 'px';
+        let top = r.bottom + 5;
+        if (top + h > window.innerHeight - 12) top = Math.max(12, r.top - h - 5);
+        savedQueriesMenu.style.left = left + 'px';
+        savedQueriesMenu.style.top = top + 'px';
+    }
+
+    function renderSavedQueriesMenu() {
+        savedQueriesMenu.innerHTML = '';
+        const head = document.createElement('div');
+        head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 2px 8px;border-bottom:1px solid #eee;margin-bottom:6px;';
+        const title = document.createElement('strong');
+        title.textContent = '🔖 Сохранённые запросы';
+        title.style.cssText = 'font-size:12px;color:#444;';
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button'; saveBtn.textContent = '＋ Сохранить текущий';
+        saveBtn.style.cssText = 'padding:4px 7px;border:1px solid #4CAF50;border-radius:5px;background:#f1fff3;color:#2e7d32;cursor:pointer;font-size:10px;white-space:nowrap;';
+        saveBtn.onclick = () => {
+            const query = searchInput.value.trim();
+            if (!query) { showNotification('Строка поиска пуста', 'warning'); return; }
+            const defaultName = query.length > 38 ? query.slice(0, 38) + '…' : query;
+            const name = window.prompt('Название сохранённого запроса:', defaultName);
+            if (name == null) return;
+            const cleanName = String(name).trim();
+            if (!cleanName) return;
+            const existing = savedSearchQueries.findIndex(x => x.name.toLowerCase() === cleanName.toLowerCase());
+            const item = {id: existing >= 0 ? savedSearchQueries[existing].id : Date.now().toString(36), name: cleanName, query};
+            if (existing >= 0) savedSearchQueries[existing] = item;
+            else savedSearchQueries.unshift(item);
+            savedSearchQueries = savedSearchQueries.slice(0, 100);
+            chrome.storage.local.set({savedSearchQueries});
+            renderSavedQueriesMenu();
+            positionSavedQueriesMenu();
+        };
+        head.appendChild(title); head.appendChild(saveBtn); savedQueriesMenu.appendChild(head);
+
+        if (!savedSearchQueries.length) {
+            const empty = document.createElement('div');
+            empty.textContent = 'Нет сохранённых запросов. Введите запрос и нажмите «＋ Сохранить текущий».';
+            empty.style.cssText = 'padding:12px 8px;color:#999;line-height:1.4;';
+            savedQueriesMenu.appendChild(empty);
+            return;
+        }
+        savedSearchQueries.forEach((item, idx) => {
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;align-items:center;gap:6px;padding:7px 5px;border-radius:6px;';
+            row.onmouseenter = () => row.style.background = '#f6f8fa';
+            row.onmouseleave = () => row.style.background = '';
+            const main = document.createElement('button');
+            main.type = 'button'; main.title = item.query; main.textContent = item.name;
+            main.style.cssText = 'flex:1;min-width:0;text-align:left;border:0;background:none;padding:2px;cursor:pointer;font-size:11px;color:#333;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+            main.onclick = () => {
+                searchInput.value = item.query;
+                searchInput.dispatchEvent(new Event('input', {bubbles:true}));
+                searchInput.focus();
+                savedQueriesMenu.style.display = 'none';
+            };
+            const edit = document.createElement('button');
+            edit.type = 'button'; edit.textContent = '✎'; edit.title = 'Переименовать';
+            edit.style.cssText = 'border:0;background:none;cursor:pointer;color:#888;padding:3px 4px;font-size:12px;';
+            edit.onclick = () => {
+                const name = window.prompt('Новое название:', item.name);
+                if (name == null || !String(name).trim()) return;
+                item.name = String(name).trim();
+                chrome.storage.local.set({savedSearchQueries});
+                renderSavedQueriesMenu(); positionSavedQueriesMenu();
+            };
+            const del = document.createElement('button');
+            del.type = 'button'; del.textContent = '×'; del.title = 'Удалить';
+            del.style.cssText = 'border:0;background:none;cursor:pointer;color:#b44;padding:3px 4px;font-size:15px;';
+            del.onclick = () => {
+                savedSearchQueries.splice(idx, 1);
+                chrome.storage.local.set({savedSearchQueries});
+                renderSavedQueriesMenu(); positionSavedQueriesMenu();
+            };
+            row.append(main, edit, del); savedQueriesMenu.appendChild(row);
+        });
+    }
+
+    savedQueriesBtn.onclick = (e) => {
+        e.stopPropagation();
+        const open = savedQueriesMenu.style.display === 'block';
+        if (open) { savedQueriesMenu.style.display = 'none'; return; }
+        renderSavedQueriesMenu();
+        savedQueriesMenu.style.display = 'block';
+        positionSavedQueriesMenu();
+    };
+    document.addEventListener('mousedown', e => {
+        if (savedQueriesMenu.style.display === 'block' && !savedQueriesMenu.contains(e.target) && e.target !== savedQueriesBtn) savedQueriesMenu.style.display = 'none';
+    }, true);
+    window.addEventListener('resize', () => { if (savedQueriesMenu.style.display === 'block') positionSavedQueriesMenu(); });
+    chrome.storage.local.get(['savedSearchQueries'], d => {
+        if (Array.isArray(d.savedSearchQueries)) {
+            savedSearchQueries = d.savedSearchQueries.filter(x => x && typeof x.name === 'string' && typeof x.query === 'string').slice(0, 100);
+        }
+    });
+    searchRow.appendChild(savedQueriesBtn);
+
     // Кнопка «Применить фильтры» — видна только в ручном режиме
     const applyFiltersBtn = document.createElement('button');
     applyFiltersBtn.textContent = '▶ Применить';
