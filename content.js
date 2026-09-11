@@ -5146,9 +5146,9 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
                 if(showPrice&&prices.length){const min=Math.min(...prices),max=Math.max(...prices),val=document.createElement('div');val.textContent=`💰 ${min===max?formatCalendarMoney(min,2):`${formatCalendarMoney(min,2)}–${formatCalendarMoney(max,2)}`}`;val.style.cssText=`font-size:${cellFont}px;font-weight:700;line-height:1.2;margin-top:3px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;`;cell.appendChild(val);}
                 if(showUnit&&displayItem?.units?.size)[...displayItem.units.values()].slice(0,2).forEach(u=>{const min=Math.min(...u.values),max=Math.max(...u.values),val=document.createElement('div'),minText=min.toLocaleString('ru-RU',{maximumFractionDigits:2}),maxText=max.toLocaleString('ru-RU',{maximumFractionDigits:2});val.textContent=`⚖️ ${min===max?minText:`${minText}–${maxText}`} ${detectCurrency()}/${u.unit}`;val.style.cssText=`font-size:${cellFont}px;font-weight:700;line-height:1.15;margin-top:2px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;`;cell.appendChild(val);});
                 for(const [attrName,vals] of (displayItem?.attrs || new Map()).entries()){if(deliveryCalendarAttributes[`extra:${attrName}`]===false||!vals.length)continue;const min=Math.min(...vals),max=Math.max(...vals),val=document.createElement('div');val.textContent=`${attrName}: ${min===max?min.toLocaleString('ru-RU',{maximumFractionDigits:2}):`${min.toLocaleString('ru-RU',{maximumFractionDigits:2})}–${max.toLocaleString('ru-RU',{maximumFractionDigits:2})}`}`;val.style.cssText=`font-size:${cellFont}px;line-height:1.15;margin-top:2px;white-space:normal;overflow-wrap:anywhere;word-break:break-word;`;cell.appendChild(val);}
-                const count=document.createElement('div');const remaining=remainingCounts.get(key);count.textContent=`${item.count} шт. (${Number.isFinite(remaining)?remaining:0})`;count.style.cssText=`font-size:${cellFont}px;color:#999;margin-top:2px;line-height:1.1;`;cell.appendChild(count);
+                const count=document.createElement('div');const remaining=remainingCounts.get(key);count.textContent=`${item.count} карточек (${Number.isFinite(remaining)?remaining:0})`;count.style.cssText=`font-size:${cellFont}px;color:#999;margin-top:2px;line-height:1.1;`;cell.appendChild(count);
                 const dateText=`${String(day).padStart(2,'0')}.${String(m+1).padStart(2,'0')}.${y}`;
-                cell.title=`${dateText} · ${item.count} шт. · клик — выбрать дату, Shift — диапазон, Ctrl/Cmd — добавить/убрать${noInfluence?' · текущие остальные фильтры не оставляют карточек на эту дату':''}`;
+                cell.title=`${dateText} · ${item.count} карточек · клик — выбрать дату, Shift — диапазон, Ctrl/Cmd — добавить/убрать${noInfluence?' · текущие остальные фильтры не оставляют карточек на эту дату':''}`;
                 cell.style.cursor='pointer'; cell.dataset.deliveryDateKey=key; cell.addEventListener('click',ev=>toggleCalendarDate(key,dateText,ev));
             } else {
                 cell.style.background='#fafafa';
@@ -5272,7 +5272,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         decision.style.cssText=`display:flex;flex-wrap:wrap;gap:2px 7px;margin-top:4px;padding:4px 6px;border-radius:6px;background:#f7f9fb;font-size:9px;color:#555;line-height:1.2;box-sizing:border-box;overflow:hidden;flex:0 0 auto;`;
         if(datedItems.length){
             const earliest=new Date(datedItems[0].ts).toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
-            const fastest=document.createElement('span'); fastest.textContent=`⚡ Быстрее: ${earliest}`; decision.appendChild(fastest);
+            const fastest=document.createElement('span'); fastest.className='ss-calendar-decision-fastest'; fastest.textContent=`⚡ Быстрее: ${earliest}`; fastest.style.cssText='padding:2px 5px;border-radius:4px;background:#eef7ff;color:#256a9b;font-weight:600;'; decision.appendChild(fastest);
         }
         const showPriceDecision = deliveryCalendarAttributes.price !== false;
         const showUnitDecision = deliveryCalendarAttributes.perunit !== false;
@@ -5283,7 +5283,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
                 const cheapDate=priced.find(x=>Math.min(...x.prices)===cheapest);
                 if(cheapDate){
                     const cheapLabel=new Date(cheapDate.ts).toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
-                    const cheap=document.createElement('span'); cheap.textContent=`💸 Дешевле: ${cheapLabel} · ${formatCalendarMoney(cheapest,2)}`; decision.appendChild(cheap);
+                    const cheap=document.createElement('span'); cheap.className='ss-calendar-decision-cheap'; cheap.textContent=`💸 Дешевле: ${cheapLabel} · ${formatCalendarMoney(cheapest,2)}`; cheap.style.cssText='padding:2px 5px;border-radius:4px;background:#eefaf0;color:#2e7d32;font-weight:600;'; decision.appendChild(cheap);
                 }
             }
         }
@@ -5295,7 +5295,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
             if(unitCandidates.length){
                 const best=unitCandidates.reduce((a,b)=>b.min<a.min?b:a);
                 const label=new Date(best.x.ts).toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
-                const cheap=document.createElement('span'); cheap.textContent=`⚖️ Дешевле/ед.: ${label} · ${best.min.toLocaleString('ru-RU',{maximumFractionDigits:2})} ${detectCurrency()}/${best.u.unit}`; decision.appendChild(cheap);
+                const cheap=document.createElement('span'); cheap.className='ss-calendar-decision-unit'; cheap.textContent=`⚖️ Дешевле/ед.: ${label} · ${best.min.toLocaleString('ru-RU',{maximumFractionDigits:2})} ${detectCurrency()}/${best.u.unit}`; cheap.style.cssText='padding:2px 5px;border-radius:4px;background:#f5efff;color:#6a45a0;font-weight:600;'; decision.appendChild(cheap);
             }
         }
         deliveryCalendarPopover.appendChild(decision);
@@ -5305,7 +5305,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         if(statsValues.length){
             const sum=statsValues.reduce((a,b)=>a+b,0), avg=sum/statsValues.length, mid=Math.floor(statsValues.length/2), med=statsValues.length%2?statsValues[mid]:(statsValues[mid-1]+statsValues[mid])/2;
             const freq=new Map(); statsValues.forEach(v=>freq.set(v,(freq.get(v)||0)+1)); const maxFreq=Math.max(...freq.values()); const modes=[...freq.entries()].filter(([,n])=>n===maxFreq).map(([v])=>v).sort((a,b)=>a-b);
-            stats.innerHTML=`<b>Сводка цен:</b> Средняя ${formatCalendarMoney(avg,2)} · Медиана ${formatCalendarMoney(med,2)} · Мода ${modes.slice(0,3).map(v=>formatCalendarMoney(v,2)).join(', ')}${modes.length>3?'…':''}`;
+            stats.innerHTML=`<b>Сводка цен:</b> Средняя ${formatCalendarMoney(avg,2)} · Медиана ${formatCalendarMoney(med,2)} · Мода ${modes.slice(0,3).map(v=>formatCalendarMoney(v,2)).join(', ')}${modes.length>3?'…':''}`; stats.title='Средняя — среднее арифметическое цен. Медиана — центральная цена в отсортированном списке. Мода — наиболее часто встречающаяся цена.';
         } else stats.textContent='Сводка цен: нет корректных цен.';
         deliveryCalendarPopover.appendChild(stats);
 
