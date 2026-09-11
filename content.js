@@ -4511,15 +4511,16 @@ function createSortedProductsPopup(mode = 'asc') {
     const overlay = document.createElement('div');
     overlay.id = 'products-sorted-popup';
     overlay.style.cssText = `
-        position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
-        background: rgba(0,0,0,0.7); z-index: 99999;
+        position: fixed; inset: 0; width: 100%; max-width: 100%; height: 100%;
+        overflow: hidden; background: rgba(0,0,0,0.7); z-index: 99999;
         display: flex; justify-content: center; align-items: center;
         backdrop-filter: blur(5px);
     `;
 
     const popup = document.createElement('div');
     popup.style.cssText = `
-        background: white; width: 95vw; max-width: 1400px; height: 90vh;
+        background: white; width: min(95%, 1400px); max-width: calc(100% - 24px); height: 90vh;
+        box-sizing: border-box; min-width: 0;
         border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,0.3);
         animation: slideIn 0.3s ease-out;
         display: flex; flex-direction: column; overflow: hidden;
@@ -4554,12 +4555,13 @@ function createSortedProductsPopup(mode = 'asc') {
     const header = document.createElement('div');
     header.style.cssText = `
         padding: 15px 20px; border-bottom: 1px solid #eee; flex-shrink: 0;
+        box-sizing: border-box; width: 100%; min-width: 0;
         background: #f8f9fa; display: flex; flex-direction: column; gap: 10px;
     `;
 
     // Верхняя строка
     const topRow = document.createElement('div');
-    topRow.style.cssText = 'display:flex; align-items:center; gap:6px;';
+    topRow.style.cssText = 'display:flex; align-items:center; gap:6px; flex-wrap:wrap; width:100%; min-width:0; box-sizing:border-box;';
 
     const tabSearch = document.createElement('button');
     tabSearch.textContent = '📦 Поиск';
@@ -6834,6 +6836,9 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         dialog.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();overlay.remove();} if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){e.preventDefault();save.click();}});
     }
 
+    let savedQueriesSearchText = '';
+    const savedQuerySelectedIds = new Set();
+
     function renderSavedQueriesMenu() {
         savedQueriesMenu.innerHTML = '';
         const head = document.createElement('div');
@@ -6841,6 +6846,30 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         const title = document.createElement('strong');
         title.textContent = '🔖 Сохранённые запросы';
         title.style.cssText = 'font-size:12px;color:#444;';
+        const headActions = document.createElement('div');
+        headActions.style.cssText = 'display:flex;align-items:center;gap:5px;';
+        const bulkDeleteBtn = document.createElement('button');
+        bulkDeleteBtn.type = 'button'; bulkDeleteBtn.textContent = '🗑 Удалить';
+        bulkDeleteBtn.title = 'Удалить выбранные сохранённые запросы';
+        bulkDeleteBtn.style.cssText = 'padding:4px 7px;border:1px solid #e0b0b0;border-radius:5px;background:#fff5f5;color:#b33;cursor:pointer;font-size:10px;white-space:nowrap;display:none;';
+        bulkDeleteBtn.onclick = () => {
+            const count = savedQuerySelectedIds.size;
+            if (!count) return;
+            if (!confirm(`Удалить ${count} сохранённых запрос${count === 1 ? '' : count < 5 ? 'а' : 'ов'}?`)) return;
+            savedSearchQueries = savedSearchQueries.filter(q => !savedQuerySelectedIds.has(q.id));
+            savedQuerySelectedIds.clear();
+            chrome.storage.local.set({savedSearchQueries});
+            renderSavedQueriesMenu(); positionSavedQueriesMenu();
+        };
+        const selectAllBtn = document.createElement('button');
+        selectAllBtn.type = 'button'; selectAllBtn.textContent = '☑'; selectAllBtn.title = 'Выбрать все видимые';
+        selectAllBtn.style.cssText = 'padding:4px 7px;border:1px solid #ccc;border-radius:5px;background:#fff;color:#555;cursor:pointer;font-size:11px;display:none;';
+        selectAllBtn.onclick = () => {
+            const ids = visibleQueryIds();
+            const allSelected = ids.length && ids.every(id => savedQuerySelectedIds.has(id));
+            ids.forEach(id => allSelected ? savedQuerySelectedIds.delete(id) : savedQuerySelectedIds.add(id));
+            renderSavedQueriesMenu(); positionSavedQueriesMenu();
+        };
         const saveBtn = document.createElement('button');
         saveBtn.type = 'button'; saveBtn.textContent = '＋ Сохранить текущий';
         saveBtn.style.cssText = 'padding:4px 7px;border:1px solid #4CAF50;border-radius:5px;background:#f1fff3;color:#2e7d32;cursor:pointer;font-size:10px;white-space:nowrap;';
@@ -6861,7 +6890,37 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
                 }
             });
         };
-        head.appendChild(title); head.appendChild(saveBtn); savedQueriesMenu.appendChild(head);
+        headActions.append(selectAllBtn, bulkDeleteBtn, saveBtn);
+        head.appendChild(title); head.appendChild(headActions); savedQueriesMenu.appendChild(head);
+
+        const querySearchWrap = document.createElement('div');
+        querySearchWrap.style.cssText = 'position:relative;margin:0 0 7px;';
+        const querySearch = document.createElement('input');
+        querySearch.type = 'search';
+        querySearch.value = savedQueriesSearchText;
+        querySearch.placeholder = 'Поиск по сохранённым запросам…';
+        querySearch.setAttribute('aria-label', 'Поиск по сохранённым запросам');
+        querySearch.style.cssText = 'width:100%;box-sizing:border-box;padding:7px 28px 7px 9px;border:1px solid #ccc;border-radius:6px;background:#fff;color:#333;font:12px sans-serif;outline:none;';
+        const querySearchClear = document.createElement('button');
+        querySearchClear.type = 'button';
+        querySearchClear.textContent = '×';
+        querySearchClear.title = 'Очистить поиск';
+        querySearchClear.style.cssText = 'position:absolute;right:3px;top:3px;width:24px;height:24px;border:0;background:transparent;color:#888;cursor:pointer;font-size:16px;line-height:24px;padding:0;display:' + (savedQueriesSearchText ? 'block' : 'none') + ';';
+        querySearch.oninput = () => {
+            savedQueriesSearchText = querySearch.value;
+            renderSavedQueriesMenu();
+            positionSavedQueriesMenu();
+            const input = savedQueriesMenu.querySelector('input[type="search"]');
+            if (input) { input.focus(); input.setSelectionRange(savedQueriesSearchText.length, savedQueriesSearchText.length); }
+        };
+        querySearchClear.onclick = () => {
+            savedQueriesSearchText = '';
+            renderSavedQueriesMenu();
+            positionSavedQueriesMenu();
+            savedQueriesMenu.querySelector('input[type="search"]')?.focus();
+        };
+        querySearchWrap.append(querySearch, querySearchClear);
+        savedQueriesMenu.appendChild(querySearchWrap);
 
         if (!savedSearchQueries.length) {
             const empty = document.createElement('div');
@@ -6870,9 +6929,50 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
             savedQueriesMenu.appendChild(empty);
             return;
         }
-        savedSearchQueries.forEach((item, idx) => {
+
+        const needle = savedQueriesSearchText.trim().toLocaleLowerCase('ru-RU');
+        const visibleQueries = savedSearchQueries
+            .map((item, idx) => ({item, idx}))
+            .filter(({item}) => {
+                if (!needle) return true;
+                return String(item.name || '').toLocaleLowerCase('ru-RU').includes(needle)
+                    || String(item.query || '').toLocaleLowerCase('ru-RU').includes(needle);
+            });
+
+        const visibleQueryIds = () => visibleQueries.map(({item}) => item.id);
+        const visibleSelectedCount = visibleQueryIds().filter(id => savedQuerySelectedIds.has(id)).length;
+        if (visibleSelectedCount) {
+            bulkDeleteBtn.style.display = 'inline-block';
+            bulkDeleteBtn.textContent = `🗑 Удалить (${visibleSelectedCount})`;
+        }
+        if (visibleQueries.length) {
+            selectAllBtn.style.display = 'inline-block';
+            const allSelected = visibleQueries.every(({item}) => savedQuerySelectedIds.has(item.id));
+            selectAllBtn.textContent = allSelected ? '☒' : '☑';
+            selectAllBtn.title = allSelected ? 'Снять выделение со всех видимых' : 'Выбрать все видимые';
+        }
+
+        if (!visibleQueries.length) {
+            const empty = document.createElement('div');
+            empty.textContent = 'Ничего не найдено.';
+            empty.style.cssText = 'padding:12px 8px;color:#999;line-height:1.4;';
+            savedQueriesMenu.appendChild(empty);
+            return;
+        }
+
+        visibleQueries.forEach(({item, idx}) => {
             const row = document.createElement('div');
             row.style.cssText = 'display:flex;align-items:center;gap:6px;padding:7px 5px;border-radius:6px;';
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = savedQuerySelectedIds.has(item.id);
+            cb.title = 'Выбрать запрос';
+            cb.style.cssText = 'flex:0 0 auto;margin:0 2px 0 0;cursor:pointer;';
+            cb.addEventListener('click', e => e.stopPropagation());
+            cb.addEventListener('change', () => {
+                if (cb.checked) savedQuerySelectedIds.add(item.id); else savedQuerySelectedIds.delete(item.id);
+                renderSavedQueriesMenu(); positionSavedQueriesMenu();
+            });
             row.onmouseenter = () => row.style.background = '#f6f8fa';
             row.onmouseleave = () => row.style.background = '';
             const main = document.createElement('button');
@@ -6903,11 +7003,12 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
             del.type = 'button'; del.textContent = '×'; del.title = 'Удалить';
             del.style.cssText = 'border:0;background:none;cursor:pointer;color:#b44;padding:3px 4px;font-size:15px;';
             del.onclick = () => {
+                savedQuerySelectedIds.delete(item.id);
                 savedSearchQueries.splice(idx, 1);
                 chrome.storage.local.set({savedSearchQueries});
                 renderSavedQueriesMenu(); positionSavedQueriesMenu();
             };
-            row.append(main, edit, del); savedQueriesMenu.appendChild(row);
+            row.append(cb, main, edit, del); savedQueriesMenu.appendChild(row);
         });
     }
 
@@ -6926,6 +7027,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
     chrome.storage.local.get(['savedSearchQueries'], d => {
         if (Array.isArray(d.savedSearchQueries)) {
             savedSearchQueries = d.savedSearchQueries.filter(x => x && typeof x.name === 'string' && typeof x.query === 'string').slice(0, 100);
+            savedQuerySelectedIds.clear();
         }
     });
     searchRow.appendChild(savedQueriesBtn);
