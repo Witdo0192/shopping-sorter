@@ -5105,6 +5105,29 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
 
         const influenceKeys=getDeliveryCalendarInfluenceKeys();
         const remainingCounts=getDeliveryCalendarRemainingCounts();
+
+        // Даты лучших вариантов для визуального выделения непосредственно в ячейках.
+        // Набор строится из summaryData, поэтому в режиме «Фильтрованные» он
+        // автоматически соответствует текущему набору карточек.
+        const cheapDateKeys=new Set();
+        const cheapUnitDateKeys=new Set();
+        if(deliveryCalendarAttributes.price !== false){
+            const priced=[...summaryData.values()].filter(x=>x.prices?.length);
+            if(priced.length){
+                const cheapest=priced.reduce((best,x)=>Math.min(best,Math.min(...x.prices)),Infinity);
+                priced.filter(x=>Math.min(...x.prices)===cheapest).forEach(x=>cheapDateKeys.add(x.key));
+            }
+        }
+        if(deliveryCalendarAttributes.perunit !== false){
+            let bestValue=Infinity;
+            const candidates=[];
+            for(const x of summaryData.values()) for(const u of x.units.values()) if(u.values?.length){
+                const min=Math.min(...u.values);
+                candidates.push({x,min});
+                if(min<bestValue) bestValue=min;
+            }
+            candidates.filter(c=>c.min===bestValue).forEach(c=>cheapUnitDateKeys.add(c.x.key));
+        }
         // В режиме «Фильтрованные» значения внутри диапазона @доставка считаем
         // по текущему результату поиска. Но ячейки ВНЕ диапазона @доставка не
         // должны терять информацию: для них показываем исходные данные даты.
@@ -5126,15 +5149,29 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
             const hasInfluence=influenceKeys ? influenceKeys.has(key) : true;
             const noInfluence=deliveryCalendarScope==='filtered' && influenceKeys && item && !hasInfluence;
             const subdued=deliveryCalendarScope==='filtered' && filteredKeys && !inFiltered;
+            const isCheapest=cheapDateKeys.has(key);
+            const isCheapestUnit=cheapUnitDateKeys.has(key);
             const cell=document.createElement('div');
             const viewScale=ribbonCell?cellScale:1;
             const viewMinHeight=ribbonCell?sc.minHeight:68;
             const cellFont=Math.max(8,Math.min(20,getCalendarFontSize()));
+            const cellBorder=noInfluence?'#d89b00':selected?'#1976d2':isCheapest&&isCheapestUnit?'#9b70c9':isCheapest?'#69a96f':isCheapestUnit?'#9a79c9':subdued?'#ddd':'#eee';
+            const cellBackground=noInfluence?'#fff8df':selected?'#eaf3ff':isCheapest&&isCheapestUnit?'#f5eefb':isCheapest?'#eff9f0':isCheapestUnit?'#f6f0fb':subdued?'#fafafa':'#fff';
             cell.dataset.deliveryDateState=noInfluence?'no-influence':(subdued?'subdued':'active');
-            cell.style.cssText=`position:relative;${ribbonCell?`width:${sc.width}px;min-width:${sc.width}px;flex:0 0 ${sc.width}px;`:''}min-height:${viewMinHeight}px;border:1px solid ${noInfluence?'#d89b00':selected?'#1976d2':subdued?'#ddd':'#eee'};border-radius:7px;padding:${Math.max(5,Math.round(5*cellScale))}px;box-sizing:border-box;background:${noInfluence?'#fff8df':selected?'#eaf3ff':subdued?'#fafafa':'#fff'};opacity:${subdued&&!noInfluence?'0.55':'1'};overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start;`;
+            cell.style.cssText=`position:relative;${ribbonCell?`width:${sc.width}px;min-width:${sc.width}px;flex:0 0 ${sc.width}px;`:''}min-height:${viewMinHeight}px;border:1px solid ${cellBorder};border-radius:7px;padding:${Math.max(5,Math.round(5*cellScale))}px;box-sizing:border-box;background:${cellBackground};opacity:${subdued&&!noInfluence?'0.55':'1'};overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start;`;
             if(noInfluence) cell.style.boxShadow='inset 3px 0 0 #e0a000';
+            else if(isCheapest&&isCheapestUnit) cell.style.boxShadow='inset 3px 0 0 #7b4fa3';
+            else if(isCheapest) cell.style.boxShadow='inset 3px 0 0 #4d9854';
+            else if(isCheapestUnit) cell.style.boxShadow='inset 3px 0 0 #7b5aa6';
             const dayEl=document.createElement('div');dayEl.textContent=ribbonCell ? `${day} ${['пн','вт','ср','чт','пт','сб','вс'][(new Date(y,m,day).getDay()+6)%7]}` : String(day);dayEl.style.cssText=`font-size:${cellFont}px;font-weight:700;color:${subdued?'#999':'#555'};line-height:1.2;`;cell.appendChild(dayEl);
             if(noInfluence){const hint=document.createElement('span');hint.textContent='Не влияет';hint.style.cssText='position:absolute;right:4px;top:4px;font-size:8px;line-height:1;padding:2px 3px;border-radius:3px;background:#fff0b3;color:#9a6b00;font-weight:700;pointer-events:none;white-space:nowrap;';cell.appendChild(hint);}
+            if(!noInfluence && (isCheapest || isCheapestUnit)){
+                const badge=document.createElement('span');
+                badge.textContent=isCheapest&&isCheapestUnit?'💸⚖️':isCheapest?'💸':'⚖️';
+                badge.title=isCheapest&&isCheapestUnit?'Дешевле и дешевле за единицу':isCheapest?'Дешевле':'Дешевле за единицу';
+                badge.style.cssText='position:absolute;right:4px;top:4px;font-size:10px;line-height:1;padding:2px 3px;border-radius:4px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.08);pointer-events:none;';
+                cell.appendChild(badge);
+            }
             if(item){
                 // Если есть @доставка и дата ячейки вне его диапазона —
                 // оставляем исходные значения. Внутри диапазона используем
