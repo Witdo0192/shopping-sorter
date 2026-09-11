@@ -5125,18 +5125,18 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
             const priced=[...summaryData.values()].filter(x=>x.prices?.length);
             if(priced.length){
                 const cheapest=priced.reduce((best,x)=>Math.min(best,Math.min(...x.prices)),Infinity);
-                priced.filter(x=>Math.min(...x.prices)===cheapest).forEach(x=>cheapDateKeys.add(x.key));
+                for(const [key,x] of summaryData.entries()) if(x.prices?.length && Math.min(...x.prices)===cheapest) cheapDateKeys.add(key);
             }
         }
         if(deliveryCalendarAttributes.perunit !== false){
             let bestValue=Infinity;
             const candidates=[];
-            for(const x of summaryData.values()) for(const u of x.units.values()) if(u.values?.length){
+            for(const [key,x] of summaryData.entries()) for(const u of x.units.values()) if(u.values?.length){
                 const min=Math.min(...u.values);
-                candidates.push({x,min});
+                candidates.push({key,min});
                 if(min<bestValue) bestValue=min;
             }
-            candidates.filter(c=>c.min===bestValue).forEach(c=>cheapUnitDateKeys.add(c.x.key));
+            candidates.filter(c=>c.min===bestValue).forEach(c=>cheapUnitDateKeys.add(c.key));
         }
         // В режиме «Фильтрованные» значения внутри диапазона @доставка считаем
         // по текущему результату поиска. Но ячейки ВНЕ диапазона @доставка не
