@@ -6759,12 +6759,12 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
     savedQueriesBtn.style.cssText = 'padding:7px 9px; border:1px solid #ddd; border-radius:6px; cursor:pointer; background:#fff; color:#555; font-size:14px; white-space:nowrap; flex:0 0 auto;';
 
     const savedQueriesMenu = document.createElement('div');
-    savedQueriesMenu.style.cssText = 'display:none; position:fixed; z-index:2147483647; width:330px; max-width:calc(100vw - 24px); max-height:420px; overflow:auto; background:#fff; border:1px solid #ddd; border-radius:9px; box-shadow:0 8px 28px rgba(0,0,0,.22); padding:8px; font:12px sans-serif; box-sizing:border-box;';
+    savedQueriesMenu.style.cssText = 'display:none; position:fixed; z-index:2147483647; width:410px; max-width:calc(100vw - 24px); max-height:420px; overflow:auto; background:#fff; border:1px solid #ddd; border-radius:9px; box-shadow:0 8px 28px rgba(0,0,0,.22); padding:8px; font:12px sans-serif; box-sizing:border-box;';
     document.body.appendChild(savedQueriesMenu);
 
     function positionSavedQueriesMenu() {
         const r = savedQueriesBtn.getBoundingClientRect();
-        const w = Math.min(330, Math.max(220, window.innerWidth - 24));
+        const w = Math.min(410, Math.max(220, window.innerWidth - 24));
         savedQueriesMenu.style.width = w + 'px';
         let left = Math.min(r.left, window.innerWidth - w - 12);
         left = Math.max(12, left);
@@ -6842,12 +6842,12 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
     function renderSavedQueriesMenu() {
         savedQueriesMenu.innerHTML = '';
         const head = document.createElement('div');
-        head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 2px 8px;border-bottom:1px solid #eee;margin-bottom:6px;';
+        head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 2px 8px;border-bottom:1px solid #eee;margin-bottom:6px;min-width:0;box-sizing:border-box;';
         const title = document.createElement('strong');
         title.textContent = '🔖 Сохранённые запросы';
-        title.style.cssText = 'font-size:12px;color:#444;';
+        title.style.cssText = 'font-size:12px;color:#444;min-width:0;flex:1 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
         const headActions = document.createElement('div');
-        headActions.style.cssText = 'display:flex;align-items:center;gap:5px;';
+        headActions.style.cssText = 'display:flex;align-items:center;gap:5px;flex:0 0 auto;min-width:0;';
         const bulkDeleteBtn = document.createElement('button');
         bulkDeleteBtn.type = 'button'; bulkDeleteBtn.textContent = '🗑 Удалить';
         bulkDeleteBtn.title = 'Удалить выбранные сохранённые запросы';
@@ -6890,7 +6890,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
                 }
             });
         };
-        headActions.append(selectAllBtn, bulkDeleteBtn, saveBtn);
+        headActions.append(selectAllBtn, saveBtn, bulkDeleteBtn);
         head.appendChild(title); head.appendChild(headActions); savedQueriesMenu.appendChild(head);
 
         const querySearchWrap = document.createElement('div');
