@@ -6719,6 +6719,66 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         savedQueriesMenu.style.top = top + 'px';
     }
 
+    function showSavedQueryDialog({item=null, onSave=null}={}) {
+        const overlay = document.createElement('div');
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.28);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;font:13px sans-serif;';
+        const dialog = document.createElement('div');
+        dialog.style.cssText = 'width:min(760px, calc(100vw - 32px));max-height:min(90vh,720px);display:flex;flex-direction:column;background:#fff;border:1px solid #d8d8d8;border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.28);overflow:hidden;box-sizing:border-box;';
+        const header = document.createElement('div');
+        header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;border-bottom:1px solid #eee;';
+        const h = document.createElement('strong');
+        h.textContent = item ? '✎ Редактирование сохранённого запроса' : '＋ Сохранить поисковый запрос';
+        h.style.cssText = 'font-size:13px;color:#333;';
+        const close = document.createElement('button');
+        close.type='button'; close.textContent='×'; close.title='Закрыть';
+        close.style.cssText='border:0;background:none;color:#777;cursor:pointer;font-size:22px;line-height:1;padding:0 2px;';
+        close.onclick=()=>overlay.remove();
+        header.append(h,close);
+
+        const body = document.createElement('div');
+        body.style.cssText='padding:13px 14px;display:flex;flex-direction:column;gap:9px;overflow:auto;';
+        const nameLabel=document.createElement('label');
+        nameLabel.textContent='Название'; nameLabel.style.cssText='font-size:11px;font-weight:600;color:#555;';
+        const nameInput=document.createElement('input');
+        nameInput.type='text'; nameInput.value=item?.name || '';
+        nameInput.placeholder='Например: Доставка до 3 дней';
+        nameInput.style.cssText='width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #ccc;border-radius:6px;font-size:13px;';
+        const queryLabel=document.createElement('label');
+        queryLabel.textContent='Поисковый запрос'; queryLabel.style.cssText='font-size:11px;font-weight:600;color:#555;margin-top:2px;';
+        const queryInput=document.createElement('textarea');
+        queryInput.value=item?.query || searchInput.value.trim();
+        queryInput.placeholder='Введите полный поисковый запрос…';
+        queryInput.rows=9;
+        queryInput.style.cssText='width:100%;min-height:190px;max-height:45vh;box-sizing:border-box;resize:vertical;padding:9px 10px;border:1px solid #ccc;border-radius:6px;font:12px/1.45 monospace;color:#222;white-space:pre-wrap;overflow:auto;';
+        const hint=document.createElement('div');
+        hint.textContent='Здесь отображается весь запрос — длинные конструкции и @доставка() не обрезаются.';
+        hint.style.cssText='font-size:10px;color:#888;line-height:1.35;';
+        body.append(nameLabel,nameInput,queryLabel,queryInput,hint);
+
+        const footer=document.createElement('div');
+        footer.style.cssText='display:flex;justify-content:flex-end;gap:7px;padding:10px 14px;border-top:1px solid #eee;background:#fafafa;';
+        const cancel=document.createElement('button');
+        cancel.type='button'; cancel.textContent='Отмена';
+        cancel.style.cssText='padding:7px 12px;border:1px solid #ccc;border-radius:6px;background:#fff;color:#555;cursor:pointer;font-size:11px;';
+        cancel.onclick=()=>overlay.remove();
+        const save=document.createElement('button');
+        save.type='button'; save.textContent=item?'Сохранить изменения':'Сохранить';
+        save.style.cssText='padding:7px 13px;border:1px solid #4CAF50;border-radius:6px;background:#f1fff3;color:#2e7d32;cursor:pointer;font-size:11px;font-weight:600;';
+        save.onclick=()=>{
+            const cleanName=String(nameInput.value||'').trim();
+            const query=String(queryInput.value||'').trim();
+            if(!cleanName){nameInput.focus();showNotification('Укажите название запроса','warning');return;}
+            if(!query){queryInput.focus();showNotification('Поисковый запрос пуст','warning');return;}
+            onSave?.({name:cleanName,query});
+            overlay.remove();
+        };
+        footer.append(cancel,save);
+        dialog.append(header,body,footer); overlay.appendChild(dialog); document.body.appendChild(overlay);
+        nameInput.focus();
+        overlay.addEventListener('mousedown',e=>{if(e.target===overlay) overlay.remove();});
+        dialog.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();overlay.remove();} if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){e.preventDefault();save.click();}});
+    }
+
     function renderSavedQueriesMenu() {
         savedQueriesMenu.innerHTML = '';
         const head = document.createElement('div');
@@ -6733,18 +6793,18 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
             const query = searchInput.value.trim();
             if (!query) { showNotification('Строка поиска пуста', 'warning'); return; }
             const defaultName = query.length > 38 ? query.slice(0, 38) + '…' : query;
-            const name = window.prompt('Название сохранённого запроса:', defaultName);
-            if (name == null) return;
-            const cleanName = String(name).trim();
-            if (!cleanName) return;
-            const existing = savedSearchQueries.findIndex(x => x.name.toLowerCase() === cleanName.toLowerCase());
-            const item = {id: existing >= 0 ? savedSearchQueries[existing].id : Date.now().toString(36), name: cleanName, query};
-            if (existing >= 0) savedSearchQueries[existing] = item;
-            else savedSearchQueries.unshift(item);
-            savedSearchQueries = savedSearchQueries.slice(0, 100);
-            chrome.storage.local.set({savedSearchQueries});
-            renderSavedQueriesMenu();
-            positionSavedQueriesMenu();
+            showSavedQueryDialog({
+                item: {name: defaultName, query},
+                onSave: ({name, query}) => {
+                    const existing = savedSearchQueries.findIndex(x => x.name.toLowerCase() === name.toLowerCase());
+                    const item = {id: existing >= 0 ? savedSearchQueries[existing].id : Date.now().toString(36), name, query};
+                    if (existing >= 0) savedSearchQueries[existing] = item;
+                    else savedSearchQueries.unshift(item);
+                    savedSearchQueries = savedSearchQueries.slice(0, 100);
+                    chrome.storage.local.set({savedSearchQueries});
+                    renderSavedQueriesMenu(); positionSavedQueriesMenu();
+                }
+            });
         };
         head.appendChild(title); head.appendChild(saveBtn); savedQueriesMenu.appendChild(head);
 
@@ -6770,14 +6830,19 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
                 savedQueriesMenu.style.display = 'none';
             };
             const edit = document.createElement('button');
-            edit.type = 'button'; edit.textContent = '✎'; edit.title = 'Переименовать';
+            edit.type = 'button'; edit.textContent = '✎'; edit.title = 'Редактировать запрос';
             edit.style.cssText = 'border:0;background:none;cursor:pointer;color:#888;padding:3px 4px;font-size:12px;';
             edit.onclick = () => {
-                const name = window.prompt('Новое название:', item.name);
-                if (name == null || !String(name).trim()) return;
-                item.name = String(name).trim();
-                chrome.storage.local.set({savedSearchQueries});
-                renderSavedQueriesMenu(); positionSavedQueriesMenu();
+                showSavedQueryDialog({
+                    item,
+                    onSave: ({name, query}) => {
+                        const duplicate = savedSearchQueries.findIndex(x => x.id !== item.id && x.name.toLowerCase() === name.toLowerCase());
+                        if (duplicate >= 0) { showNotification('Запрос с таким названием уже существует','warning'); return; }
+                        item.name=name; item.query=query;
+                        chrome.storage.local.set({savedSearchQueries});
+                        renderSavedQueriesMenu(); positionSavedQueriesMenu();
+                    }
+                });
             };
             const del = document.createElement('button');
             del.type = 'button'; del.textContent = '×'; del.title = 'Удалить';
