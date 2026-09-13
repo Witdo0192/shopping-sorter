@@ -3,6 +3,10 @@ console.log('✅ Shopping фильтр content.js загружен');
 // ─── Селекторы загружаются из sites.json ──────────────────────────────────────
 let SELECTORS = null;
 let SELECTOR_PROFILES = [];
+// Живой счётчик карточек показываем только для сайтов, которые явно
+// присутствуют в базе и совпали по домену. На случайных страницах (например
+// YouTube) он не должен появляться даже если на странице есть похожие элементы.
+let siteKnownInDatabase = false;
 let TILE_PROFILE_MAP = new WeakMap();
 let UNITS = null;
 
@@ -283,6 +287,7 @@ async function loadSelectors() {
         invalidateTileMetricsCache();
         window.__SS_UNITS_FOR_PICKER = UNITS;
         const hostname = window.location.hostname;
+        siteKnownInDatabase = false;
 
         function tryConfig(config) {
             const profiles = normalizeSelectorProfiles(config);
@@ -306,14 +311,16 @@ async function loadSelectors() {
                     SELECTOR_PROFILES = working;
                 invalidateTileMetricsCache();
                     invalidateTileMetricsCache();
-                    SELECTORS = { ...config, cards: working, tile: working.map(p => p.tile).join(', '), _originalConfig: config, _siteName: name };
+                    siteKnownInDatabase = true;
+                    SELECTORS = { ...config, cards: working, tile: working.map(p => p.tile).join(', '), _originalConfig: config, _siteName: name, _knownInDatabase: true };
                     console.log(`✅ определён сайт по домену — ${name}, шаблонов карточек: ${working.length}`);
                     scheduleBreakCheck();
                     return;
                 }
                 SELECTOR_PROFILES = normalizeSelectorProfiles(config);
                 invalidateTileMetricsCache();
-                SELECTORS = { ...config, _broken: true, _siteName: name, _originalConfig: config };
+                siteKnownInDatabase = true;
+                SELECTORS = { ...config, _broken: true, _siteName: name, _originalConfig: config, _knownInDatabase: true };
                 scheduleBreakCheck();
                 return;
             }
@@ -323,7 +330,7 @@ async function loadSelectors() {
             const working = tryConfig(config);
             if (working) {
                 SELECTOR_PROFILES = working;
-                SELECTORS = { ...config, cards: working, tile: working.map(p => p.tile).join(', '), _originalConfig: config, _siteName: name };
+                SELECTORS = { ...config, cards: working, tile: working.map(p => p.tile).join(', '), _originalConfig: config, _siteName: name, _knownInDatabase: false };
                 console.log(`✅ определён сайт по DOM — ${name}, шаблонов карточек: ${working.length}`);
                 scheduleBreakCheck();
                 return;
@@ -334,7 +341,7 @@ async function loadSelectors() {
         SELECTOR_PROFILES = [];
         invalidateTileMetricsCache();
         SELECTORS = {
-            tile:'', price:'', title:'', link:'', id:'', _broken:true,
+            tile:'', price:'', title:'', link:'', id:'', _broken:true, _knownInDatabase:false,
             _siteName:hostname, _originalConfig:{tile:'',price:'',title:'',link:'',domains:[hostname]}
         };
         scheduleBreakCheck();
@@ -895,7 +902,7 @@ function getCurrentDomTileCount() {
 }
 
 function updateLiveCounterBadge() {
-    if (!extensionEnabled || !liveCounterEnabled) {
+    if (!extensionEnabled || !liveCounterEnabled || !siteKnownInDatabase) {
         if (liveCounterEl) { liveCounterEl.remove(); liveCounterEl = null; }
         if (rejectedPanelEl) { rejectedPanelEl.remove(); rejectedPanelEl = null; }
         return;
@@ -10410,6 +10417,7 @@ async function init() {
         await loadSelectors();
         if (!extensionEnabled || !SELECTORS) return;
 
+        updateLiveCounterBadge();
         collectTiles();
 
         // Мутации, добавляющие узлы, дебаунсим — на SPA-сайтах один
