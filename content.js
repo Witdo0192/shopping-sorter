@@ -4402,7 +4402,8 @@ function createSortedProductsPopup(mode = 'asc') {
             flex-direction: column !important;
             overflow: hidden !important;
         }
-        #products-sorted-popup > .ss-ui-host {
+        #products-sorted-popup > .ss-ui-host,
+        #products-sorted-popup > .ss-ui-bottom-host {
             flex: 0 0 auto !important;
             min-width: 0 !important;
             box-sizing: border-box !important;
@@ -4507,6 +4508,29 @@ function createSortedProductsPopup(mode = 'asc') {
         #products-sorted-popup .ss-tile__site {
             font-size: calc(10px * var(--tile-font-scale, 1)); color: #aaa; margin-top: 2px;
         }
+        /* Корень карточки сайта — отдельный item сетки расширения. Его
+           внутренний дизайн остаётся полностью сайту, но grid/width/float
+           самого корня не должны ломать сетку Shopping Sorter. */
+        #products-sorted-popup .ss-site-card-clone {
+            display: block !important;
+            position: relative !important;
+            width: 100% !important;
+            min-width: 0 !important;
+            max-width: none !important;
+            height: auto !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            float: none !important;
+            clear: none !important;
+            grid-column: auto !important;
+            grid-row: auto !important;
+            grid-area: auto !important;
+            justify-self: stretch !important;
+            align-self: stretch !important;
+            box-sizing: border-box !important;
+        }
+        #products-sorted-popup .ss-site-card-clone > * { max-width: 100%; }
+
         #products-sorted-popup .ss-tile--search-custom {
             width: 100%; min-width: 0; box-sizing: border-box;
             overflow: hidden;
@@ -4588,8 +4612,27 @@ function createSortedProductsPopup(mode = 'asc') {
         flex: 1 1 auto; min-height: 0; min-width: 0; position: relative;
         display: flex; flex-direction: column; overflow: hidden;
     `;
+
+    // Нижние панели держим в отдельном Shadow DOM-хосте. Так они остаются
+    // снизу popup и CSS сайта не может превратить их в верхнюю flex/grid-строку.
+    const bottomUiHost = document.createElement('div');
+    bottomUiHost.className = 'ss-ui-bottom-host';
+    bottomUiHost.style.cssText = `
+        flex: 0 0 auto; min-width: 0; position: relative;
+        box-sizing: border-box; font-family: Arial, sans-serif; color: #333;
+    `;
+    const bottomUiRoot = bottomUiHost.attachShadow({ mode: 'open' });
+    const bottomUiStyle = document.createElement('style');
+    bottomUiStyle.textContent = `
+        :host { display:block; font-family:Arial,sans-serif; color:#333; box-sizing:border-box; }
+        *, *::before, *::after { box-sizing:border-box; }
+        button, input, select, textarea { font-family:Arial,sans-serif; }
+    `;
+    bottomUiRoot.appendChild(bottomUiStyle);
+
     popup.appendChild(uiHost);
     popup.appendChild(cardsHost);
+    popup.appendChild(bottomUiHost);
 
     // ─── Toast-уведомление ─────────────────────────────────────────────────────
     const toast = document.createElement('div');
@@ -4688,6 +4731,7 @@ function createSortedProductsPopup(mode = 'asc') {
         if (searchCardStyle === 'site') return;
         searchCardStyle = 'site';
         chrome.storage.local.set({ searchCardStyle });
+        applyActiveGridScale();
         updateCardStyleButtons();
         if (activeTab === 'search') renderTiles(currentTiles);
     });
@@ -4695,6 +4739,7 @@ function createSortedProductsPopup(mode = 'asc') {
         if (searchCardStyle === 'custom') return;
         searchCardStyle = 'custom';
         chrome.storage.local.set({ searchCardStyle });
+        applyActiveGridScale();
         updateCardStyleButtons();
         if (activeTab === 'search') renderTiles(currentTiles);
     });
@@ -4713,6 +4758,7 @@ function createSortedProductsPopup(mode = 'asc') {
         if (d.searchCardStyle === 'custom' || d.searchCardStyle === 'site') {
             searchCardStyle = d.searchCardStyle;
             updateCardStyleButtons();
+            try { applyActiveGridScale(); } catch (_) {}
             // Первый рендер выполняется с безопасным значением по умолчанию ('site'),
             // поэтому после загрузки сохранённого режима обязательно перерисовываем
             // список, если пользователь ранее выбрал другой стиль. Иначе кнопка уже
@@ -6006,20 +6052,33 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
     sortBtns.forEach(([, btn]) => sortRow.appendChild(btn));
     sortRow.prepend(sortLabel);
 
-    // Слайдер масштаба карточек
+    // Масштаб сетки хранится отдельно для режима «Сайт» и «Упрощённый».
+    // Старый cardScale остаётся fallback для совместимости со старыми настройками.
+    let siteCardScale = 180;
+    let customCardScale = 180;
     let cardScale = 180;
-    chrome.storage.local.get(['cardScale'], d => {
-        if (d.cardScale) {
-            cardScale = d.cardScale;
-            scaleSlider.value = cardScale;
-            productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
-            productsContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
-            productsContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
-            productsContainer.querySelectorAll('.ss-tile--search-custom').forEach(el => el.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px'));
-            savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
-            savedContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
-            savedContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
-        }
+    function getActiveCardScale() {
+        return searchCardStyle === 'site' ? siteCardScale : customCardScale;
+    }
+    function applyActiveGridScale() {
+        cardScale = getActiveCardScale();
+        if (typeof scaleSlider !== 'undefined') scaleSlider.value = String(cardScale);
+        productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
+        productsContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
+        productsContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
+        productsContainer.querySelectorAll('.ss-tile--search-custom').forEach(el => {
+            el.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
+            el.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
+        });
+        savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${customCardScale}px, 1fr))`;
+        savedContainer.style.setProperty('--tile-img-height', Math.round(customCardScale * 0.9) + 'px');
+        savedContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(customCardScale));
+    }
+    chrome.storage.local.get(['cardScale','siteCardScale','customCardScale'], d => {
+        const legacy = Number.isFinite(Number(d.cardScale)) ? Number(d.cardScale) : 180;
+        siteCardScale = Number.isFinite(Number(d.siteCardScale)) ? Number(d.siteCardScale) : legacy;
+        customCardScale = Number.isFinite(Number(d.customCardScale)) ? Number(d.customCardScale) : legacy;
+        applyActiveGridScale();
     });
 
     const scaleWrap = document.createElement('div');
@@ -6037,19 +6096,15 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
     scaleSlider.style.cssText = 'width:80px; cursor:pointer; accent-color:#2196F3;';
     scaleSlider.addEventListener('input', () => {
         cardScale = parseInt(scaleSlider.value);
-        productsContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
-        productsContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
-        productsContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
-        productsContainer.querySelectorAll('.ss-tile--search-custom').forEach(el => el.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px'));
-        savedContainer.style.gridTemplateColumns = `repeat(auto-fill, minmax(${cardScale}px, 1fr))`;
-        savedContainer.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
-        savedContainer.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
+        if (searchCardStyle === 'site') siteCardScale = cardScale;
+        else customCardScale = cardScale;
+        applyActiveGridScale();
         // высота строки грида зависит от масштаба (текстовый блок тоже растёт/уменьшается) —
         // пересчитываем, если сейчас открыта вкладка «Сохранённые», иначе карточки наедут друг на друга
         if (activeTab === 'saved' && !groupingActive) {
             savedContainer.style.gridAutoRows = `${Math.round(cardScale * 0.9) + getSavedTileBodyHeight(cardScale)}px`;
         }
-        chrome.storage.local.set({ cardScale });
+        chrome.storage.local.set({ cardScale, siteCardScale, customCardScale });
     });
     scaleWrap.appendChild(scaleLabel);
     scaleWrap.appendChild(scaleSlider);
@@ -8001,7 +8056,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
 
     uiRoot.appendChild(header);
     cardsHost.appendChild(productsContainer);
-    uiRoot.appendChild(selectionPanel);
+    bottomUiRoot.appendChild(selectionPanel);
 
     // ─── Контейнер сохранённых товаров ────────────────────────────────────────────
     // savedContainer добавляется после folderRow (ниже)
@@ -8639,7 +8694,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
 
     uiRoot.appendChild(folderRow);
     cardsHost.appendChild(savedContainer);
-    uiRoot.appendChild(savedPanel);
+    bottomUiRoot.appendChild(savedPanel);
     const savedSelectedKeys = new Set();
 
     function showFolderMenu(anchorBtn, tileKey, savedItem, allSaved) {
@@ -10049,6 +10104,20 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
             const clone = searchCardStyle === 'custom'
                 ? createCustomSearchTile(tile, cardScale)
                 : getCachedSiteClone(tile);
+
+            if (searchCardStyle === 'site' && clone instanceof Element) {
+                clone.classList.add('ss-site-card-clone');
+                const gridSafeStyles = {
+                    display: 'block', position: 'relative', width: '100%',
+                    minWidth: '0', maxWidth: 'none', height: 'auto', minHeight: '0',
+                    margin: '0', float: 'none', clear: 'none', gridColumn: 'auto',
+                    gridRow: 'auto', gridArea: 'auto', justifySelf: 'stretch',
+                    alignSelf: 'stretch', boxSizing: 'border-box'
+                };
+                for (const [prop, value] of Object.entries(gridSafeStyles)) {
+                    clone.style.setProperty(prop, value, 'important');
+                }
+            }
             const tileKey = getTileKey(tile);
             const tileIndex = tiles.indexOf(tile);
             const tileUrl = tile.dataset?.ssUrl || clone.dataset?.ssUrl || '';
@@ -10144,7 +10213,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
 
         function renderVirtualizedTiles(virtualTiles) {
             const gap = 15;
-            const minCardWidth = 180;
+            const minCardWidth = Math.max(120, Number(cardScale) || 180);
             const overscanRows = 2;
             let rowHeight = 300;
             let raf = 0;
