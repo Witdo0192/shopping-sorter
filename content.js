@@ -3505,6 +3505,10 @@ function openSelectorPickerPanel(hooks) {
         overflow:hidden;background:#fff;border-radius:12px;box-shadow:0 10px 50px rgba(0,0,0,.4);
         z-index:2147483647;font-family:sans-serif;font-size:12px;color:#333;display:flex;flex-direction:column;
         box-sizing:border-box;isolation:isolate;contain:layout style paint;`;
+    // Полностью изолируем содержимое окна настройки селекторов от CSS сайта.
+    // Важно: host остаётся в document.body, поэтому окно по-прежнему может
+    // взаимодействовать со страницей, но стили сайта не проникают внутрь shadow DOM.
+    const panelRoot = panel.attachShadow({mode:'open'});
     const pickerIsolationStyle = document.createElement('style');
     pickerIsolationStyle.id = 'ss-picker-isolation-style';
     pickerIsolationStyle.textContent = `
@@ -3531,7 +3535,7 @@ function openSelectorPickerPanel(hooks) {
     const closeX = document.createElement('button');
     closeX.textContent = '✕';
     closeX.style.cssText='background:none;border:none;color:#fff;font-size:16px;cursor:pointer;opacity:.85;padding:2px 6px;';
-    header.appendChild(closeX); panel.appendChild(header);
+    header.appendChild(closeX); panelRoot.appendChild(header);
     const shortcutTargetEl = header.querySelector('#ss-picker-shortcut-target');
     function setLastPickerTarget(target) {
         lastPickerTarget = target || { kind:'field', key:'tile', label:'🧩 Карточка' };
@@ -3563,11 +3567,11 @@ function openSelectorPickerPanel(hooks) {
     removeCardBtn.type='button'; removeCardBtn.textContent='🗑';
     removeCardBtn.title='Удалить текущий вариант карточки';
     removeCardBtn.style.cssText='width:30px;height:30px;border:1px solid #ddd;border-radius:7px;background:#fff;color:#e53935;cursor:pointer;font-size:14px;flex:0 0 30px;';
-    tabBar.appendChild(tabScroll); tabBar.appendChild(removeCardBtn); tabBar.appendChild(addCardBtn); panel.appendChild(tabBar);
+    tabBar.appendChild(tabScroll); tabBar.appendChild(removeCardBtn); tabBar.appendChild(addCardBtn); panelRoot.appendChild(tabBar);
 
     const body = document.createElement('div');
     body.style.cssText='padding:12px 14px;display:flex;flex-direction:column;gap:10px;overflow-y:auto;min-height:0;flex:1;';
-    panel.appendChild(body);
+    panelRoot.appendChild(body);
 
     const tip=document.createElement('div');
     tip.style.cssText='font-size:11px;color:#666;background:#f5f7fa;border-radius:8px;padding:8px 10px;line-height:1.5;';
@@ -3612,7 +3616,7 @@ function openSelectorPickerPanel(hooks) {
     saveBtn.style.cssText='flex:1;background:#2196F3;color:#fff;border:0;border-radius:7px;padding:8px;cursor:pointer;font-weight:600;';
     const diffBtn=document.createElement('button'); diffBtn.textContent='🧾 Сравнить';
     diffBtn.style.cssText='background:#fff;color:#555;border:1px solid #ddd;border-radius:7px;padding:8px 10px;cursor:pointer;';
-    footer.appendChild(saveBtn); footer.appendChild(diffBtn); panel.appendChild(footer);
+    footer.appendChild(saveBtn); footer.appendChild(diffBtn); panelRoot.appendChild(footer);
 
     function cleanProfile(p, idx) {
         return {
@@ -5675,6 +5679,9 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
     resetBtn.style.cssText='width:100%;padding:6px 8px;border:0;background:#fff;text-align:left;cursor:pointer;font-size:11px;';
     resetBtn.onclick=()=>{deliveryCalendarPositions[deliveryCalendarLayout]={left:null,top:null,width:null,height:null};chrome.storage.local.set({deliveryCalendarPositions});applyDeliveryCalendarGeometry(true);moreMenu.style.display='none';};
     moreMenu.appendChild(resetBtn);
+    // Внутренние действия меню не должны закрывать его. Закрытие происходит
+    // только при клике вне меню или повторном клике по кнопке ⋮.
+    ['pointerdown','mousedown','click','change','input'].forEach(type=>moreMenu.addEventListener(type, ev=>ev.stopPropagation()));
 
     const sizeLabel=document.createElement('label');
     sizeLabel.style.cssText='display:flex;flex-direction:column;gap:5px;padding:7px 8px;font-size:11px;border-top:1px solid #eee;margin-top:4px;';
@@ -5692,7 +5699,9 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         deliveryCalendarCellSizes[deliveryCalendarLayout]=Math.min(180,Math.max(60,Number(sizeRange.value)));
         updateSizeValue();
         chrome.storage.local.set({deliveryCalendarCellSizes});
+        const wasOpen=moreMenu.style.display!=='none';
         renderDeliveryCalendar();
+        moreMenu.style.display=wasOpen?'block':'none';
     };
     sizeHead.append(sizeTitle,sizeValue); sizeLabel.append(sizeHead,sizeRange); moreMenu.appendChild(sizeLabel);
     const syncSizeControl=()=>{ sizeLabel.style.display=deliveryCalendarLayout==='grid'?'none':'flex'; };
@@ -5706,7 +5715,14 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
     const fontRange=document.createElement('input'); fontRange.type='range'; fontRange.min='8'; fontRange.max='20'; fontRange.step='1'; fontRange.value=String(getCalendarFontSize()); fontRange.style.cssText='width:100%;height:18px;cursor:pointer;';
     const updateFontValue=()=>{fontValue.textContent=`${fontRange.value}px`;}; updateFontValue();
     const syncFontControl=()=>{fontRange.value=String(getCalendarFontSize());updateFontValue();};
-    fontRange.oninput=()=>{deliveryCalendarFontSizes[deliveryCalendarLayout]=Math.min(20,Math.max(8,Number(fontRange.value)));updateFontValue();chrome.storage.local.set({deliveryCalendarFontSizes});renderDeliveryCalendar();};
+    fontRange.oninput=()=>{
+        deliveryCalendarFontSizes[deliveryCalendarLayout]=Math.min(20,Math.max(8,Number(fontRange.value)));
+        updateFontValue();
+        chrome.storage.local.set({deliveryCalendarFontSizes});
+        const wasOpen=moreMenu.style.display!=='none';
+        renderDeliveryCalendar();
+        moreMenu.style.display=wasOpen?'block':'none';
+    };
     fontHead.append(fontTitle,fontValue); fontLabel.append(fontHead,fontRange); moreMenu.appendChild(fontLabel);
 
     const layoutLabel=document.createElement('label');
@@ -5721,10 +5737,10 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         syncSizeControl();
         syncFontControl();
         chrome.storage.local.set({deliveryCalendarLayout});
-        // Меню не закрываем: выбор в выпадающем списке — обычное действие
-        // внутри меню. Закрытие происходит только по повторному клику по ⋮
-        // или по клику вне меню.
+        const wasOpen=moreMenu.style.display!=='none';
+        // Меню не закрываем: изменение настройки должно оставить меню открытым.
         renderDeliveryCalendar();
+        moreMenu.style.display=wasOpen?'block':'none';
     };
     layoutLabel.appendChild(layoutSelect); moreMenu.appendChild(layoutLabel);
 
