@@ -3503,7 +3503,23 @@ function openSelectorPickerPanel(hooks) {
     panel.id = 'ss-picker-panel';
     panel.style.cssText = `position:fixed;top:16px;right:16px;width:390px;max-height:calc(100vh - 32px);
         overflow:hidden;background:#fff;border-radius:12px;box-shadow:0 10px 50px rgba(0,0,0,.4);
-        z-index:2147483647;font-family:sans-serif;font-size:12px;color:#333;display:flex;flex-direction:column;`;
+        z-index:2147483647;font-family:sans-serif;font-size:12px;color:#333;display:flex;flex-direction:column;
+        box-sizing:border-box;isolation:isolate;contain:layout style paint;`;
+    const pickerIsolationStyle = document.createElement('style');
+    pickerIsolationStyle.id = 'ss-picker-isolation-style';
+    pickerIsolationStyle.textContent = `
+        #ss-picker-panel, #ss-picker-panel * { box-sizing:border-box !important; }
+        #ss-picker-panel { font-family:Arial,sans-serif !important; line-height:normal !important; }
+        #ss-picker-panel button, #ss-picker-panel input, #ss-picker-panel select, #ss-picker-panel textarea {
+            font-family:Arial,sans-serif !important; line-height:normal !important;
+        }
+        #ss-picker-panel input, #ss-picker-panel select, #ss-picker-panel textarea {
+            max-width:100% !important; min-width:0 !important;
+        }
+        #ss-picker-panel img { max-width:100% !important; }
+    `;
+    document.documentElement.appendChild(pickerIsolationStyle);
+    panel._cleanupIsolation = () => pickerIsolationStyle.remove();
 
     const header = document.createElement('div');
     header.style.cssText = `padding:12px 14px;background:#263238;color:#fff;border-radius:12px 12px 0 0;
@@ -4241,7 +4257,7 @@ function openSelectorPickerPanel(hooks) {
 
     function closePanel(){
         pickerStopPicking();pickerRemoveChoice();_pickerActiveHighlights.clear();pickerClearHighlightBoxes();pickerTeardownScrollSync();
-        panel._cleanupDrag?.(); document.removeEventListener('keydown', pickerShortcutHandler, true); document.removeEventListener('mousemove', pickerHoverCapture, true); document.removeEventListener('pointerover', pickerHoverCapture, true); lastHoveredSnapshots.clear(); lastHoveredPageElement=null; panel.remove();hooks.restore?.();
+        panel._cleanupDrag?.(); panel._cleanupIsolation?.(); document.removeEventListener('keydown', pickerShortcutHandler, true); document.removeEventListener('mousemove', pickerHoverCapture, true); document.removeEventListener('pointerover', pickerHoverCapture, true); lastHoveredSnapshots.clear(); lastHoveredPageElement=null; panel.remove();hooks.restore?.();
     }
     revalidateAll();
     return {close:closePanel};
@@ -4532,8 +4548,32 @@ function createSortedProductsPopup(mode = 'asc') {
         #products-sorted-popup .ss-site-card-clone > * { max-width: 100%; }
 
         #products-sorted-popup .ss-tile--search-custom {
-            width: 100%; min-width: 0; box-sizing: border-box;
+            width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box;
             overflow: hidden;
+            position: relative !important;
+            display: flex !important;
+            flex-direction: column !important;
+            align-self: stretch !important;
+            justify-self: stretch !important;
+            grid-column: auto !important;
+            grid-row: auto !important;
+        }
+        /* Сетка поиска расширения не должна зависеть от размеров карточки/стилей сайта. */
+        #products-sorted-popup .products-grid:not(.saved-grid) {
+            grid-auto-rows: max-content;
+            align-items: start !important;
+            grid-auto-flow: row;
+        }
+        #products-sorted-popup .products-grid:not(.saved-grid) > .ss-search-tile-wrap {
+            min-width: 0 !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            height: auto !important;
+            min-height: 0 !important;
+            align-self: start !important;
+            justify-self: stretch !important;
+            box-sizing: border-box !important;
+            position: relative !important;
         }
         #products-sorted-popup .ss-tile--search-custom .ss-tile__img-wrap {
             height: var(--tile-img-height, 160px);
@@ -10052,7 +10092,8 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
             // строки (даже при align-items:start это правило не спасает), поэтому все карточки
             // в одной строке растягивались под самую высокую соседнюю. Явный align-self:start
             // без height даёт карточке расти только под своё содержимое.
-            wrap.style.cssText = 'position:relative; display:flex; flex-direction:column; align-self:start;' +
+            wrap.className = 'ss-search-tile-wrap';
+            wrap.style.cssText = 'position:relative; display:flex; flex-direction:column; align-self:start; min-width:0; width:100%; max-width:100%; box-sizing:border-box;' +
                 (tiles.length > 500
                     ? ' content-visibility:auto; contain-intrinsic-size:280px; contain:layout paint style;'
                     : '');
@@ -10215,7 +10256,9 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
             const gap = 15;
             const minCardWidth = Math.max(120, Number(cardScale) || 180);
             const overscanRows = 2;
-            let rowHeight = 300;
+            let rowHeight = searchCardStyle === 'custom'
+                ? Math.max(300, Math.round((Number(cardScale) || 180) * 0.9) + getSavedTileBodyHeight(Number(cardScale) || 180) + gap)
+                : 300;
             let raf = 0;
             let resizeObserver = null;
             let lastRange = '';
@@ -10296,10 +10339,18 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
 
             resizeObserver = new ResizeObserver(entries => {
                 let changed = false;
+                let maxObserved = 0;
                 for (const entry of entries) {
                     const h = entry.borderBoxSize?.[0]?.blockSize || entry.contentRect.height;
-                    if (Number.isFinite(h) && h + gap > rowHeight + 2) {
-                        rowHeight = Math.ceil(h + gap);
+                    if (Number.isFinite(h)) maxObserved = Math.max(maxObserved, h);
+                }
+                if (maxObserved > 0) {
+                    const baseHeight = searchCardStyle === 'custom'
+                        ? Math.round((Number(cardScale) || 180) * 0.9) + getSavedTileBodyHeight(Number(cardScale) || 180)
+                        : 300 - gap;
+                    const nextRowHeight = Math.max(baseHeight + gap, Math.ceil(maxObserved + gap));
+                    if (Math.abs(nextRowHeight - rowHeight) > 2) {
+                        rowHeight = nextRowHeight;
                         changed = true;
                     }
                 }
