@@ -4394,6 +4394,19 @@ function createSortedProductsPopup(mode = 'asc') {
             from { opacity: 0; transform: scale(0.8) translateY(-50px); }
             to   { opacity: 1; transform: scale(1) translateY(0); }
         }
+        #products-sorted-popup > .ss-cards-host {
+            flex: 1 1 auto !important;
+            min-height: 0 !important;
+            min-width: 0 !important;
+            display: flex !important;
+            flex-direction: column !important;
+            overflow: hidden !important;
+        }
+        #products-sorted-popup > .ss-ui-host {
+            flex: 0 0 auto !important;
+            min-width: 0 !important;
+            box-sizing: border-box !important;
+        }
         #products-sorted-popup .products-grid {
             flex: 1;
             overflow-y: auto !important;
@@ -4507,6 +4520,23 @@ function createSortedProductsPopup(mode = 'asc') {
         #products-sorted-popup .ss-tile--search-custom .ss-tile__img-wrap img {
             width: 100%; height: 100%; object-fit: contain;
         }
+
+        /* Custom-style cards are extension-owned.  Do not let broad site rules
+           (button/div/a/img/font/color/box-sizing resets) leak into them. */
+        #products-sorted-popup .ss-tile--search-custom {
+            box-sizing: border-box !important;
+            font-family: sans-serif !important;
+            color: #333 !important;
+            background: #fff !important;
+        }
+        #products-sorted-popup .ss-tile--search-custom *,
+        #products-sorted-popup .ss-tile--search-custom *::before,
+        #products-sorted-popup .ss-tile--search-custom *::after {
+            box-sizing: border-box;
+        }
+        #products-sorted-popup .ss-tile--search-custom a {
+            font-family: inherit !important;
+        }
     `;
     //     style.textContent += `
     //     #products-sorted-popup ${SELECTORS.link} {
@@ -4534,6 +4564,33 @@ function createSortedProductsPopup(mode = 'asc') {
         position: relative;
     `;
 
+    // Изолируем интерфейс расширения от CSS сайта через Shadow DOM.
+    // Карточки остаются в light DOM намеренно: только в режиме «Сайт» они
+    // должны получать стили исходного сайта.
+    const uiHost = document.createElement('div');
+    uiHost.className = 'ss-ui-host';
+    uiHost.style.cssText = `
+        flex: 0 0 auto; min-width: 0; position: relative;
+        box-sizing: border-box; font-family: Arial, sans-serif; color: #333;
+    `;
+    const uiRoot = uiHost.attachShadow({ mode: 'open' });
+    const uiStyle = document.createElement('style');
+    uiStyle.textContent = `
+        :host { font-family: Arial, sans-serif; color:#333; box-sizing:border-box; }
+        *, *::before, *::after { box-sizing:border-box; }
+        button, input, select, textarea { font-family: Arial, sans-serif; }
+    `;
+    uiRoot.appendChild(uiStyle);
+
+    const cardsHost = document.createElement('div');
+    cardsHost.className = 'ss-cards-host';
+    cardsHost.style.cssText = `
+        flex: 1 1 auto; min-height: 0; min-width: 0; position: relative;
+        display: flex; flex-direction: column; overflow: hidden;
+    `;
+    popup.appendChild(uiHost);
+    popup.appendChild(cardsHost);
+
     // ─── Toast-уведомление ─────────────────────────────────────────────────────
     const toast = document.createElement('div');
     toast.style.cssText = `
@@ -4543,7 +4600,7 @@ function createSortedProductsPopup(mode = 'asc') {
         opacity: 0; transition: opacity 0.2s, transform 0.2s; pointer-events: none;
         z-index: 9999; box-shadow: 0 4px 12px rgba(0,0,0,0.3);
     `;
-    popup.appendChild(toast);
+    uiRoot.appendChild(toast);
 
     let toastTimer = null;
     function showNotification(msg, type = 'info') {
@@ -6213,7 +6270,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         imgPickerPopup.appendChild(dropZone);
         imgPickerPopup.appendChild(pasteInput);
         imgPickerPopup.appendChild(fileBtn);
-        popup.appendChild(imgPickerPopup);
+        uiRoot.appendChild(imgPickerPopup);
 
         // Автофокус на pasteInput чтобы сразу принимать Ctrl+V
         setTimeout(() => pasteInput.focus(), 50);
@@ -7942,9 +7999,9 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         });
     });
 
-    popup.appendChild(header);
-    popup.appendChild(productsContainer);
-    popup.appendChild(selectionPanel);
+    uiRoot.appendChild(header);
+    cardsHost.appendChild(productsContainer);
+    uiRoot.appendChild(selectionPanel);
 
     // ─── Контейнер сохранённых товаров ────────────────────────────────────────────
     // savedContainer добавляется после folderRow (ниже)
@@ -8404,7 +8461,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
     }
 
     function showManageFoldersMenu(anchorBtn, folders) {
-        document.getElementById('ss-manage-folders-menu')?.remove();
+        uiRoot.querySelector('#ss-manage-folders-menu')?.remove();
         const menu = document.createElement('div');
         menu.id = 'ss-manage-folders-menu';
         menu.style.cssText = `
@@ -8580,13 +8637,13 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         setTimeout(() => document.addEventListener('click', closeHandler), 0);
     }
 
-    popup.appendChild(folderRow);
-    popup.appendChild(savedContainer);
-    popup.appendChild(savedPanel);
+    uiRoot.appendChild(folderRow);
+    cardsHost.appendChild(savedContainer);
+    uiRoot.appendChild(savedPanel);
     const savedSelectedKeys = new Set();
 
     function showFolderMenu(anchorBtn, tileKey, savedItem, allSaved) {
-        document.getElementById('ss-folder-menu')?.remove();
+        uiRoot.querySelector('#ss-folder-menu')?.remove();
         const menu = document.createElement('div');
         menu.id = 'ss-folder-menu';
         menu.style.cssText = `
@@ -8708,7 +8765,7 @@ attrBtn.style.cssText='font-size:9px;padding:3px 5px;border:1px solid #ddd;borde
         menu.style.left = (rect.left - popupRect.left) + 'px';
 
         popup.style.position = 'relative';
-        popup.appendChild(menu);
+        uiRoot.appendChild(menu);
         newInput.focus();
         // закрываем только при клике ВНЕ меню
         const closeHandler = e => {
