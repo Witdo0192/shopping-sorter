@@ -35,7 +35,9 @@
 | `eslint.config.mjs` | Правила ошибок, браузерные/Node контексты и общие объявления content scripts |
 | `tests/` | Проверки фильтров, панели, диагностики и правил линтера |
 | `background.js` | Service worker: сообщения, получение изображений, IndexedDB, очистка неиспользуемых изображений при установке и старте |
-| `popup.html`, `popup.js` | Маленькое окно по значку расширения; обработчики регистрируются на DOMContentLoaded |
+| `popup.html`, `popup.js` | Маленькое окно по значку расширения; обработчики регистрируются на DOMContentLoaded. Кнопка «Поиск на сайтах» открывает `multi-search.html` во вкладке |
+| `multi-search.html`, `multi-search.js` | Отдельная страница расширения: запрос, выбор сайтов, открытие вкладок, сохранённые запросы, список сайтов. Не content script |
+| `multi-search-core.js` | Чистая логика без DOM и chrome API: проверка шаблонов `{query}`, сборка адресов, нормализация сайтов и сохранённых запросов. Объявляет функции в общей области страницы; проверяется `tests/multi-search.test.cjs` |
 | `settings.html`, `settings.js` | Страница настроек; обработчики и вызов `init()` находятся в самом скрипте |
 | `src/content/config/sites.js` | Нормализация стандартных и пользовательских профилей карточек |
 | `src/content/config/units.js` | Нормализация единиц, точность, приоритеты и отображение категорий |
@@ -103,6 +105,7 @@
 | Визуальное сходство | `src/content/images/similarity.js`: `computePHash`, `computeColorHistogram`, `extractFeatures`, `groupTilesByVisualSimilarity` |
 | Подбор селекторов | `src/content/selectors/picker.js`: функции `picker*`, `openSelectorPickerPanel` |
 | Сортировка из поисковой строки | `products/sorting.js`: `parseSortRulesFromQuery`, `stripSortRulesFromQuery`, `getDslSortFieldValue`, `compareByDslSortRules` |
+| Поиск товара на нескольких сайтах | `multi-search-core.js`: `validateSearchTemplate`, `buildSearchUrl`, `buildSearchTargets`, `upsertSavedShopSearch`; страница — `multi-search.js`: `openSearch`, `addSite`, `renderChips`, `renderSaved` |
 | Диалог папок | `ui/folder-dialog.js`: `getAllFoldersGlobal`, `showSaveFolderDialog` |
 | Стили панели | `ui/panel-styles.js`: `createProductsPanelStyle` |
 | Большая панель товаров | `ui/products-panel.js`: `createSortedProductsPopup` и её вложенные функции |
@@ -208,6 +211,7 @@
 `localStorage` с ключом `shopping-sorter-site-view` хранит порядок просмотра сайтов.
 
 Сообщения к content script: `sortProducts`, `openSelectorPicker`.
+`multi-search.js` сообщений не использует: вкладки открывает через `chrome.tabs.create`.
 Сообщения к background: `openSettings`, `fetchImageAsBase64`, `setImage`,
 `getImages`, `deleteImages`, `clearImages`, `pruneImages`, `getStorageSize`.
 Перед изменением сообщения найдите отправителя и обработчик, включая формат ответа.
@@ -215,6 +219,9 @@
 ## Хранение и совместимость
 
 - `chrome.storage.local`: `savedTiles`, `sites`, `units`, флаги и предпочтения UI;
+  `searchSites` — `[{id, name, template, enabled}]` сайты для поиска, `template` содержит `{query}`;
+  `savedShopSearches` — `[{id, query, siteIds|null}]` сохранённые запросы товаров.
+  Это не `savedSearchQueries` (фильтры-DSL в панели, `ui/saved-queries.js`);
   `ssBase64Migrated` — флаг существующей миграции; `_selectorDiffPending` — передача
   предложений настроек.
 - IndexedDB: база `ShoppingSorterImages`, версия 1, store `images`, ключ записи `key`.

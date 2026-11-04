@@ -38,6 +38,12 @@ const declarations = new Map(contentScripts.map(file => {
     return [file,names];
 }));
 
+const multiSearchCoreNames = {};
+for (const node of parse(fs.readFileSync(path.join(root,'multi-search-core.js'),'utf8'),{ecmaVersion:'latest',sourceType:'script'}).body) {
+    if (node.type === 'VariableDeclaration') node.declarations.forEach(declaration => collectNames(declaration.id,multiSearchCoreNames,'readonly'));
+    else if (node.type === 'FunctionDeclaration') collectNames(node.id,multiSearchCoreNames,'readonly');
+}
+
 const rules = {
     'no-undef': ['error',{typeof:true}],
     // Callbacks/getters may safely read an outer binding declared later.
@@ -71,6 +77,16 @@ export default [
     {
         files:['popup.js','settings.js'],
         languageOptions:{sourceType:'script',globals:{...globals.browser,chrome:'readonly'}}
+    },
+    // Страница «Поиск на сайтах»: multi-search-core.js подключается перед multi-search.js,
+    // поэтому его верхние объявления видны странице так же, как общие имена content scripts.
+    {
+        files:['multi-search-core.js'],
+        languageOptions:{sourceType:'script',globals:{...globals.browser}}
+    },
+    {
+        files:['multi-search.js'],
+        languageOptions:{sourceType:'script',globals:{...globals.browser,chrome:'readonly',...multiSearchCoreNames}}
     },
     {
         files:['background.js'],

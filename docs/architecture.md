@@ -28,6 +28,8 @@ src/content/
     lifecycle.js               очистка внешних событий и временного UI
 background.js                 изображения в IndexedDB и сообщения
 popup.js / settings.js        отдельные страницы расширения
+multi-search.html/.js         страница поиска товара на нескольких сайтах
+multi-search-core.js          её чистая логика (адреса, нормализация), без DOM и chrome
 ```
 
 Точные файлы и функции перечислены в [карте кода](code-map.md).
@@ -77,6 +79,7 @@ const view = createSearchProductsView({
 | Клоны текущих карточек | `ui/search-products-view.js` |
 | Кэш вариантов автодополнения | `ui/attribute-suggestions.js` |
 | Настройки отображения бейджей | `ui/unit-badges.js` |
+| Сайты для поиска и сохранённые запросы товаров | `multi-search.js` (хранение — `searchSites`, `savedShopSearches`); правила адресов — `multi-search-core.js` |
 
 Нижний слой пока использует общую область обычных content scripts:
 `SELECTORS`, `UNITS`, `seenTiles`, сервисные функции товаров и хранения.
