@@ -71,6 +71,7 @@ const view = createSearchProductsView({
 | Конфигурация, включение, наблюдение страницы, флаги счётчика | `content.js` |
 | Собранные карточки | `seenTiles` в runtime; сбор — `products/collection.js` |
 | Кэш метрик и единиц | `products/metrics.js` |
+| Номера карточек в исходной выдаче (`tileOriginIndex`) | `products/collection.js` |
 | Сохранённые ключи и наблюдение изображений карточек | `products/collection.js` |
 | Очередь обновлений сохранённых метаданных | `storage/saved-products.js` |
 | Активная вкладка, режим, текущие списки и общее состояние группировки | `ui/products-panel.js` |
@@ -78,7 +79,7 @@ const view = createSearchProductsView({
 | Сохранённые запросы и состояние их меню | `ui/saved-queries.js` |
 | Клоны текущих карточек | `ui/search-products-view.js` |
 | Кэш вариантов автодополнения | `ui/attribute-suggestions.js` |
-| Настройки отображения бейджей | `ui/unit-badges.js` |
+| Настройки отображения бейджей | `ui/unit-badges.js` (цена за единицу), `ui/index-badges.js` (номер в выдаче) |
 | Сайты для поиска и сохранённые запросы товаров | `multi-search.js` (хранение — `searchSites`, `savedShopSearches`); правила адресов — `multi-search-core.js` |
 
 Нижний слой пока использует общую область обычных content scripts:

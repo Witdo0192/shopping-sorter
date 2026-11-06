@@ -68,6 +68,13 @@ function createProductsPanelStyle() {
             overflow: hidden;
             text-overflow: ellipsis;
         }
+        #products-sorted-popup .ss-index-badge {
+            position: absolute; z-index: 12;
+            min-width: 22px; padding: 2px 6px; box-sizing: border-box;
+            background: rgba(33,33,33,0.82); color: #fff; border-radius: 999px;
+            font: bold 11px/1.3 sans-serif; text-align: center;
+            pointer-events: none;
+        }
         #products-sorted-popup .ppg-debug {
             display: none;
             position: absolute; top: 8px; right: 8px; z-index: 10;

@@ -77,6 +77,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 // Настройки бейджа цены/единицы (ppg-badge).
 loadBadgePreferences();
+loadIndexBadgePreferences();
 
 // Сопоставление карточек и профилей: src/content/products/fields.js
 

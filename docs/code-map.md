@@ -48,7 +48,7 @@
 | `src/content/storage/saved-products.js` | Метаданные сохранённых товаров, обновления и миграция старых изображений |
 | `src/content/products/fields.js` | Поля карточек, дополнительные атрибуты, ключи и проверка пригодности |
 | `src/content/products/quantities.js` | Количества, цена за единицу, приоритеты и данные бейджей |
-| `src/content/products/collection.js` | Сбор карточек, наблюдение изображений, кэш сохранённых ключей |
+| `src/content/products/collection.js` | Сбор карточек, наблюдение изображений, кэш сохранённых ключей, номер карточки в исходной выдаче (`tileOriginIndex`, порядок первого появления) |
 | `src/content/products/metrics.js` | Цены, рейтинг, отзывы, даты, разбор единиц и кэш метрик |
 | `src/content/images/storage.js` | Получение изображений и сообщения к background |
 | `src/content/ui/product-card.js` | Представление одной карточки и нормализованный HTML |
@@ -58,6 +58,7 @@
 | `src/content/ui/panel-styles.js` | Создание стилей панели и возврат узла для удаления при закрытии |
 | `src/content/ui/live-counter.js` | Счётчик и причины отбраковки карточек |
 | `src/content/ui/unit-badges.js` | Предпочтения и оформление цены за единицу |
+| `src/content/ui/index-badges.js` | Плашка «№ в выдаче»: предпочтения, создание, обновление и раздел в меню 🏷️ |
 | `src/content/ui/products-panel.js` | Создание частей панели, общее состояние, связи и закрытие |
 | `src/content/ui/` — остальные части | Отдельные функции UI; подробная таблица ниже |
 | `search.js` | Разбор и проверка поисковых выражений |
@@ -100,6 +101,7 @@
 | Количества и цена за единицу | `products/quantities.js`: `getAllUnitResultsFromText`, `getUnitPriceOptions`, `getPreferredUnitPriceOption`, `getPricePerUnit` |
 | Цены, рейтинг, отзывы, даты и разбор единиц | `products/metrics.js`: `getPrice`, `getRating`, `getReviewsCount`, `getDeliveryDate`, `parseUnit`, `getTileMetrics`, `getSortValue` |
 | Сбор карточек страницы | `products/collection.js`: `collectTiles`, `watchTileImage`, `refreshSavedKeysCache` |
+| Номер карточки в исходной выдаче | Присвоение — `products/collection.js`: `registerTileOrigin`, `getTileOriginIndex`; плашка и настройки — `ui/index-badges.js`: `createIndexBadge`, `applyIndexBadgeSettings`, `appendIndexBadgeSettings`; вставка — `renderOneTile` в `ui/search-products-view.js` |
 | Получение и сохранение изображений | `images/storage.js`: `imgToBase64`, `saveImageToBackground`, `loadImagesFromBackground` |
 | Создание отдельных карточек | `ui/product-card.js`: `createCustomSearchTile`, `buildNormalizedTileHtml`, `applySavedDataToTileEl` |
 | Визуальное сходство | `src/content/images/similarity.js`: `computePHash`, `computeColorHistogram`, `extractFeatures`, `groupTilesByVisualSimilarity` |
@@ -186,6 +188,9 @@
 - Вызовы начальной миграции `migrateBase64FromHtml()` и обновления кэша
   `refreshSavedKeysCache()` оставлены в `content.js`: подключение файла хранения
   или сбора само по себе не запускает эти действия раньше инициализации.
+- Номер в выдаче хранится только в runtime (`tileOriginIndex`, ключ карточки → номер) и не
+  записывается в сохранённые товары; плашка показывается только на вкладке «Поиск».
+  `loadIndexBadgePreferences()` вызывается из `content.js` рядом с `loadBadgePreferences()`.
 - `ui/product-card.js` отвечает за одну карточку, не за всю панель. Её поля
   берутся из файлов products, а изображения — через images/storage.
 - `products/sorting.js` не читает состояние панели; получает товары и правила
@@ -219,6 +224,7 @@
 ## Хранение и совместимость
 
 - `chrome.storage.local`: `savedTiles`, `sites`, `units`, флаги и предпочтения UI;
+  `indexBadgeVisible` (по умолчанию выключено) и `indexBadgePosition` — плашка номера в выдаче;
   `searchSites` — `[{id, name, template, enabled}]` сайты для поиска, `template` содержит `{query}`;
   `savedShopSearches` — `[{id, query, siteIds|null}]` сохранённые запросы товаров.
   Это не `savedSearchQueries` (фильтры-DSL в панели, `ui/saved-queries.js`);

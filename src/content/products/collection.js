@@ -4,6 +4,19 @@
 const watchedTiles = new Set(); // ключи плиток за которыми уже следим
 const savedKeysCache = new Set(); // кэш ключей сохранённых карточек
 
+// Номер карточки в исходной выдаче: порядок первого появления на странице (с 1).
+// Номер присваивается один раз и не меняется при обновлении копии в seenTiles;
+// карточки без ключа не нумеруются. Считаются и пока не прошедшие проверку карточки,
+// чтобы номера совпадали с положением на странице магазина.
+const tileOriginIndex = new Map(); // ключ карточки → номер
+function registerTileOrigin(key) {
+    if (!tileOriginIndex.has(key)) tileOriginIndex.set(key, tileOriginIndex.size + 1);
+}
+function getTileOriginIndex(tile) {
+    const key = tile ? getTileKey(tile) : null;
+    return key ? tileOriginIndex.get(key) ?? null : null;
+}
+
 // обновляем кэш при старте и после любых изменений в savedTiles
 let _refreshCacheTimer = null;
 function refreshSavedKeysCache() {
@@ -103,6 +116,7 @@ function collectTiles() {
                     return;
                 }
 
+                registerTileOrigin(key);
                 const validNow = isTileValid(tile);
                 if (validNow) {
                     // Важно: карточки SPA часто получают рейтинг/отзывы/цену уже ПОСЛЕ

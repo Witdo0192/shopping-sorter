@@ -203,14 +203,14 @@ function createPanelTools(dependencies) {
     const badgeSettingsBtn = document.createElement('button');
     badgeSettingsBtn.type = 'button';
     badgeSettingsBtn.textContent = '🏷️';
-    badgeSettingsBtn.title = 'Настройка бейджа цены за единицу';
+    badgeSettingsBtn.title = 'Настройка бейджей: цена за единицу, номер в выдаче';
     badgeSettingsBtn.style.cssText = `padding:6px 10px;border:1px solid #ddd;border-radius:6px;cursor:pointer;font-size:13px;background:transparent;color:#999;`;
     badgeSettingsBtn.addEventListener('click', () => {
         const old = document.getElementById('ss-ppg-settings-menu');
         if (old) { old.remove(); return; }
         const menu = document.createElement('div');
         menu.id = 'ss-ppg-settings-menu';
-        menu.style.cssText = `position:fixed;left:58px;top:50%;transform:translateY(-50%);z-index:2147483647;background:#fff;border:1px solid #ddd;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:10px;width:210px;font:12px sans-serif;color:#333;`;
+        menu.style.cssText = `position:fixed;left:58px;top:50%;transform:translateY(-50%);z-index:2147483647;background:#fff;border:1px solid #ddd;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:10px;width:210px;max-height:90vh;overflow:auto;font:12px sans-serif;color:#333;`;
         const title=document.createElement('div'); title.textContent='🏷️ Бейдж цены/ед.'; title.style.cssText='font-weight:700;margin-bottom:8px;'; menu.appendChild(title);
         const visibleRow=document.createElement('label'); visibleRow.style.cssText='display:flex;align-items:center;gap:7px;margin-bottom:9px;cursor:pointer;';
         const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=ppgBadgeVisible;
@@ -250,7 +250,7 @@ function createPanelTools(dependencies) {
         const posLabel=document.createElement('div'); posLabel.textContent='Угол области картинки:'; posLabel.style.cssText='font-size:11px;color:#777;margin-bottom:5px;'; menu.appendChild(posLabel);
         const posGrid=document.createElement('div'); posGrid.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:5px;';
         [['top-left','↖'],['top-right','↗'],['bottom-left','↙'],['bottom-right','↘']].forEach(([pos,icon])=>{const b=document.createElement('button');b.type='button';b.textContent=icon;b.title=pos;b.dataset.ppgPos=pos;b.style.cssText=`padding:6px;border:1px solid ${ppgBadgePosition===pos?'#2196F3':'#ddd'};border-radius:6px;background:${ppgBadgePosition===pos?'#eef6ff':'#fff'};cursor:pointer;font-size:16px;`;b.onclick=()=>{ppgBadgePosition=pos;chrome.storage.local.set({ppgBadgePosition});updateAllPpgBadges();posGrid.querySelectorAll('[data-ppg-pos]').forEach(x=>{x.style.borderColor=x.dataset.ppgPos===pos?'#2196F3':'#ddd';x.style.background=x.dataset.ppgPos===pos?'#eef6ff':'#fff';});};posGrid.appendChild(b);});
-        menu.appendChild(posGrid); document.body.appendChild(menu);
+        menu.appendChild(posGrid); appendIndexBadgeSettings(menu); document.body.appendChild(menu);
         lifecycle.add(() => menu.remove());
         const close=ev=>{if(!menu.contains(ev.target)&&ev.target!==badgeSettingsBtn){menu.remove();document.removeEventListener('mousedown',close);}};
         setTimeout(()=>lifecycle.listen(document,'mousedown',close),0);

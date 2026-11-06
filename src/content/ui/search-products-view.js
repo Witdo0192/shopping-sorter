@@ -234,6 +234,9 @@ function createSearchProductsView(dependencies) {
                 wrap.appendChild(badge);
             }
 
+            const indexBadge = createIndexBadge(getTileOriginIndex(tile));
+            if (indexBadge) wrap.appendChild(indexBadge);
+
             if (dependencies.debugMode) {
                 const debugBadge = document.createElement('div');
                 debugBadge.className = 'ppg-debug';

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Shopping Sorter",
-  "version": "20.8",
+  "version": "20.9",
   "description": "Запоминает просмотренные товары и позволяет их гибко сортировать/фильтровать",
   "incognito": "spanning",
   "background": {
@@ -75,6 +75,7 @@
         "src/content/selectors/heuristics.js",
         "src/content/ui/live-counter.js",
         "src/content/ui/unit-badges.js",
+        "src/content/ui/index-badges.js",
         "src/content/ui/products-panel.js",
         "search.js",
         "content.js"
