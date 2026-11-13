@@ -75,6 +75,10 @@ export default [
         }
     })),
     {
+        files:['saved-products-page.js'],
+        languageOptions:{sourceType:'script',globals:{...globals.browser}}
+    },
+    {
         files:['popup.js','settings.js'],
         languageOptions:{sourceType:'script',globals:{...globals.browser,chrome:'readonly'}}
     },
