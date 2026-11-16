@@ -77,3 +77,14 @@ test('delivery and reviews keep missing data as before', () => {
     d.currentMode='reviews-desc';
     assert.deepEqual(ids(),['cheap','unknown']);
 });
+
+test('per-tile metrics invalidation re-reads a price changed in place on the live card', () => {
+    const {createEnvironment}=require('./helpers/content-environment.cjs');
+    const env=createEnvironment();
+    env.context.liveTile=Object.assign(new env.FakeElement('div'),{dataset:{ssPrice:'100'}});
+    assert.equal(vm.runInContext("getPrice(liveTile)",env.context),100);
+    env.context.liveTile.dataset.ssPrice='90';
+    assert.equal(vm.runInContext("getPrice(liveTile)",env.context),100); // кэш
+    vm.runInContext("invalidateTileMetrics(liveTile)",env.context);
+    assert.equal(vm.runInContext("getPrice(liveTile)",env.context),90);
+});

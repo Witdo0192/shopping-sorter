@@ -117,6 +117,9 @@ function collectTiles() {
                 }
 
                 registerTileOrigin(key);
+                // Сохранённые товары: сайт мог поменять цену/рейтинг в этом же элементе — перечитываем DOM,
+                // а не берём значение из кэша метрик.
+                if (savedKeysCache.has(key)) invalidateTileMetrics(tile);
                 const validNow = isTileValid(tile);
                 if (validNow) {
                     // Важно: карточки SPA часто получают рейтинг/отзывы/цену уже ПОСЛЕ
