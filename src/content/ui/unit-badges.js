@@ -14,14 +14,15 @@ const PPG_BADGE_POSITIONS = {
 };
 
 function loadBadgePreferences() {
-    chrome.storage.local.get(['ppgBadgeVisible', 'ppgBadgePosition', 'ppgBadgeMode', 'badgeDisplayUnit'], d => {
+    return new Promise(resolve => chrome.storage.local.get(['ppgBadgeVisible', 'ppgBadgePosition', 'ppgBadgeMode', 'badgeDisplayUnit'], d => {
         ppgBadgeVisible = d.ppgBadgeVisible !== false;
         if (PPG_BADGE_POSITIONS[d.ppgBadgePosition]) ppgBadgePosition = d.ppgBadgePosition;
         if (d.ppgBadgeMode === 'current' || d.ppgBadgeMode === 'all') ppgBadgeMode = d.ppgBadgeMode;
         if (d.badgeDisplayUnit && typeof d.badgeDisplayUnit === 'object') {
             badgeDisplayUnit = { ...badgeDisplayUnit, ...d.badgeDisplayUnit };
         }
-    });
+        resolve();
+    }));
 }
 
 // Список единиц, между которыми можно переключаться для категории — все слова,

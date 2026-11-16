@@ -10,7 +10,16 @@ async function getSavedTiles() {
     });
 }
 
+// Лёгкая подпись списка сохранённых (без тяжёлого html): по ней отличаем собственную
+// запись этой вкладки от изменений, сделанных в другой вкладке (см. ui/data-sync.js).
+let lastOwnSavedSig = null;
+function sigOfSavedTiles(tiles) {
+    return (tiles || []).map(t => (t?.key ?? '') + ':' + (t?.html?.length ?? 0) + ':' +
+        JSON.stringify(t, (k, v) => (k === 'html' ? undefined : v))).join('|');
+}
+
 async function saveTiles(tiles) {
+    lastOwnSavedSig = sigOfSavedTiles(tiles);
     return new Promise((resolve, reject) => {
         chrome.storage.local.set({ savedTiles: tiles }, () => {
             if (chrome.runtime.lastError) reject(chrome.runtime.lastError);

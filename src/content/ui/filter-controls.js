@@ -457,23 +457,21 @@ function createFilterControls(dependencies) {
     // Компактный общий сворачиваемый контейнер для всех быстрых фильтров и сортировки.
     const filtersPanel = document.createElement('div');
     filtersPanel.style.cssText = 'display:flex; flex-direction:column; gap:8px; padding:7px 9px; border:1px solid #d8dee6; border-radius:8px; background:#fbfcfd;';
-    const filtersToggle = document.createElement('div');
-    filtersToggle.style.cssText = 'font-size:12px; font-weight:700; color:#546e7a; cursor:pointer; user-select:none; min-height:20px; line-height:20px;';
+    // Переключатель вынесен в левое боковое меню (кнопка ⚙, panel-tools.js):
+    // пока панель скрыта, она вообще не занимает места в шапке.
     const filtersBody = document.createElement('div');
-    filtersBody.style.cssText = 'display:none; flex-direction:column; gap:8px;';
+    filtersBody.style.cssText = 'display:flex; flex-direction:column; gap:8px;';
     let filtersPanelOpen = false;
     function setFiltersPanelOpen(open) {
         filtersPanelOpen = !!open;
-        filtersToggle.textContent = (filtersPanelOpen ? '▼' : '▶') + ' ⚙ Фильтры и сортировка';
-        filtersBody.style.display = filtersPanelOpen ? 'flex' : 'none';
+        filtersPanel.style.display = filtersPanelOpen ? 'flex' : 'none';
     }
-    filtersToggle.addEventListener('click', () => setFiltersPanelOpen(!filtersPanelOpen));
+    function toggleFiltersPanel() { setFiltersPanelOpen(!filtersPanelOpen); }
     filtersBody.appendChild(dependencies.sortRow);
     filtersBody.appendChild(typeRow);
     filtersBody.appendChild(priceRow);
     filtersBody.appendChild(rangeRow2);
     filtersBody.appendChild(dependencies.extraControls);
-    filtersPanel.appendChild(filtersToggle);
     filtersPanel.appendChild(filtersBody);
     setFiltersPanelOpen(false);
 
@@ -482,5 +480,5 @@ function createFilterControls(dependencies) {
     dependencies.header.appendChild(filtersPanel);
 
     // ─── Панель выделения ──────────────────────────────────────────────────────────
-    return { attributeSuggestions, deliveryMax, deliveryMin, priceMax, priceMin, priceUnitMax, priceUnitMin, ratingMax, ratingMin, renderCounterLabel, reviewsMax, reviewsMin, syncFieldsFromSearch, typeBtns, typeFilter, updatePricePlaceholders, updatePriceUnitUI };
+    return { isFiltersPanelOpen: () => filtersPanelOpen, toggleFiltersPanel, attributeSuggestions, deliveryMax, deliveryMin, priceMax, priceMin, priceUnitMax, priceUnitMin, ratingMax, ratingMin, renderCounterLabel, reviewsMax, reviewsMin, syncFieldsFromSearch, typeBtns, typeFilter, updatePricePlaceholders, updatePriceUnitUI };
 }

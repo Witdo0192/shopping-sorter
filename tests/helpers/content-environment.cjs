@@ -67,6 +67,7 @@ function createEnvironment() {
     const data = {extensionEnabled:false,liveCounterEnabled:false,savedTiles:[],savedSearchQueries:[],searchCardStyle:'site'};
     const timers = new Map();
     let timerId=0;
+    const storageListeners=[];
     const setTimer=fn=>{timers.set(++timerId,fn);return timerId;};
     const context = vm.createContext({
         document,window,location:{hostname:'example.test',href:'https://example.test/',protocol:'https:'},
@@ -80,7 +81,7 @@ function createEnvironment() {
                 get(keys,cb){if(cb)pendingStorage.push(()=>cb(data)); else return Promise.resolve(data);},
                 set(items,cb){Object.assign(data,items);cb?.();return Promise.resolve();},
                 getBytesInUse:async()=>0,QUOTA_BYTES:10485760
-            },onChanged:{addListener(){}}},
+            },onChanged:{addListener(fn){storageListeners.push(fn);},removeListener(fn){const i=storageListeners.indexOf(fn);if(i>=0)storageListeners.splice(i,1);}}},
             runtime:{onMessage:{addListener(){}},getURL:p=>p,
                 sendMessage(message,cb){cb?.({result:{}});return Promise.resolve({result:{}});}}
         }
@@ -93,6 +94,6 @@ function createEnvironment() {
     flushStorage();
     context.testUnits = JSON.parse(fs.readFileSync(path.join(root,'units.json'),'utf8'));
     vm.runInContext('UNITS = normalizeUnitsConfig(testUnits); SELECTORS = {extras:[]};',context);
-    return {context,document,window,pendingStorage,timers,flushStorage,data,FakeElement};
+    return {context,document,window,pendingStorage,storageListeners,timers,flushStorage,data,FakeElement};
 }
 module.exports = {createEnvironment,FakeElement};

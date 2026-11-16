@@ -317,6 +317,9 @@ function createSortedProductsPopup(mode = 'asc') {
         get counter() { return counter; },
         get currentTiles() { return currentTiles; },
         set currentTiles(value) { currentTiles = value; },
+        get filtersPanelOpen() { return isFiltersPanelOpen(); },
+        get toggleFiltersPanel() { return toggleFiltersPanel; },
+        get renderSavedTiles() { return renderSavedTiles; },
         get minimizeBtn() { return minimizeBtn; },
         get popup() { return popup; },
         get savedContainer() { return savedContainer; },
@@ -324,7 +327,8 @@ function createSortedProductsPopup(mode = 'asc') {
         get tabsRow() { return tabsRow; },
         get topRow() { return topRow; },
         get updatePricePlaceholders() { return updatePricePlaceholders; },
-        get updatePriceUnitUI() { return updatePriceUnitUI; }
+        get updatePriceUnitUI() { return updatePriceUnitUI; },
+        get updateStorageIndicator() { return updateStorageIndicator; }
     });
     const { refreshSavedImgBtn, refreshSearchImgBtn, toolBtnGroup, updateDebugVisibility } = panelTools;
     let currentMode = mode;
@@ -564,7 +568,7 @@ function createSortedProductsPopup(mode = 'asc') {
     searchRow.appendChild(clearBtn);
     searchRow.appendChild(hint);
 
-    const { attributeSuggestions, deliveryMax, deliveryMin, priceMax, priceMin, priceUnitMax, priceUnitMin, ratingMax, ratingMin, renderCounterLabel, reviewsMax, reviewsMin, syncFieldsFromSearch, typeBtns, typeFilter, updatePricePlaceholders, updatePriceUnitUI } = createFilterControls({
+    const { isFiltersPanelOpen, toggleFiltersPanel, attributeSuggestions, deliveryMax, deliveryMin, priceMax, priceMin, priceUnitMax, priceUnitMin, ratingMax, ratingMin, renderCounterLabel, reviewsMax, reviewsMin, syncFieldsFromSearch, typeBtns, typeFilter, updatePricePlaceholders, updatePriceUnitUI } = createFilterControls({
         get _savedGroupCache() { return _savedGroupCache; },
         set _savedGroupCache(value) { _savedGroupCache = value; },
         get _searchGroupCache() { return _searchGroupCache; },

@@ -9,6 +9,9 @@ let SELECTOR_PROFILES = [];
 let siteKnownInDatabase = false;
 let TILE_PROFILE_MAP = new WeakMap();
 let UNITS = null;
+// Какие sites/units сейчас загружены — по ним ui/data-sync.js понимает, что в БД появились новые.
+let loadedSitesSig = null;
+let loadedUnitsSig = null;
 
 const CURRENT_PAGE_LINK_SELECTOR = '__CURRENT_PAGE__';
 
@@ -89,6 +92,8 @@ async function loadSelectors() {
         ]);
         const stored = await new Promise(resolve => chrome.storage.local.get(['sites', 'units'], resolve));
         const sites = stored.sites ?? defaultSites;
+        loadedSitesSig = JSON.stringify(sites);
+        loadedUnitsSig = JSON.stringify(stored.units ?? defaultUnits);
         UNITS = normalizeUnitsConfig(stored.units ?? defaultUnits);
         invalidateTileMetricsCache();
         window.__SS_UNITS_FOR_PICKER = UNITS;

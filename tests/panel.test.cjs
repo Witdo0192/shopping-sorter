@@ -73,3 +73,50 @@ test('clearing search does not register selection handlers again', () => {
     assert.equal(grid.listeners.get('click')?.size,before);
     env.window._ssClosePopup();
 });
+
+test('filters panel is hidden until the sidebar ⚙ button is pressed', () => {
+    const env=createEnvironment();
+    vm.runInContext("createSortedProductsPopup()",env.context);
+    env.flushStorage();
+    const popup=env.document.getElementById('products-sorted-popup');
+    const filtersBtn=popup.querySelectorAll('button').find(b=>b.textContent==='⚙');
+    assert.ok(filtersBtn,'кнопка ⚙ в боковом меню');
+    const bodyHolder=()=>popup.querySelectorAll('div').find(d=>d.style.cssText.includes('border:1px solid #d8dee6'));
+    assert.equal(bodyHolder().style.display,'none');
+    filtersBtn.click();
+    assert.equal(bodyHolder().style.display,'flex');
+    filtersBtn.click();
+    assert.equal(bodyHolder().style.display,'none');
+    env.window._ssClosePopup();
+});
+
+test('🔄 button highlights when another tab changes saved products and ignores own writes', async () => {
+    const env=createEnvironment();
+    vm.runInContext("createSortedProductsPopup()",env.context);
+    env.flushStorage();
+    await Promise.resolve();
+    const popup=env.document.getElementById('products-sorted-popup');
+    const btn=popup.querySelectorAll('button').find(b=>b.textContent==='🔄');
+    assert.ok(btn);
+    assert.ok(!btn.style.cssText.includes('#ff9800'));
+    const fire=changes=>env.storageListeners.slice().forEach(fn=>fn(changes,'local'));
+    // собственная запись этой вкладки (saveTiles) — не считается обновлением
+    await vm.runInContext("saveTiles([{key:'own',title:'x'}])",env.context);
+    fire({savedTiles:{newValue:[{key:'own',title:'x'}]}});
+    assert.ok(!btn.style.cssText.includes('#ff9800'));
+    // запись из другой вкладки — кнопка подсвечивается
+    fire({savedTiles:{newValue:[{key:'own',title:'x'},{key:'other',title:'y'}]}});
+    assert.ok(btn.style.cssText.includes('#ff9800'));
+    assert.match(btn.title,/сохранённые товары/);
+    // нажатие синхронизирует и снимает подсветку
+    btn.click();
+    for (let i=0;i<20 && btn.disabled!==false || btn.style.cssText.includes('#ff9800');i++) {
+        env.flushStorage();
+        for (const [id,fn] of [...env.timers]) { env.timers.delete(id); fn(); }
+        await new Promise(r=>setImmediate(r));
+    }
+    assert.ok(!btn.style.cssText.includes('#ff9800'));
+    assert.equal(btn.textContent,'🔄');
+    env.window._ssClosePopup();
+    assert.equal(env.storageListeners.length>0,true); // слушатели content.js остаются
+});
