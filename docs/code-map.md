@@ -97,13 +97,13 @@
 | --- | --- |
 | Включение/выключение и очистка runtime | `setExtensionEnabled`, `removeExtensionRuntime`, `init`, обработчики `chrome.storage.onChanged` |
 | Загрузка конфигураций | `loadSelectors` в `content.js`; нормализация и домены — в `src/content/config/` |
-| Эвристики и диагностика селекторов | `selectors/heuristics.js`: `detectTilesHeuristic`, `tryHeuristicSelectors`, `scheduleBreakCheck` |
+| Диагностика селекторов | `selectors/heuristics.js`: `scheduleBreakCheck`; автоматический эвристический подбор и баннер отключены в v22.3 |
 | Счётчик и причины отклонения карточек | `ui/live-counter.js`: `updateLiveCounterBadge`, `getCurrentDomTileCount`, `renderRejectedPanel` |
 | Сохранение, удаление, обновление и миграция | `storage/saved-products.js`: `getSavedTiles`, `saveTiles`, `addToSaved`, `removeFromSaved`, `flushSavedDataUpdates`, `migrateBase64FromHtml` |
 | Извлечение полей и ключей | `products/fields.js`: `getTileTitle`, `getTileId`, `getTileKey`, `getTileUrl`, `getExtraTileAttributes` |
 | Количества и цена за единицу | `products/quantities.js`: `getAllUnitResultsFromText`, `getUnitPriceOptions`, `getPreferredUnitPriceOption`, `getPricePerUnit` |
 | Цены, рейтинг, отзывы, даты и разбор единиц | `products/metrics.js`: `getPrice`, `getRating`, `getReviewsCount`, `getDeliveryDate`, `parseUnit`, `getTileMetrics`, `getSortValue` |
-| Сбор карточек страницы | `products/collection.js`: `collectTiles`, `watchTileImage`, `refreshSavedKeysCache` |
+| Сбор карточек страницы и ручное пополнение коллекции | `products/collection.js`: `collectTiles`, `manualCollectionSentTiles`, `watchTileImage`; фон и глобальный флаг — `multi-search-runs.js`, `content.js` |
 | Номер карточки в исходной выдаче | Присвоение — `products/collection.js`: `registerTileOrigin`, `getTileOriginIndex`; плашка и настройки — `ui/index-badges.js`: `createIndexBadge`, `applyIndexBadgeSettings`, `appendIndexBadgeSettings`; вставка — `renderOneTile` в `ui/search-products-view.js` |
 | Получение и сохранение изображений | `images/storage.js`: `imgToBase64`, `saveImageToBackground`, `loadImagesFromBackground` |
 | Создание отдельных карточек | `ui/product-card.js`: `createCustomSearchTile`, `buildNormalizedTileHtml`, `applySavedDataToTileEl` |

@@ -412,21 +412,11 @@ function scheduleBreakCheck() {
             checkTileEl: checkTileEl?.className,
         });
 
-        // Если tile не найден — запускаем эвристику для получения контекста
-        let heuristic = null;
-        let checkTile = checkTileEl;
-
-        if (!checkTile) {
-            heuristic = detectTilesHeuristic();
-            console.log('🔍 эвристика (tile=0):', heuristic);
-            if (heuristic) {
-                checkTile = document.querySelector(heuristic.tile);
-            }
-        }
-
-        // Реальное количество карточек
-        const foundReal = found > 0 ? found
-            : (heuristic ? document.querySelectorAll(heuristic.tile).length : 0);
+        // Автоматическая эвристика отключена: диагностика проверяет только
+        // явно заданные селекторы и не предлагает автоматически их заменять.
+        const heuristic = null;
+        const checkTile = checkTileEl;
+        const foundReal = found;
 
         // Проверяем каждый селектор на реальной карточке
         const selectorStatus = {};
@@ -452,22 +442,8 @@ function scheduleBreakCheck() {
 
         const toArr = v => !v ? [] : Array.isArray(v) ? v : [v];
 
-        // Эвристические подсказки для сломанных полей
         const anyBroken = Object.values(selectorStatus).some(s => s === 'broken' || s === 'missing');
-        let heuristicSuggestions = null;
-        if (anyBroken) {
-            if (!heuristic) heuristic = detectTilesHeuristic();
-            console.log('🔍 эвристика (anyBroken):', heuristic);
-            if (heuristic) {
-                heuristicSuggestions = {};
-                if (selectorStatus.tile !== 'ok' && heuristic.tile) heuristicSuggestions.tile = heuristic.tile;
-                if (selectorStatus.price !== 'ok' && heuristic.price) heuristicSuggestions.price = heuristic.price;
-                if (selectorStatus.title !== 'ok' && heuristic.title) heuristicSuggestions.title = heuristic.title;
-                if (selectorStatus.link !== 'ok' && heuristic.link) heuristicSuggestions.link = heuristic.link;
-            }
-        }
-
-        console.log('🔍 heuristicSuggestions:', heuristicSuggestions);
+        const heuristicSuggestions = null;
 
         window._tileCheckResult = {
             found: foundReal,
@@ -486,7 +462,7 @@ function scheduleBreakCheck() {
             },
             fullConfig: orig,
         };
-        if (found === 0 && !SELECTORS._heuristic) tryHeuristicSelectors(SELECTORS);
+
     }, 3000);
     [4200, 6500, 9000].forEach(delay => setTimeout(() => {
         if (!extensionEnabled) return;

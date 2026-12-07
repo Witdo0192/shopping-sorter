@@ -132,11 +132,47 @@ function createMultiSearchRuns(api) {
     }
 
     function createCollection() {
+        // Совместимость со старым действием: теперь это очистка единственной коллекции.
+        return clearCollection();
+    }
+
+    function clearCollection() {
         return enqueue(async () => {
             const collection = {id: makeMultiSearchId(), createdAt: Date.now(), updatedAt: Date.now(), records: []};
             await api.storage.local.set({[MULTI_SEARCH_COLLECTION_KEY]: collection});
             return {ok: true, collection};
         });
+    }
+
+    async function appendManualCollection(records, sender) {
+        return enqueue(async () => {
+            // Проверка в фоне обязательна: сообщение могло быть отправлено другой
+            // вкладкой непосредственно перед выключением общего переключателя.
+            const settings = await api.storage.local.get(['manualCollectionEnabled', MULTI_SEARCH_COLLECTION_KEY]);
+            if (settings.manualCollectionEnabled !== true) return {ok: false, disabled: true};
+            const collection = settings[MULTI_SEARCH_COLLECTION_KEY];
+            if (!collection?.id || !Array.isArray(records) || !records.length) return {ok: false};
+            const host = String(sender?.tab?.url || '').match(/^https?:\/\/([^/]+)/i)?.[1] || 'unknown';
+            const siteId = 'manual:' + host.toLowerCase();
+            const now = Date.now();
+            const incoming = records.filter(record => record && record.key && record.title).map(record => ({
+                ...record, siteId, siteName: host, sourceQuery: 'Ручной поиск', addedAt: now
+            }));
+            const byKey = new Map((collection.records || []).map(record => [record.siteId + '|' + record.key, record]));
+            for (const record of incoming) byKey.set(siteId + '|' + record.key, record);
+            collection.records = [...byKey.values()].slice(-MULTI_SEARCH_COLLECTION_MAX_RECORDS);
+            collection.updatedAt = now;
+            await api.storage.local.set({[MULTI_SEARCH_COLLECTION_KEY]: collection});
+            return {ok: true, count: incoming.length};
+        });
+    }
+
+    async function ensureCollection() {
+        const stored = await api.storage.local.get(MULTI_SEARCH_COLLECTION_KEY);
+        if (stored[MULTI_SEARCH_COLLECTION_KEY]?.id) return stored[MULTI_SEARCH_COLLECTION_KEY];
+        const collection = {id: makeMultiSearchId(), createdAt: Date.now(), updatedAt: Date.now(), records: []};
+        await api.storage.local.set({[MULTI_SEARCH_COLLECTION_KEY]: collection});
+        return collection;
     }
 
     // Показываем вкладки по очереди. Если пользователь смотрит окно сам (оно в фокусе), не трогаем.
@@ -199,13 +235,15 @@ function createMultiSearchRuns(api) {
             else if (action === 'multiSearchProgress') task = progress(sender.tab?.id, message);
             else if (action === 'multiSearchStop') task = stop();
             else if (action === 'multiSearchCloseWindow') task = closeWindow();
-            else if (action === 'multiSearchNewCollection') task = createCollection();
+            else if (action === 'multiSearchNewCollection' || action === 'clearProductCollection') task = clearCollection();
+            else if (action === 'appendManualCollection') task = appendManualCollection(message.records, sender);
             if (!task) return false;
             task.then(sendResponse, error => sendResponse({ok: false, error: String(error?.message || error)}));
             return true;
         });
         api.tabs.onRemoved.addListener(onTabRemoved);
+        ensureCollection().catch(() => {});
     }
 
-    return {install, start, hello, progress, stop, closeWindow, onTabRemoved, rotate, createCollection};
+    return {install, start, hello, progress, stop, closeWindow, onTabRemoved, rotate, createCollection, clearCollection, appendManualCollection, ensureCollection};
 }

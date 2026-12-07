@@ -81,17 +81,16 @@
     <h2>Коллекция товаров</h2>
     <div class="row">
       <div id="collectionInfo" style="flex:1;font-size:13px;color:var(--text2)">Коллекция ещё не создана</div>
-      <button type="button" id="newCollectionBtn">＋ Новая коллекция</button>
-      <button type="button" id="openCollectionBtn" hidden>📦 Открыть коллекцию</button>
+      <button type="button" id="clearCollectionBtn">Очистить коллекцию</button>
+      <button type="button" id="openCollectionBtn">📦 Открыть товары</button>
     </div>
-    <div class="hint">Результаты каждого автосбора добавляются в активную коллекцию. Она сохраняется между запросами и переходами по страницам, пока вы не создадите новую.</div>
+    <div class="hint">Результаты каждого автосбора добавляются в активную коллекцию. Она сохраняется между запросами и переходами по страницам, пока вы не очистите её.</div>
   </div>
 
   <div class="card" id="lastRunCard" hidden>
     <h2>Последний сбор</h2>
     <div class="row">
       <div id="lastRunText" style="flex:1 1 220px;font-size:13px;line-height:1.5"></div>
-      <button type="button" id="lastRunOpen">📦 Открыть результаты</button>
       <button type="button" id="lastRunStop">Стоп</button>
       <button type="button" id="lastRunClose">Закрыть вкладки сбора</button>
     </div>

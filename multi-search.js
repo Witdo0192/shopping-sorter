@@ -15,7 +15,7 @@ const formHint = document.getElementById('formHint');
 const autoCollectCheck = document.getElementById('autoCollectCheck');
 const parallelLimitInput = document.getElementById('parallelLimit');
 const collectionInfo = document.getElementById('collectionInfo');
-const newCollectionBtn = document.getElementById('newCollectionBtn');
+const clearCollectionBtn = document.getElementById('clearCollectionBtn');
 const openCollectionBtn = document.getElementById('openCollectionBtn');
 const siteChips = document.getElementById('siteChips');
 const savedList = document.getElementById('savedList');
@@ -239,10 +239,6 @@ function renderLastRun() {
     document.getElementById('lastRunClose').hidden = lastRun.sites.every(s => s.status === 'closed');
 }
 
-function openResultsPage() {
-    chrome.tabs.create({url: chrome.runtime.getURL('multi-results.html'), active: true});
-}
-
 function openCollectionPage() {
     chrome.tabs.create({url: chrome.runtime.getURL('multi-results.html?collection=1'), active: true});
 }
@@ -307,21 +303,20 @@ function renderAll() {
     renderSites();
 }
 
-document.getElementById('lastRunOpen').addEventListener('click', openResultsPage);
 
 function renderCollection(collection) {
     const count = collection?.records?.length || 0;
-    collectionInfo.textContent = collection ? `Создана ${new Date(collection.createdAt).toLocaleString()} · ${count} товаров` : 'Коллекция ещё не создана';
-    openCollectionBtn.hidden = !collection;
+    collectionInfo.textContent = collection ? `Обновлена ${new Date(collection.updatedAt || collection.createdAt).toLocaleString()} · ${count} товаров` : 'Коллекция загружается…';
+    openCollectionBtn.hidden = false;
 }
 
-newCollectionBtn.addEventListener('click', () => {
+clearCollectionBtn.addEventListener('click', () => {
     const currentCount = Number((collectionInfo.textContent.match(/(\d+) товаров?/) || [])[1] || 0);
-    if (currentCount && !confirm('Создать новую коллекцию? Текущая коллекция будет очищена.')) return;
-    chrome.runtime.sendMessage({action: 'multiSearchNewCollection'}, answer => {
-        if (chrome.runtime.lastError || !answer?.ok) { toast('Не удалось создать коллекцию'); return; }
+    if (!confirm(currentCount ? `Очистить коллекцию из ${currentCount} товаров? Это действие нельзя отменить.` : 'Очистить текущую коллекцию?')) return;
+    chrome.runtime.sendMessage({action: 'clearProductCollection'}, answer => {
+        if (chrome.runtime.lastError || !answer?.ok) { toast('Не удалось очистить коллекцию'); return; }
         renderCollection(answer.collection);
-        toast('Новая коллекция создана');
+        toast('Коллекция очищена');
     });
 });
 openCollectionBtn.addEventListener('click', openCollectionPage);

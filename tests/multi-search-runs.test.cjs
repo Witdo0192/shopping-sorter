@@ -201,3 +201,34 @@ test('после завершения сбор возобновляется на
     assert.equal(role.autoStart, true);
     assert.equal(f.store.multiSearchRun.sites[0].status, 'loading');
 });
+
+test('ручной поиск пополняет единую коллекцию только при глобально включённом флаге и дедуплицирует по сайту', async () => {
+    const f = fakeChrome();
+    f.store.manualCollectionEnabled = true;
+    f.store.multiSearchCollection = {id: 'collection', createdAt: 1, updatedAt: 1, records: []};
+    const runs = load().createMultiSearchRuns(f.api);
+    runs.install();
+    const sendManual = (records, url = 'https://shop.example/search?q=x') => new Promise(resolve => {
+        f.listeners.message({action: 'appendManualCollection', records}, {tab: {id: 44, url}}, resolve);
+    });
+    assert.equal((await sendManual([record('p1'), record('p2')])).ok, true);
+    await sendManual([record('p1', {price: 75})]);
+    assert.deepEqual(f.store.multiSearchCollection.records.map(r => [r.key, r.price]), [['p1', 75], ['p2', 100]]);
+    f.store.manualCollectionEnabled = false;
+    const ignored = await sendManual([record('p3')]);
+    assert.equal(ignored.disabled, true);
+    assert.deepEqual(f.store.multiSearchCollection.records.map(r => r.key), ['p1', 'p2']);
+});
+
+test('очистка коллекции заменяет её пустой коллекцией, не затрагивая глобальный флаг', async () => {
+    const f = fakeChrome();
+    f.store.manualCollectionEnabled = true;
+    f.store.multiSearchCollection = {id: 'old', createdAt: 1, updatedAt: 1, records: [record('x')]};
+    const runs = load().createMultiSearchRuns(f.api);
+    runs.install();
+    const answer = plain(await send(f.listeners, {action: 'clearProductCollection'}));
+    assert.equal(answer.ok, true);
+    assert.equal(answer.collection.records.length, 0);
+    assert.notEqual(answer.collection.id, 'old');
+    assert.equal(f.store.manualCollectionEnabled, true);
+});

@@ -3,6 +3,7 @@
 
 const watchedTiles = new Set(); // ключи плиток за которыми уже следим
 const savedKeysCache = new Set(); // кэш ключей сохранённых карточек
+const manualCollectionSentTiles = new Map(); // копии карточек, уже отправленные в общую коллекцию
 
 // Номер карточки в исходной выдаче: порядок первого появления на странице (с 1).
 // Номер присваивается один раз и не меняется при обновлении копии в seenTiles;
@@ -170,6 +171,24 @@ function collectTiles() {
 
     lastRejectedTiles = rejectedNow;
     if (newKeys.length > 0) refreshSearchBadgesInSaved([...new Set(newKeys)]);
+    // Ручной поиск пополняет единую коллекцию только при включённом
+    // глобальном флаге. Отправляем также карточки, уже найденные до включения
+    // флага; повторно отправляем только если DOM-копия товара изменилась.
+    // Background повторно проверяет флаг перед записью, поэтому запоздавшие
+    // сообщения после выключения будут отброшены.
+    if (manualCollectionEnabled && typeof tileToMultiSearchRecord === 'function') {
+        const records = [];
+        for (const [key, tile] of seenTiles) {
+            if (manualCollectionSentTiles.get(key) === tile) continue;
+            const record = tileToMultiSearchRecord(tile, key);
+            if (record?.title) records.push(record);
+            manualCollectionSentTiles.set(key, tile);
+        }
+        if (records.length) {
+            try { chrome.runtime.sendMessage({ action: 'appendManualCollection', records }).catch?.(() => {}); }
+            catch { }
+        }
+    }
     updateLiveCounterBadge();
 }
 
