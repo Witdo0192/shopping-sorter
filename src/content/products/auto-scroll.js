@@ -15,8 +15,17 @@ const AUTO_SCROLL_LIMITS = {
 const AUTO_SCROLL_MORE_PATTERN = /^(показать\s+ещ[её]|загрузить\s+ещ[её]|ещ[её]\s+товары?|показать\s+больше|load\s+more|show\s+more)/i;
 const AUTO_SCROLL_USER_KEYS = new Set(['PageDown', 'PageUp', 'Home', 'End', ' ', 'ArrowDown', 'ArrowUp']);
 
+const AUTO_SCROLL_HIDDEN_WAIT_MS = 45000; // сколько ждать показа скрытой вкладки, прежде чем прокручивать «вслепую»
+
 let autoScrollState = null; // null, пока сбор ни разу не запускали
 let autoScrollTimer = null;
+const autoScrollListeners = new Set();
+
+// Подписка на изменения хода сбора (шаг, остановка). Возвращает функцию отписки.
+function onAutoScrollChange(listener) {
+    autoScrollListeners.add(listener);
+    return () => autoScrollListeners.delete(listener);
+}
 
 function autoScrollWindowTarget() {
     const root = () => document.scrollingElement || document.documentElement || document.body;
@@ -91,7 +100,11 @@ function getAutoScrollStatus() {
 }
 
 function notifyAutoScrollChange() {
-    try { renderAutoScrollIndicator(getAutoScrollStatus()); } catch { }
+    const status = getAutoScrollStatus();
+    try { renderAutoScrollIndicator(status); } catch { }
+    for (const listener of autoScrollListeners) {
+        try { listener(status); } catch { }
+    }
 }
 
 function onAutoScrollUserInput(event) {
@@ -130,9 +143,25 @@ function autoScrollStep() {
     if (!s?.running) return;
     try {
         if (!extensionEnabled) return stopAutoScroll('disabled');
-        if (Date.now() - s.startedAt > AUTO_SCROLL_LIMITS.maxDurationMs) return stopAutoScroll('timeout');
+        const now = Date.now();
+        // Скрытая вкладка не рисуется, и сайт не подгружает карточки: ждём, пока её покажут,
+        // и не считаем это время. Если вкладку так и не показали, прокручиваем вслепую.
+        if (s.waitWhenHidden && document.hidden) {
+            s.hiddenSince ??= now;
+            if (now - s.hiddenSince < AUTO_SCROLL_HIDDEN_WAIT_MS) {
+                s.startedAt += now - s.lastStepAt;
+                s.lastStepAt = now;
+                collectTiles();
+                notifyAutoScrollChange();
+                return scheduleAutoScrollStep(1000);
+            }
+        } else {
+            s.hiddenSince = null;
+        }
+        s.lastStepAt = now;
+        if (now - s.startedAt > s.maxDurationMs) return stopAutoScroll('timeout');
         collectTiles();
-        if (seenTiles.size >= AUTO_SCROLL_LIMITS.maxTiles) return stopAutoScroll('limit');
+        if (seenTiles.size >= s.maxTiles) return stopAutoScroll('limit');
 
         const size = seenTiles.size;
         const max = s.target.max();
@@ -163,11 +192,13 @@ function autoScrollStep() {
     }
 }
 
+// options: maxTiles, maxDurationMs — свои лимиты; waitWhenHidden — не прокручивать скрытую вкладку.
 // Возвращает { started, reason? }. Не запускается повторно и на нераспознанных сайтах.
-function startAutoScroll() {
+// У известного сайта без карточек на момент запуска (SPA ещё рисует страницу) сбор допустим.
+function startAutoScroll(options = {}) {
     if (autoScrollState?.running) return { started: false, reason: 'already-running' };
     if (!extensionEnabled) return { started: false, reason: 'disabled' };
-    if (!SELECTORS || SELECTORS._broken) return { started: false, reason: 'unsupported' };
+    if (!SELECTORS || (SELECTORS._broken && !SELECTOR_PROFILES.length)) return { started: false, reason: 'unsupported' };
     // Панель блокирует прокрутку страницы, поэтому закрываем её перед сбором.
     if (document.getElementById('products-sorted-popup')) window._ssClosePopup?.();
 
@@ -177,6 +208,9 @@ function startAutoScroll() {
         running: true, reason: null, target,
         startedAt: Date.now(), startTop: target.top(),
         initialSize: seenTiles.size, lastSize: seenTiles.size, lastMax: target.max(), idleRounds: 0,
+        maxTiles: options.maxTiles ?? AUTO_SCROLL_LIMITS.maxTiles,
+        maxDurationMs: options.maxDurationMs ?? AUTO_SCROLL_LIMITS.maxDurationMs,
+        waitWhenHidden: !!options.waitWhenHidden, hiddenSince: null, lastStepAt: Date.now(),
     };
     // wheel/touch/клавиши страницы — это человек: сразу отдаём ему управление.
     for (const type of ['wheel', 'touchstart', 'keydown']) window.addEventListener(type, onAutoScrollUserInput, { capture: true, passive: true });

@@ -12,6 +12,7 @@ const queryInput = document.getElementById('queryInput');
 const saveCheck = document.getElementById('saveCheck');
 const openBtn = document.getElementById('openBtn');
 const formHint = document.getElementById('formHint');
+const autoCollectCheck = document.getElementById('autoCollectCheck');
 const siteChips = document.getElementById('siteChips');
 const savedList = document.getElementById('savedList');
 const siteList = document.getElementById('siteList');
@@ -209,6 +210,47 @@ function addSite(name, rawTemplate) {
     return true;
 }
 
+const RUN_STATUS_TEXT = {
+    loading: 'загрузка', collecting: 'идёт сбор', done: 'готово', stopped: 'остановлено',
+    unsupported: 'сайт не распознан', empty: 'карточек нет', error: 'ошибка', closed: 'вкладка закрыта'
+};
+const lastRunCard = document.getElementById('lastRunCard');
+const lastRunText = document.getElementById('lastRunText');
+let lastRun = null;
+
+function renderLastRun() {
+    lastRunCard.hidden = !lastRun;
+    if (!lastRun) return;
+    lastRunText.replaceChildren();
+    const title = document.createElement('b');
+    title.textContent = `«${lastRun.query}»`;
+    lastRunText.appendChild(title);
+    for (const site of lastRun.sites) {
+        const line = document.createElement('div');
+        line.textContent = `${site.name}: ${site.count || 0} — ${RUN_STATUS_TEXT[site.status] || site.status}`;
+        lastRunText.appendChild(line);
+    }
+    const working = lastRun.sites.some(s => isMultiSearchSiteActive(s));
+    document.getElementById('lastRunStop').hidden = !working;
+    document.getElementById('lastRunClose').hidden = lastRun.sites.every(s => s.status === 'closed');
+}
+
+function openResultsPage() {
+    chrome.tabs.create({url: chrome.runtime.getURL('multi-results.html'), active: true});
+}
+
+// Окно со вкладками создаёт фон: так вкладки и их состояние не зависят от этой страницы.
+function startAutoCollect(targets, query) {
+    const sites = targets.map(t => ({siteId: t.id, name: t.name, url: t.url}));
+    chrome.runtime.sendMessage({action: 'multiSearchStart', query, sites}, answer => {
+        if (chrome.runtime.lastError || !answer?.ok) {
+            toast('Не удалось открыть окно сбора');
+            return;
+        }
+        openResultsPage();
+    });
+}
+
 // withSave: true для обычной отправки формы (учитывает чекбокс сохранения); ▶ у сохранённого запроса не пересохраняет.
 function openSearch(withSave) {
     const query = queryInput.value.trim().replace(/\s+/g, ' ');
@@ -224,6 +266,8 @@ function openSearch(withSave) {
         renderSaved();
         toast('Запрос сохранён');
     }
+    chrome.storage.local.set({multiSearchAutoCollect: autoCollectCheck.checked});
+    if (autoCollectCheck.checked) { startAutoCollect(targets, query); return; }
     targets.forEach((target, index) => chrome.tabs.create({url: target.url, active: index === 0}));
 }
 
@@ -253,7 +297,17 @@ function renderAll() {
     renderSites();
 }
 
-chrome.storage.local.get(['searchSites', 'savedShopSearches'], data => {
+document.getElementById('lastRunOpen').addEventListener('click', openResultsPage);
+document.getElementById('lastRunStop').addEventListener('click', () => chrome.runtime.sendMessage({action: 'multiSearchStop'}));
+document.getElementById('lastRunClose').addEventListener('click', () => chrome.runtime.sendMessage({action: 'multiSearchCloseWindow'}));
+chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.multiSearchRun) { lastRun = changes.multiSearchRun.newValue || null; renderLastRun(); }
+});
+
+chrome.storage.local.get(['searchSites', 'savedShopSearches', 'multiSearchAutoCollect', 'multiSearchRun'], data => {
+    autoCollectCheck.checked = data.multiSearchAutoCollect !== false;
+    lastRun = data.multiSearchRun || null;
+    renderLastRun();
     searchSites = normalizeSearchSites(data.searchSites);
     savedShopSearches = normalizeSavedShopSearches(data.savedShopSearches);
     searchSites.filter(s => s.enabled).forEach(s => checkedSiteIds.add(s.id));

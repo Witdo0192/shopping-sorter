@@ -43,6 +43,7 @@
     .add-form input{flex:none;min-width:0;width:100%;font-size:13px}
     .presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center;font-size:12px;color:var(--text2)}
     .presets button{padding:3px 9px;font-size:12px;border-radius:999px}
+    [hidden]{display:none!important}
     .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1a1d23;color:#fff;padding:9px 16px;border-radius:8px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s}
     .toast.show{opacity:1}
     @media (max-width:560px){.add-form{grid-template-columns:1fr}.site-item .name{flex-basis:90px}}
@@ -64,8 +65,21 @@
         <button type="button" id="selectAllBtn" style="margin-left:auto">Выбрать все</button>
         <button type="button" id="selectNoneBtn">Снять все</button>
       </div>
+      <label class="save-line" style="margin-top:10px" title="Сайты открываются в отдельном окне без фокуса, сами прокручиваются, а все найденные товары собираются в одном окне с фильтрами и сортировкой">
+        <input type="checkbox" id="autoCollectCheck" checked> 🤖 Собирать товары автоматически (в фоновом окне) и показать всё вместе
+      </label>
       <div class="hint" id="formHint"></div>
     </form>
+  </div>
+
+  <div class="card" id="lastRunCard" hidden>
+    <h2>Последний сбор</h2>
+    <div class="row">
+      <div id="lastRunText" style="flex:1 1 220px;font-size:13px;line-height:1.5"></div>
+      <button type="button" id="lastRunOpen">📦 Открыть результаты</button>
+      <button type="button" id="lastRunStop">Стоп</button>
+      <button type="button" id="lastRunClose">Закрыть вкладки сбора</button>
+    </div>
   </div>
 
   <div class="card">

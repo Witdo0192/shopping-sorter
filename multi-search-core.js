@@ -114,3 +114,83 @@ function buildSearchTargets(sites, selectedIds, query) {
     }
     return targets;
 }
+
+// ─── Автосбор товаров с нескольких сайтов ─────────────────────────────────────
+// Вкладки поиска открываются в отдельном окне, каждая сама прокручивается и шлёт карточки
+// в фон (multi-search-runs.js); страница multi-results.html показывает всё вместе.
+// Хранилище chrome.storage.local: multiSearchRun (запуск и статусы сайтов) и
+// multiSearchData:<runId>:<siteId> ({records:[...]}, карточки одного сайта).
+
+const MULTI_SEARCH_MAX_TILES_PER_SITE = 1000;
+const MULTI_SEARCH_ROTATE_MS = 4000;     // сколько вкладка остаётся видимой, пока другие ждут очереди
+const MULTI_SEARCH_DATA_PREFIX = 'multiSearchData:';
+// Пока статус не из этого списка, вкладка ещё работает и ей нужна очередь на показ.
+const MULTI_SEARCH_ACTIVE_STATUSES = ['loading', 'collecting'];
+
+function multiSearchDataKey(runId, siteId) {
+    return MULTI_SEARCH_DATA_PREFIX + runId + ':' + siteId;
+}
+
+function isMultiSearchSiteActive(site) {
+    return MULTI_SEARCH_ACTIVE_STATUSES.includes(site?.status);
+}
+
+// Карточка сайта: ключ, название, цена, рейтинг, отзывы, доставка, ссылка, картинка, валюта.
+// Обрезаем строки и отбрасываем записи без ключа и названия: хранилище ограничено 10 МБ.
+function normalizeMultiSearchRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const key = String(raw.key ?? '').slice(0, 300);
+    const title = String(raw.title ?? '').slice(0, 300);
+    if (!key || !title) return null;
+    const num = value => (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) ? null : Number(value);
+    const text = (value, max) => { const s = String(value ?? ''); return s.length > max ? '' : s; };
+    return {
+        key, title,
+        price: num(raw.price),
+        rating: num(raw.rating),
+        reviews: num(raw.reviews),
+        delivery: num(raw.delivery),
+        url: text(raw.url, 600),
+        image: /^https?:/i.test(raw.image || '') ? text(raw.image, 600) : '',
+        currency: String(raw.currency ?? '').slice(0, 3)
+    };
+}
+
+// Добавляет/обновляет карточки по ключу. Порядок — порядок первого появления; сверх лимита новые отбрасываются.
+function mergeMultiSearchRecords(existing, incoming, limit = MULTI_SEARCH_MAX_TILES_PER_SITE) {
+    const byKey = new Map();
+    for (const record of existing || []) if (record?.key) byKey.set(record.key, record);
+    let overflow = false;
+    for (const raw of incoming || []) {
+        const record = normalizeMultiSearchRecord(raw);
+        if (!record) continue;
+        if (!byKey.has(record.key) && byKey.size >= limit) { overflow = true; continue; }
+        byKey.set(record.key, record);
+    }
+    return {records: [...byKey.values()], overflow};
+}
+
+// Какую вкладку показать следующей. Идёт по кругу после текущей активной среди ещё работающих.
+// Возвращает tabId или null (переключать нечего или текущая вкладка единственная работающая).
+function pickNextRotationTab(sites, activeTabId, now, lastSwitchAt, sliceMs = MULTI_SEARCH_ROTATE_MS) {
+    const list = (sites || []).filter(s => Number.isInteger(s.tabId));
+    const working = list.filter(isMultiSearchSiteActive);
+    if (!working.length) return null;
+    const activeSite = list.find(s => s.tabId === activeTabId);
+    const activeWorking = !!activeSite && isMultiSearchSiteActive(activeSite);
+    if (activeWorking && working.length === 1) return null;
+    if (activeWorking && now - lastSwitchAt < sliceMs) return null;
+    const from = activeSite ? list.indexOf(activeSite) : -1;
+    for (let step = 1; step <= list.length; step++) {
+        const candidate = list[(from + step) % list.length];
+        if (candidate.tabId !== activeTabId && isMultiSearchSiteActive(candidate)) return candidate.tabId;
+    }
+    return null;
+}
+
+// Итоговый статус сайта по причине остановки автопрокрутки.
+function multiSearchStatusForReason(reason) {
+    if (reason === 'done' || reason === 'limit' || reason === 'timeout') return 'done';
+    if (reason === 'user' || reason === 'disabled') return 'stopped';
+    return 'error';
+}

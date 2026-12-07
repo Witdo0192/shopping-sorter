@@ -44,6 +44,12 @@ for (const node of parse(fs.readFileSync(path.join(root,'multi-search-core.js'),
     else if (node.type === 'FunctionDeclaration') collectNames(node.id,multiSearchCoreNames,'readonly');
 }
 
+// Фон подключает multi-search-core.js и multi-search-runs.js через importScripts: их верхние объявления общие.
+const multiSearchRunsNames = {};
+for (const node of parse(fs.readFileSync(path.join(root,'multi-search-runs.js'),'utf8'),{ecmaVersion:'latest',sourceType:'script'}).body) {
+    if (node.type === 'FunctionDeclaration') collectNames(node.id,multiSearchRunsNames,'readonly');
+}
+
 const rules = {
     'no-undef': ['error',{typeof:true}],
     // Callbacks/getters may safely read an outer binding declared later.
@@ -93,8 +99,16 @@ export default [
         languageOptions:{sourceType:'script',globals:{...globals.browser,chrome:'readonly',...multiSearchCoreNames}}
     },
     {
+        files:['multi-results.js'],
+        languageOptions:{sourceType:'script',globals:{...globals.browser,chrome:'readonly',...Object.assign({},...contentScripts.map(file => declarations.get(file)))}}
+    },
+    {
+        files:['multi-search-runs.js'],
+        languageOptions:{sourceType:'script',globals:{...globals.serviceworker,chrome:'readonly',...multiSearchCoreNames}}
+    },
+    {
         files:['background.js'],
-        languageOptions:{sourceType:'script',globals:{...globals.serviceworker,chrome:'readonly'}}
+        languageOptions:{sourceType:'script',globals:{...globals.serviceworker,chrome:'readonly',...multiSearchCoreNames,...multiSearchRunsNames}}
     },
     {
         files:['eslint.config.mjs','tests/**/*.cjs'],

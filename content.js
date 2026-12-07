@@ -306,6 +306,7 @@ async function init() {
         }, 2000);
 
         extensionInitialized = true;
+        startMultiSearchCollector().catch(() => {});
     } finally {
         extensionInitInProgress = false;
     }

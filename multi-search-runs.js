@@ -1,0 +1,162 @@
+// Фоновая часть автосбора: открывает окно с вкладками поиска, принимает карточки от вкладок,
+// хранит их по сайтам и по очереди показывает вкладки (скрытая вкладка Chrome не рисуется,
+// и сайт не подгружает карточки). Логика слияния и очереди — в multi-search-core.js.
+// api — объект chrome (в тестах подменяется); все записи в хранилище идут через одну очередь.
+function createMultiSearchRuns(api) {
+    let queue = Promise.resolve();
+    let lastSwitchAt = 0;
+    const enqueue = task => {
+        const result = queue.then(task);
+        queue = result.catch(() => {});
+        return result;
+    };
+    const readRun = async () => (await api.storage.local.get('multiSearchRun')).multiSearchRun || null;
+    const writeRun = run => api.storage.local.set({multiSearchRun: run});
+
+    async function clearOldData() {
+        const all = await api.storage.local.get(null);
+        const stale = Object.keys(all).filter(key => key.startsWith(MULTI_SEARCH_DATA_PREFIX));
+        if (stale.length) await api.storage.local.remove(stale);
+    }
+
+    // sites: [{siteId, name, url}]. Окно создаётся без фокуса, чтобы не мешать пользователю.
+    function start(message) {
+        return enqueue(async () => {
+            const sites = (message.sites || []).filter(s => s && s.siteId && /^https?:/i.test(s.url || ''));
+            if (!sites.length) return {ok: false, error: 'no-sites'};
+            await clearOldData();
+            const urls = sites.map(s => s.url);
+            let win;
+            try {
+                win = await api.windows.create({url: urls, focused: false, width: 1100, height: 800, left: 60, top: 60});
+            } catch {
+                // Размер не поместился на экран — пусть Chrome выберет его сам.
+                win = await api.windows.create({url: urls, focused: false});
+            }
+            const tabs = win.tabs || [];
+            const run = {
+                runId: makeMultiSearchId(),
+                query: String(message.query || ''),
+                startedAt: Date.now(),
+                windowId: win.id,
+                sites: sites.map((s, index) => ({
+                    siteId: s.siteId, name: s.name, url: s.url,
+                    tabId: tabs[index]?.id ?? null,
+                    status: tabs[index] ? 'loading' : 'error', reason: null, count: 0
+                }))
+            };
+            await writeRun(run);
+            lastSwitchAt = Date.now();
+            return {ok: true, runId: run.runId, windowId: win.id};
+        });
+    }
+
+    // Идёт через ту же очередь: вкладка может спросить о роли, пока запуск ещё записывается.
+    function hello(tabId) {
+        return enqueue(async () => {
+            const run = await readRun();
+            const site = run?.sites.find(s => s.tabId === tabId);
+            if (!site) return {role: null};
+            return {role: {runId: run.runId, siteId: site.siteId, siteName: site.name, autoStart: site.status !== 'stopped', maxTiles: MULTI_SEARCH_MAX_TILES_PER_SITE}};
+        });
+    }
+
+    function progress(tabId, message) {
+        return enqueue(async () => {
+            const run = await readRun();
+            const site = run?.sites.find(s => s.tabId === tabId);
+            if (!site) return {ok: false};
+            if (Array.isArray(message.records) && message.records.length) {
+                const dataKey = multiSearchDataKey(run.runId, site.siteId);
+                const existing = (await api.storage.local.get(dataKey))[dataKey]?.records || [];
+                const merged = mergeMultiSearchRecords(existing, message.records);
+                try {
+                    await api.storage.local.set({[dataKey]: {records: merged.records}});
+                    site.count = merged.records.length;
+                } catch {
+                    site.status = 'error';
+                    site.reason = 'quota';
+                }
+            }
+            if (site.reason !== 'quota') {
+                // phase приходит от вкладки; 'finished' переводится в итоговый статус по причине остановки прокрутки.
+                const status = message.phase === 'finished' ? multiSearchStatusForReason(message.reason)
+                    : ['collecting', 'unsupported', 'empty', 'error'].includes(message.phase) ? message.phase : null;
+                if (status) { site.status = status; site.reason = message.reason || null; }
+                else if (site.status === 'loading') site.status = 'collecting';
+            }
+            await writeRun(run);
+            return {ok: true, run};
+        }).then(async result => {
+            if (result.ok) await rotate(result.run);
+            return {ok: result.ok};
+        });
+    }
+
+    // Показываем вкладки по очереди. Если пользователь смотрит окно сам (оно в фокусе), не трогаем.
+    async function rotate(run) {
+        try {
+            const win = await api.windows.get(run.windowId);
+            if (!win || win.focused) return;
+            const [active] = await api.tabs.query({windowId: run.windowId, active: true});
+            const next = pickNextRotationTab(run.sites, active?.id, Date.now(), lastSwitchAt);
+            if (next === null) return;
+            lastSwitchAt = Date.now();
+            await api.tabs.update(next, {active: true});
+        } catch { /* окно закрыто пользователем */ }
+    }
+
+    function finishActive(status) {
+        return enqueue(async () => {
+            const run = await readRun();
+            if (!run) return {ok: false};
+            for (const site of run.sites) {
+                if (!isMultiSearchSiteActive(site)) continue;
+                site.status = status;
+                if (status === 'stopped' && Number.isInteger(site.tabId)) {
+                    api.tabs.sendMessage(site.tabId, {action: 'stopAutoScroll'}).catch(() => {});
+                }
+            }
+            await writeRun(run);
+            return {ok: true, run};
+        });
+    }
+
+    async function stop() { await finishActive('stopped'); return {ok: true}; }
+
+    async function closeWindow() {
+        const run = await readRun();
+        if (!run) return {ok: false};
+        await finishActive('closed');
+        try { await api.windows.remove(run.windowId); } catch { /* уже закрыто */ }
+        return {ok: true};
+    }
+
+    function onTabRemoved(tabId) {
+        return enqueue(async () => {
+            const run = await readRun();
+            const site = run?.sites.find(s => s.tabId === tabId);
+            if (!site || !isMultiSearchSiteActive(site)) return;
+            site.status = 'closed';
+            await writeRun(run);
+        });
+    }
+
+    function install() {
+        api.runtime.onMessage.addListener((message, sender, sendResponse) => {
+            const action = message?.action;
+            let task = null;
+            if (action === 'multiSearchStart') task = start(message);
+            else if (action === 'multiSearchHello') task = hello(sender.tab?.id);
+            else if (action === 'multiSearchProgress') task = progress(sender.tab?.id, message);
+            else if (action === 'multiSearchStop') task = stop();
+            else if (action === 'multiSearchCloseWindow') task = closeWindow();
+            if (!task) return false;
+            task.then(sendResponse, error => sendResponse({ok: false, error: String(error?.message || error)}));
+            return true;
+        });
+        api.tabs.onRemoved.addListener(onTabRemoved);
+    }
+
+    return {install, start, hello, progress, stop, closeWindow, onTabRemoved, rotate};
+}

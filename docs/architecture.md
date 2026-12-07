@@ -29,7 +29,9 @@ src/content/
 background.js                 изображения в IndexedDB и сообщения
 popup.js / settings.js        отдельные страницы расширения
 multi-search.html/.js         страница поиска товара на нескольких сайтах
-multi-search-core.js          её чистая логика (адреса, нормализация), без DOM и chrome
+multi-search-core.js          её чистая логика (адреса, нормализация, слияние карточек, очередь вкладок), без DOM и chrome
+multi-search-runs.js          фон: окно со вкладками сбора, хранение карточек, показ вкладок по очереди
+multi-results.html/.js        общие результаты: панель расширения над карточками со всех вкладок сбора
 ```
 
 Точные файлы и функции перечислены в [карте кода](code-map.md).
@@ -81,6 +83,9 @@ const view = createSearchProductsView({
 | Клоны текущих карточек | `ui/search-products-view.js` |
 | Кэш вариантов автодополнения | `ui/attribute-suggestions.js` |
 | Настройки отображения бейджей | `ui/unit-badges.js` (цена за единицу), `ui/index-badges.js` (номер в выдаче) |
+| Запуск автосбора, статусы сайтов, карточки по сайтам, очередь показа вкладок | `multi-search-runs.js` (только фон; слияние и очередь — `multi-search-core.js`) |
+| Отправленные в фон карточки вкладки сбора | `products/multi-search-collector.js` |
+| Карточки общих результатов (`seenTiles` страницы результатов) | `multi-results.js` |
 | Сайты для поиска и сохранённые запросы товаров | `multi-search.js` (хранение — `searchSites`, `savedShopSearches`); правила адресов — `multi-search-core.js` |
 
 Нижний слой пока использует общую область обычных content scripts:

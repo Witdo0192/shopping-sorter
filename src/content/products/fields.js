@@ -185,6 +185,8 @@ function getTileKey(tile) {
 
 function getTileUrl(tile) {
     if (!tile) return '';
+    // Нормализованная карточка (общий поиск по сайтам) хранит ссылку сама; у живых карточек магазина ssUrl не задаётся.
+    if (tile.dataset?.ssUrl) return tile.dataset.ssUrl;
     for (const sel of profileFieldSelectors(tile, 'link')) {
         if (sel === CURRENT_PAGE_LINK_SELECTOR) {
             try { return window.location.href; } catch { return ''; }

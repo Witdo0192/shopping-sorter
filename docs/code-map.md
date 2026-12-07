@@ -61,6 +61,7 @@
 | `src/content/ui/index-badges.js` | Плашка «№ в выдаче»: предпочтения, создание, обновление и раздел в меню 🏷️ |
 | `src/content/products/auto-scroll.js` | Автопрокрутка для сбора карточек: `startAutoScroll`, `stopAutoScroll`, `autoScrollStep`, `getAutoScrollStatus`, `findAutoScrollTarget`, `findAutoScrollLoadMoreButton`; лимиты — `AUTO_SCROLL_LIMITS` |
 | `src/content/ui/auto-scroll-indicator.js` | Плашка автосбора (слева внизу): ход, «Стоп», итог и «Открыть товары» — `renderAutoScrollIndicator` |
+| `src/content/products/multi-search-collector.js` | Вкладка, открытая «Поиском на сайтах»: узнаёт свою роль, запускает автопрокрутку и шлёт новые карточки в фон — `startMultiSearchCollector`, `tileToMultiSearchRecord`, `collectMultiSearchDeltas` |
 | `src/content/ui/products-panel.js` | Создание частей панели, общее состояние, связи и закрытие |
 | `src/content/ui/` — остальные части | Отдельные функции UI; подробная таблица ниже |
 | `search.js` | Разбор и проверка поисковых выражений |
@@ -110,6 +111,7 @@
 | Подбор селекторов | `src/content/selectors/picker.js`: функции `picker*`, `openSelectorPickerPanel` |
 | Сортировка из поисковой строки | `products/sorting.js`: `parseSortRulesFromQuery`, `stripSortRulesFromQuery`, `getDslSortFieldValue`, `compareByDslSortRules` |
 | Поиск товара на нескольких сайтах | `multi-search-core.js`: `validateSearchTemplate`, `buildSearchUrl`, `buildSearchTargets`, `upsertSavedShopSearch`; страница — `multi-search.js`: `openSearch`, `addSite`, `renderChips`, `renderSaved` |
+| Автосбор в «Поиске на сайтах» | Фон: `multi-search-runs.js`: `createMultiSearchRuns` (`start`, `hello`, `progress`, `rotate`, `stop`, `closeWindow`); чистая логика — `multi-search-core.js`: `mergeMultiSearchRecords`, `normalizeMultiSearchRecord`, `pickNextRotationTab`, `multiSearchStatusForReason`; вкладка — `products/multi-search-collector.js`; общие результаты — `multi-results.html/.js`: `syncFromStorage`, `buildTile`, `renderStatusBar`; карточка по данным — `ui/product-card.js`: `buildCustomTileElement` |
 | Диалог папок | `ui/folder-dialog.js`: `getAllFoldersGlobal`, `showSaveFolderDialog` |
 | Стили панели | `ui/panel-styles.js`: `createProductsPanelStyle` |
 | Большая панель товаров | `ui/products-panel.js`: `createSortedProductsPopup` и её вложенные функции |
@@ -225,6 +227,9 @@
 (ответ `{started, reason?}`), `stopAutoScroll`, `getAutoScrollState` (ответ `{running, collected, added, reason}`).
 Кнопка «Авто-сбор прокруткой» в popup.js только отправляет их и опрашивает состояние.
 `multi-search.js` сообщений не использует: вкладки открывает через `chrome.tabs.create`.
+Сообщения к background от «Поиска на сайтах» и вкладок сбора: `multiSearchStart` (страница → окно со вкладками),
+`multiSearchHello` (вкладка спрашивает роль), `multiSearchProgress {records, phase, reason}` (`phase`: collecting,
+unsupported, empty, error, finished), `multiSearchStop`, `multiSearchCloseWindow`.
 Сообщения к background: `openSettings`, `fetchImageAsBase64`, `setImage`,
 `getImages`, `deleteImages`, `clearImages`, `pruneImages`, `getStorageSize`.
 Перед изменением сообщения найдите отправителя и обработчик, включая формат ответа.
@@ -234,6 +239,9 @@
 - `chrome.storage.local`: `savedTiles`, `sites`, `units`, флаги и предпочтения UI;
   `indexBadgeVisible` (по умолчанию выключено) и `indexBadgePosition` — плашка номера в выдаче;
   `searchSites` — `[{id, name, template, enabled}]` сайты для поиска, `template` содержит `{query}`;
+  `multiSearchRun` — `{runId, query, windowId, sites:[{siteId, name, url, tabId, status, reason, count}]}`, пишет только фон;
+  `multiSearchData:<runId>:<siteId>` — `{records:[{key,title,price,rating,reviews,delivery,url,image,currency}]}` карточки сайта
+  (до 1000 на сайт, прошлый запуск стирается при новом); `multiSearchAutoCollect` — галочка автосбора;
   `savedShopSearches` — `[{id, query, siteIds|null}]` сохранённые запросы товаров.
   Это не `savedSearchQueries` (фильтры-DSL в панели, `ui/saved-queries.js`);
   `ssBase64Migrated` — флаг существующей миграции; `_selectorDiffPending` — передача
