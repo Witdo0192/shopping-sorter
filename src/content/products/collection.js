@@ -176,7 +176,11 @@ function collectTiles() {
     // флага; повторно отправляем только если DOM-копия товара изменилась.
     // Background повторно проверяет флаг перед записью, поэтому запоздавшие
     // сообщения после выключения будут отброшены.
-    if (manualCollectionEnabled && typeof tileToMultiSearchRecord === 'function') {
+    // Не отправляем карточки со служебных страниц расширения (multi-results.html,
+    // saved-products.html): там seenTiles уже содержит отображаемые карточки коллекции,
+    // и повторный сбор DOM приводил к самодобавлению с сайтом unknown.
+    const isRealStorePage = location.protocol === 'http:' || location.protocol === 'https:';
+    if (isRealStorePage && manualCollectionEnabled && typeof tileToMultiSearchRecord === 'function') {
         const records = [];
         for (const [key, tile] of seenTiles) {
             if (manualCollectionSentTiles.get(key) === tile) continue;

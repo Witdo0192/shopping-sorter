@@ -565,25 +565,6 @@ function createSortedProductsPopup(mode = 'asc') {
     autoFilterLabel.appendChild(autoFilterChk);
     autoFilterLabel.appendChild(document.createTextNode('авто'));
     searchRow.appendChild(autoFilterLabel);
-    // Глобальный для браузера флаг: изменение синхронизируется через storage.onChanged.
-    const collectionLabel = document.createElement('label');
-    collectionLabel.title = 'Добавлять новые и обновлённые карточки ручного поиска в единую коллекцию товаров на всех вкладках браузера.';
-    collectionLabel.style.cssText = 'display:flex; align-items:center; gap:4px; font-size:11px; color:#888; cursor:pointer; white-space:nowrap; flex-shrink:0;';
-    const collectionChk = document.createElement('input');
-    collectionChk.type = 'checkbox';
-    collectionChk.checked = manualCollectionEnabled;
-    collectionChk.style.cursor = 'pointer';
-    collectionChk.addEventListener('change', () => {
-        manualCollectionEnabled = collectionChk.checked;
-        chrome.storage.local.set({ manualCollectionEnabled });
-    });
-    chrome.storage.onChanged.addListener((changes, area) => {
-        if (area !== 'local' || !changes.manualCollectionEnabled) return;
-        manualCollectionEnabled = changes.manualCollectionEnabled.newValue === true;
-        collectionChk.checked = manualCollectionEnabled;
-    });
-    collectionLabel.append(collectionChk, document.createTextNode('в коллекцию'));
-    searchRow.appendChild(collectionLabel);
     searchRow.appendChild(clearBtn);
     searchRow.appendChild(hint);
 

@@ -62,6 +62,20 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     refreshAutoScroll();
 
+    // Единый для всего браузера флаг ручного пополнения коллекции.
+    const manualCollectionToggle = document.getElementById('manualCollectionToggle');
+    chrome.storage.local.get(['manualCollectionEnabled'], d => {
+        manualCollectionToggle.checked = d.manualCollectionEnabled === true;
+    });
+    manualCollectionToggle.addEventListener('change', () => {
+        chrome.storage.local.set({ manualCollectionEnabled: manualCollectionToggle.checked });
+    });
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && changes.manualCollectionEnabled) {
+            manualCollectionToggle.checked = changes.manualCollectionEnabled.newValue === true;
+        }
+    });
+
     // Переключатель самого расширения: в выключенном состоянии content script
     // прекращает наблюдать страницу и выполнять периодические пересборы.
     const extensionEnabledToggle = document.getElementById('extensionEnabledToggle');

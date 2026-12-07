@@ -152,12 +152,25 @@ function createMultiSearchRuns(api) {
             if (settings.manualCollectionEnabled !== true) return {ok: false, disabled: true};
             const collection = settings[MULTI_SEARCH_COLLECTION_KEY];
             if (!collection?.id || !Array.isArray(records) || !records.length) return {ok: false};
-            const host = String(sender?.tab?.url || '').match(/^https?:\/\/([^/]+)/i)?.[1] || 'unknown';
-            const siteId = 'manual:' + host.toLowerCase();
+            // Принимать ручной сбор можно только от обычных HTTP(S)-страниц магазинов.
+            // Страницы расширения показывают уже собранные карточки и не должны читать сами себя.
+            let pageUrl;
+            try { pageUrl = new URL(sender?.tab?.url || ''); } catch { return {ok: false, ignored: 'invalid-origin'}; }
+            if (!['http:', 'https:'].includes(pageUrl.protocol) || !pageUrl.hostname) {
+                return {ok: false, ignored: 'internal-page'};
+            }
+            const host = pageUrl.hostname.toLowerCase();
+            const siteId = 'manual:' + host;
             const now = Date.now();
-            const incoming = records.filter(record => record && record.key && record.title).map(record => ({
-                ...record, siteId, siteName: host, sourceQuery: 'Ручной поиск', addedAt: now
-            }));
+            const incomingByKey = new Map();
+            for (const record of records) {
+                if (!record?.key || !record?.title) continue;
+                incomingByKey.set(String(record.key), {
+                    ...record, key: String(record.key), siteId, siteName: host,
+                    sourceQuery: 'Ручной поиск', addedAt: now
+                });
+            }
+            const incoming = [...incomingByKey.values()];
             const byKey = new Map((collection.records || []).map(record => [record.siteId + '|' + record.key, record]));
             for (const record of incoming) byKey.set(siteId + '|' + record.key, record);
             collection.records = [...byKey.values()].slice(-MULTI_SEARCH_COLLECTION_MAX_RECORDS);
@@ -169,7 +182,20 @@ function createMultiSearchRuns(api) {
 
     async function ensureCollection() {
         const stored = await api.storage.local.get(MULTI_SEARCH_COLLECTION_KEY);
-        if (stored[MULTI_SEARCH_COLLECTION_KEY]?.id) return stored[MULTI_SEARCH_COLLECTION_KEY];
+        const existing = stored[MULTI_SEARCH_COLLECTION_KEY];
+        if (existing?.id) {
+            // Удаляем артефакты старой ошибки 22.3: карточки, которые служебная
+            // страница расширения записала как источник unknown.
+            const cleanRecords = (existing.records || []).filter(record =>
+                record?.siteId !== 'manual:unknown' && String(record?.siteName || '').toLowerCase() !== 'unknown'
+            );
+            if (cleanRecords.length !== (existing.records || []).length) {
+                existing.records = cleanRecords;
+                existing.updatedAt = Date.now();
+                await api.storage.local.set({[MULTI_SEARCH_COLLECTION_KEY]: existing});
+            }
+            return existing;
+        }
         const collection = {id: makeMultiSearchId(), createdAt: Date.now(), updatedAt: Date.now(), records: []};
         await api.storage.local.set({[MULTI_SEARCH_COLLECTION_KEY]: collection});
         return collection;

@@ -214,10 +214,18 @@ test('ручной поиск пополняет единую коллекцию
     assert.equal((await sendManual([record('p1'), record('p2')])).ok, true);
     await sendManual([record('p1', {price: 75})]);
     assert.deepEqual(f.store.multiSearchCollection.records.map(r => [r.key, r.price]), [['p1', 75], ['p2', 100]]);
+    await sendManual([record('p3'), record('p3', {price: 60})]);
+    assert.equal(f.store.multiSearchCollection.records.filter(r => r.key === 'p3').length, 1, 'дубли в одном сообщении схлопываются');
+    const internal = await new Promise(resolve => f.listeners.message(
+        {action: 'appendManualCollection', records: [record('self-copy')]},
+        {tab: {id: 55, url: 'chrome-extension://abcdefghijklmnop/multi-results.html?collection=1'}}, resolve
+    ));
+    assert.equal(internal.ignored, 'internal-page');
+    assert.equal(f.store.multiSearchCollection.records.some(r => r.key === 'self-copy'), false, 'служебная страница расширения не может пополнить коллекцию');
     f.store.manualCollectionEnabled = false;
     const ignored = await sendManual([record('p3')]);
     assert.equal(ignored.disabled, true);
-    assert.deepEqual(f.store.multiSearchCollection.records.map(r => r.key), ['p1', 'p2']);
+    assert.deepEqual(f.store.multiSearchCollection.records.map(r => r.key), ['p1', 'p2', 'p3']);
 });
 
 test('очистка коллекции заменяет её пустой коллекцией, не затрагивая глобальный флаг', async () => {
@@ -231,4 +239,18 @@ test('очистка коллекции заменяет её пустой ко�
     assert.equal(answer.collection.records.length, 0);
     assert.notEqual(answer.collection.id, 'old');
     assert.equal(f.store.manualCollectionEnabled, true);
+});
+
+
+test('при запуске удаляются старые самодобавленные записи с источником unknown', async () => {
+    const f = fakeChrome();
+    f.store.multiSearchCollection = {id: 'existing', createdAt: 1, updatedAt: 1, records: [
+        {...record('valid'), siteId: 'manual:shop.example', siteName: 'shop.example'},
+        {...record('bad-site-id'), siteId: 'manual:unknown', siteName: 'unknown'},
+        {...record('bad-name'), siteId: 'manual:extension.local', siteName: 'unknown'}
+    ]};
+    const runs = load().createMultiSearchRuns(f.api);
+    runs.install();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(f.store.multiSearchCollection.records.map(r => r.key), ['valid']);
 });
