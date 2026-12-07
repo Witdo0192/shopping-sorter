@@ -13,6 +13,10 @@ const saveCheck = document.getElementById('saveCheck');
 const openBtn = document.getElementById('openBtn');
 const formHint = document.getElementById('formHint');
 const autoCollectCheck = document.getElementById('autoCollectCheck');
+const parallelLimitInput = document.getElementById('parallelLimit');
+const collectionInfo = document.getElementById('collectionInfo');
+const newCollectionBtn = document.getElementById('newCollectionBtn');
+const openCollectionBtn = document.getElementById('openCollectionBtn');
 const siteChips = document.getElementById('siteChips');
 const savedList = document.getElementById('savedList');
 const siteList = document.getElementById('siteList');
@@ -211,7 +215,7 @@ function addSite(name, rawTemplate) {
 }
 
 const RUN_STATUS_TEXT = {
-    loading: 'загрузка', collecting: 'идёт сбор', done: 'готово', stopped: 'остановлено',
+    loading: 'загрузка', queued: 'в очереди', collecting: 'идёт сбор', done: 'готово', stopped: 'остановлено',
     unsupported: 'сайт не распознан', empty: 'карточек нет', error: 'ошибка', closed: 'вкладка закрыта'
 };
 const lastRunCard = document.getElementById('lastRunCard');
@@ -237,6 +241,10 @@ function renderLastRun() {
 
 function openResultsPage() {
     chrome.tabs.create({url: chrome.runtime.getURL('multi-results.html'), active: true});
+}
+
+function openCollectionPage() {
+    chrome.tabs.create({url: chrome.runtime.getURL('multi-results.html?collection=1'), active: true});
 }
 
 // Окно со вкладками создаёт фон: так вкладки и их состояние не зависят от этой страницы.
@@ -266,7 +274,9 @@ function openSearch(withSave) {
         renderSaved();
         toast('Запрос сохранён');
     }
-    chrome.storage.local.set({multiSearchAutoCollect: autoCollectCheck.checked});
+    const parallelLimit = Math.max(1, Math.min(10, Math.floor(Number(parallelLimitInput.value) || 2)));
+    parallelLimitInput.value = String(parallelLimit);
+    chrome.storage.local.set({multiSearchAutoCollect: autoCollectCheck.checked, multiSearchParallelLimit: parallelLimit});
     if (autoCollectCheck.checked) { startAutoCollect(targets, query); return; }
     targets.forEach((target, index) => chrome.tabs.create({url: target.url, active: index === 0}));
 }
@@ -298,14 +308,34 @@ function renderAll() {
 }
 
 document.getElementById('lastRunOpen').addEventListener('click', openResultsPage);
+
+function renderCollection(collection) {
+    const count = collection?.records?.length || 0;
+    collectionInfo.textContent = collection ? `Создана ${new Date(collection.createdAt).toLocaleString()} · ${count} товаров` : 'Коллекция ещё не создана';
+    openCollectionBtn.hidden = !collection;
+}
+
+newCollectionBtn.addEventListener('click', () => {
+    const currentCount = Number((collectionInfo.textContent.match(/(\d+) товаров?/) || [])[1] || 0);
+    if (currentCount && !confirm('Создать новую коллекцию? Текущая коллекция будет очищена.')) return;
+    chrome.runtime.sendMessage({action: 'multiSearchNewCollection'}, answer => {
+        if (chrome.runtime.lastError || !answer?.ok) { toast('Не удалось создать коллекцию'); return; }
+        renderCollection(answer.collection);
+        toast('Новая коллекция создана');
+    });
+});
+openCollectionBtn.addEventListener('click', openCollectionPage);
 document.getElementById('lastRunStop').addEventListener('click', () => chrome.runtime.sendMessage({action: 'multiSearchStop'}));
 document.getElementById('lastRunClose').addEventListener('click', () => chrome.runtime.sendMessage({action: 'multiSearchCloseWindow'}));
 chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.multiSearchRun) { lastRun = changes.multiSearchRun.newValue || null; renderLastRun(); }
+    if (area === 'local' && changes.multiSearchCollection) renderCollection(changes.multiSearchCollection.newValue || null);
 });
 
-chrome.storage.local.get(['searchSites', 'savedShopSearches', 'multiSearchAutoCollect', 'multiSearchRun'], data => {
+chrome.storage.local.get(['searchSites', 'savedShopSearches', 'multiSearchAutoCollect', 'multiSearchRun', 'multiSearchParallelLimit', 'multiSearchCollection'], data => {
     autoCollectCheck.checked = data.multiSearchAutoCollect !== false;
+    parallelLimitInput.value = String(normalizeMultiSearchParallelLimit(data.multiSearchParallelLimit));
+    renderCollection(data.multiSearchCollection || null);
     lastRun = data.multiSearchRun || null;
     renderLastRun();
     searchSites = normalizeSearchSites(data.searchSites);

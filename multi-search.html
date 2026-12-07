@@ -65,11 +65,26 @@
         <button type="button" id="selectAllBtn" style="margin-left:auto">Выбрать все</button>
         <button type="button" id="selectNoneBtn">Снять все</button>
       </div>
-      <label class="save-line" style="margin-top:10px" title="Сайты открываются в отдельном окне без фокуса, сами прокручиваются, а все найденные товары собираются в одном окне с фильтрами и сортировкой">
-        <input type="checkbox" id="autoCollectCheck" checked> 🤖 Собирать товары автоматически (в фоновом окне) и показать всё вместе
+      <label class="save-line" style="margin-top:10px" title="Сайты открываются в отдельном окне; найденные товары собираются в общей панели">
+        <input type="checkbox" id="autoCollectCheck" checked> 🤖 Собирать товары автоматически и показать всё вместе
       </label>
+      <div class="row" style="margin-top:10px">
+        <label class="save-line" for="parallelLimit">Одновременно собирающих вкладок:</label>
+        <input id="parallelLimit" type="number" min="1" max="10" value="2" style="flex:0 0 76px">
+        <span class="hint">От 1 до 10. Для начала рекомендуются 2–3.</span>
+      </div>
       <div class="hint" id="formHint"></div>
     </form>
+  </div>
+
+  <div class="card" id="collectionCard">
+    <h2>Коллекция товаров</h2>
+    <div class="row">
+      <div id="collectionInfo" style="flex:1;font-size:13px;color:var(--text2)">Коллекция ещё не создана</div>
+      <button type="button" id="newCollectionBtn">＋ Новая коллекция</button>
+      <button type="button" id="openCollectionBtn" hidden>📦 Открыть коллекцию</button>
+    </div>
+    <div class="hint">Результаты каждого автосбора добавляются в активную коллекцию. Она сохраняется между запросами и переходами по страницам, пока вы не создадите новую.</div>
   </div>
 
   <div class="card" id="lastRunCard" hidden>

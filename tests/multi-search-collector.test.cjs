@@ -114,7 +114,7 @@ test('известный сайт без профилей — «не распо�
     assert.equal(stopped.sent.length, 0);
 });
 
-test('скрытая вкладка ждёт показа и не прокручивается, видимая продолжает', () => {
+test('скрытая вкладка может собирать параллельно без ожидания показа', () => {
     const t = prepare({batches: 5});
     t.env.document.hidden = true;
     vm.runInContext('startAutoScroll({waitWhenHidden: true})', t.env.context);

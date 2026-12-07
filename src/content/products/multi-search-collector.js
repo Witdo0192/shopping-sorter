@@ -82,10 +82,22 @@ async function getMultiSearchRole() {
 
 async function startMultiSearchCollector() {
     if (multiCollectStarted) return;
-    multiCollectStarted = true;
     let role = null;
     try { role = await getMultiSearchRole(); } catch { }
-    if (!role?.autoStart || !extensionEnabled) return;
+    if (!role || !extensionEnabled) return;
+    if (!role.autoStart) {
+        if (!window.__ssMultiSearchResumeListener) {
+            window.__ssMultiSearchResumeListener = true;
+            chrome.runtime.onMessage.addListener(message => {
+                if (message?.action === 'multiSearchResume' && !multiCollectStarted) {
+                    multiCollectStarted = false;
+                    startMultiSearchCollector();
+                }
+            });
+        }
+        return;
+    }
+    multiCollectStarted = true;
 
     if (!SELECTOR_PROFILES.length) { sendMultiSearchProgress('unsupported'); return; }
 
@@ -109,7 +121,9 @@ function beginMultiSearchAutoScroll(role) {
     const result = startAutoScroll({
         maxTiles: role.maxTiles,
         maxDurationMs: MULTI_COLLECT_LIMITS.maxDurationMs,
-        waitWhenHidden: true,
+        // Несколько вкладок могут собирать параллельно; Chrome всё ещё может
+        // ограничивать фоновые таймеры и отрисовку отдельных сайтов.
+        waitWhenHidden: false,
     });
     if (!result.started) {
         unsubscribe();

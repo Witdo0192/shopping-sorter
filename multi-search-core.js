@@ -122,10 +122,20 @@ function buildSearchTargets(sites, selectedIds, query) {
 // multiSearchData:<runId>:<siteId> ({records:[...]}, карточки одного сайта).
 
 const MULTI_SEARCH_MAX_TILES_PER_SITE = 1000;
+const MULTI_SEARCH_MAX_PARALLEL_DEFAULT = 2;
+const MULTI_SEARCH_MAX_PARALLEL_LIMIT = 10;
+const MULTI_SEARCH_COLLECTION_KEY = 'multiSearchCollection';
+const MULTI_SEARCH_COLLECTION_MAX_RECORDS = 5000;
 const MULTI_SEARCH_ROTATE_MS = 4000;     // сколько вкладка остаётся видимой, пока другие ждут очереди
 const MULTI_SEARCH_DATA_PREFIX = 'multiSearchData:';
 // Пока статус не из этого списка, вкладка ещё работает и ей нужна очередь на показ.
 const MULTI_SEARCH_ACTIVE_STATUSES = ['loading', 'collecting'];
+
+function normalizeMultiSearchParallelLimit(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return MULTI_SEARCH_MAX_PARALLEL_DEFAULT;
+    return Math.max(1, Math.min(MULTI_SEARCH_MAX_PARALLEL_LIMIT, Math.floor(number)));
+}
 
 function multiSearchDataKey(runId, siteId) {
     return MULTI_SEARCH_DATA_PREFIX + runId + ':' + siteId;

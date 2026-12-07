@@ -88,15 +88,16 @@ test('очередь вкладок: по кругу среди работающ
     assert.equal(pick(list(['done', 'done', 'stopped']), 1, 99999, 0), null);
 });
 
-test('старт: окно создаётся, запуск записывается, прежние данные удаляются', async () => {
+test('старт: окно создаётся, запускает не больше двух вкладок и ставит остальные в очередь', async () => {
     const f = fakeChrome();
     f.store['multiSearchData:old:a'] = {records: [record('x')]};
     const runs = load().createMultiSearchRuns(f.api);
     runs.install();
     const answer = plain(await send(f.listeners, {action: 'multiSearchStart', query: 'кофе', sites}));
     assert.equal(answer.ok, true);
-    assert.deepEqual(plain(f.store.multiSearchRun.sites.map(s => [s.siteId, s.tabId, s.status])), [['a', 1, 'loading'], ['b', 2, 'loading'], ['c', 3, 'loading']]);
+    assert.deepEqual(plain(f.store.multiSearchRun.sites.map(s => [s.siteId, s.tabId, s.status])), [['a', 1, 'loading'], ['b', 2, 'loading'], ['c', 3, 'queued']]);
     assert.equal(f.store.multiSearchRun.query, 'кофе');
+    assert.equal(f.store.multiSearchRun.parallelLimit, 2);
     assert.equal('multiSearchData:old:a' in f.store, false);
     assert.equal(plain(await send(f.listeners, {action: 'multiSearchStart', query: 'x', sites: []})).ok, false);
 });
@@ -134,6 +135,7 @@ test('прогресс: карточки накапливаются по сай�
 
 test('ротация: следующая работающая вкладка получает показ, когда активная завершилась', async () => {
     const f = fakeChrome({activeTab: 1});
+    f.store.multiSearchParallelLimit = 1;
     const runs = load().createMultiSearchRuns(f.api);
     runs.install();
     await send(f.listeners, {action: 'multiSearchStart', query: 'q', sites});
@@ -148,7 +150,7 @@ test('«Стоп» останавливает работающие вкладк�
     await send(f.listeners, {action: 'multiSearchStart', query: 'q', sites});
     await send(f.listeners, {action: 'multiSearchProgress', phase: 'finished', reason: 'done', records: []}, 1);
     await send(f.listeners, {action: 'multiSearchStop'});
-    assert.deepEqual(plain(f.calls.messages.map(m => m[0])), [2, 3]);
+    assert.deepEqual(plain(f.calls.messages.map(m => m[0])), [3, 2, 3]);
     assert.deepEqual(plain(f.store.multiSearchRun.sites.map(s => s.status)), ['done', 'stopped', 'stopped']);
     await send(f.listeners, {action: 'multiSearchCloseWindow'});
     assert.deepEqual(plain(f.calls.removedWindows), [77]);
@@ -159,4 +161,43 @@ test('«Стоп» останавливает работающие вкладк�
     await send(g.listeners, {action: 'multiSearchStart', query: 'q', sites});
     await g.listeners.removed(3);
     assert.equal(g.store.multiSearchRun.sites[2].status, 'closed');
+});
+
+
+test('завершение вкладки запускает следующую из очереди, а результаты попадают в коллекцию', async () => {
+    const f = fakeChrome({windowFocused: true});
+    f.store.multiSearchCollection = {id: 'collection-1', createdAt: 1, updatedAt: 1, records: []};
+    const runs = load().createMultiSearchRuns(f.api);
+    runs.install();
+    await send(f.listeners, {action: 'multiSearchStart', query: 'q', sites});
+    await send(f.listeners, {action: 'multiSearchProgress', phase: 'collecting', records: [record('one')]}, 1);
+    assert.equal(f.store.multiSearchCollection.records.length, 1);
+    assert.equal(f.store.multiSearchCollection.records[0].siteName, 'A');
+    await send(f.listeners, {action: 'multiSearchProgress', phase: 'finished', reason: 'done', records: []}, 1);
+    assert.equal(f.store.multiSearchRun.sites[2].status, 'loading');
+    assert.deepEqual(plain(f.calls.messages.at(-1)), [3, {action: 'multiSearchResume'}]);
+});
+
+test('создание новой коллекции заменяет прежнюю пустой коллекцией с новым id', async () => {
+    const f = fakeChrome();
+    f.store.multiSearchCollection = {id: 'old', records: [record('old')]};
+    const runs = load().createMultiSearchRuns(f.api);
+    runs.install();
+    const result = plain(await send(f.listeners, {action: 'multiSearchNewCollection'}));
+    assert.equal(result.ok, true);
+    assert.notEqual(result.collection.id, 'old');
+    assert.deepEqual(result.collection.records, []);
+});
+
+
+test('после завершения сбор возобновляется на следующей странице того же магазина при активной коллекции', async () => {
+    const f = fakeChrome({windowFocused: true});
+    f.store.multiSearchCollection = {id: 'collection-1', createdAt: 1, updatedAt: 1, records: []};
+    const runs = load().createMultiSearchRuns(f.api);
+    runs.install();
+    await send(f.listeners, {action: 'multiSearchStart', query: 'q', sites: sites.slice(0, 1)});
+    await send(f.listeners, {action: 'multiSearchProgress', phase: 'finished', reason: 'done', records: []}, 1);
+    const role = plain((await send(f.listeners, {action: 'multiSearchHello'}, 1)).role);
+    assert.equal(role.autoStart, true);
+    assert.equal(f.store.multiSearchRun.sites[0].status, 'loading');
 });

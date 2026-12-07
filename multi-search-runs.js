@@ -25,6 +25,8 @@ function createMultiSearchRuns(api) {
             const sites = (message.sites || []).filter(s => s && s.siteId && /^https?:/i.test(s.url || ''));
             if (!sites.length) return {ok: false, error: 'no-sites'};
             await clearOldData();
+            const settings = await api.storage.local.get(['multiSearchParallelLimit', MULTI_SEARCH_COLLECTION_KEY]);
+            const parallelLimit = normalizeMultiSearchParallelLimit(settings.multiSearchParallelLimit);
             const urls = sites.map(s => s.url);
             let win;
             try {
@@ -39,10 +41,11 @@ function createMultiSearchRuns(api) {
                 query: String(message.query || ''),
                 startedAt: Date.now(),
                 windowId: win.id,
+                parallelLimit,
                 sites: sites.map((s, index) => ({
                     siteId: s.siteId, name: s.name, url: s.url,
                     tabId: tabs[index]?.id ?? null,
-                    status: tabs[index] ? 'loading' : 'error', reason: null, count: 0
+                    status: tabs[index] ? (index < parallelLimit ? 'loading' : 'queued') : 'error', reason: null, count: 0
                 }))
             };
             await writeRun(run);
@@ -57,7 +60,17 @@ function createMultiSearchRuns(api) {
             const run = await readRun();
             const site = run?.sites.find(s => s.tabId === tabId);
             if (!site) return {role: null};
-            return {role: {runId: run.runId, siteId: site.siteId, siteName: site.name, autoStart: site.status !== 'stopped', maxTiles: MULTI_SEARCH_MAX_TILES_PER_SITE}};
+            // Если пользователь перешёл на следующую страницу магазина после завершения
+            // автосбора, продолжаем тот же запуск и дополняем активную коллекцию.
+            if (site.status === 'done') {
+                const stored = await api.storage.local.get(MULTI_SEARCH_COLLECTION_KEY);
+                if (stored[MULTI_SEARCH_COLLECTION_KEY]?.id) {
+                    const activeCount = run.sites.filter(isMultiSearchSiteActive).length;
+                    site.status = activeCount < run.parallelLimit ? 'loading' : 'queued';
+                    await writeRun(run);
+                }
+            }
+            return {role: {runId: run.runId, siteId: site.siteId, siteName: site.name, autoStart: site.status === 'loading' || site.status === 'collecting', maxTiles: MULTI_SEARCH_MAX_TILES_PER_SITE}};
         });
     }
 
@@ -86,6 +99,19 @@ function createMultiSearchRuns(api) {
                 else if (site.status === 'loading') site.status = 'collecting';
             }
             await writeRun(run);
+            if (Array.isArray(message.records) && message.records.length) {
+                try { await appendToCollection(run, site, message.records); }
+                catch { run.collectionWarning = 'quota'; await writeRun(run); }
+            }
+            const nextQueued = run.sites.find(s => s.status === 'queued');
+            const activeCount = run.sites.filter(isMultiSearchSiteActive).length;
+            if (nextQueued && activeCount < run.parallelLimit) {
+                nextQueued.status = 'loading';
+                await writeRun(run);
+                if (Number.isInteger(nextQueued.tabId)) {
+                    api.tabs.sendMessage(nextQueued.tabId, {action: 'multiSearchResume'}).catch(() => {});
+                }
+            }
             return {ok: true, run};
         }).then(async result => {
             if (result.ok) await rotate(result.run);
@@ -93,8 +119,29 @@ function createMultiSearchRuns(api) {
         });
     }
 
+    async function appendToCollection(run, site, records) {
+        const stored = await api.storage.local.get(MULTI_SEARCH_COLLECTION_KEY);
+        const collection = stored[MULTI_SEARCH_COLLECTION_KEY];
+        if (!collection || !collection.id) return;
+        const incoming = records.map(record => ({...record, siteId: site.siteId, siteName: site.name, sourceQuery: run.query, addedAt: Date.now()}));
+        const byKey = new Map((collection.records || []).map(record => [record.siteId + '|' + record.key, record]));
+        for (const record of incoming) byKey.set(record.siteId + '|' + record.key, record);
+        collection.records = [...byKey.values()].slice(-MULTI_SEARCH_COLLECTION_MAX_RECORDS);
+        collection.updatedAt = Date.now();
+        await api.storage.local.set({[MULTI_SEARCH_COLLECTION_KEY]: collection});
+    }
+
+    function createCollection() {
+        return enqueue(async () => {
+            const collection = {id: makeMultiSearchId(), createdAt: Date.now(), updatedAt: Date.now(), records: []};
+            await api.storage.local.set({[MULTI_SEARCH_COLLECTION_KEY]: collection});
+            return {ok: true, collection};
+        });
+    }
+
     // Показываем вкладки по очереди. Если пользователь смотрит окно сам (оно в фокусе), не трогаем.
     async function rotate(run) {
+        if ((run.parallelLimit || 1) > 1) return;
         try {
             const win = await api.windows.get(run.windowId);
             if (!win || win.focused) return;
@@ -111,9 +158,10 @@ function createMultiSearchRuns(api) {
             const run = await readRun();
             if (!run) return {ok: false};
             for (const site of run.sites) {
-                if (!isMultiSearchSiteActive(site)) continue;
+                const wasActive = isMultiSearchSiteActive(site);
+                if (!wasActive && site.status !== 'queued') continue;
                 site.status = status;
-                if (status === 'stopped' && Number.isInteger(site.tabId)) {
+                if (status === 'stopped' && Number.isInteger(site.tabId) && wasActive) {
                     api.tabs.sendMessage(site.tabId, {action: 'stopAutoScroll'}).catch(() => {});
                 }
             }
@@ -136,7 +184,7 @@ function createMultiSearchRuns(api) {
         return enqueue(async () => {
             const run = await readRun();
             const site = run?.sites.find(s => s.tabId === tabId);
-            if (!site || !isMultiSearchSiteActive(site)) return;
+            if (!site || (!isMultiSearchSiteActive(site) && site.status !== 'queued')) return;
             site.status = 'closed';
             await writeRun(run);
         });
@@ -151,6 +199,7 @@ function createMultiSearchRuns(api) {
             else if (action === 'multiSearchProgress') task = progress(sender.tab?.id, message);
             else if (action === 'multiSearchStop') task = stop();
             else if (action === 'multiSearchCloseWindow') task = closeWindow();
+            else if (action === 'multiSearchNewCollection') task = createCollection();
             if (!task) return false;
             task.then(sendResponse, error => sendResponse({ok: false, error: String(error?.message || error)}));
             return true;
@@ -158,5 +207,5 @@ function createMultiSearchRuns(api) {
         api.tabs.onRemoved.addListener(onTabRemoved);
     }
 
-    return {install, start, hello, progress, stop, closeWindow, onTabRemoved, rotate};
+    return {install, start, hello, progress, stop, closeWindow, onTabRemoved, rotate, createCollection};
 }

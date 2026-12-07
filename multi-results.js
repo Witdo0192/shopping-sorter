@@ -4,7 +4,7 @@
 // Скрипты панели подключены в multi-results.html перед этим файлом.
 (function () {
     const STATUS_TEXT = {
-        loading: '⏳ загрузка', collecting: '⏬ сбор', done: '✅ готово', stopped: '⏹ остановлено',
+        loading: '⏳ загрузка', queued: '⌛ в очереди', collecting: '⏬ сбор', done: '✅ готово', stopped: '⏹ остановлено',
         unsupported: '⚠️ сайт не распознан', empty: '⚠️ карточек нет (проверьте вкладку)',
         error: '❌ ошибка', closed: '✖ вкладка закрыта'
     };
@@ -13,6 +13,7 @@
     const OPEN_WAIT_MS = 8000;     // сколько ждать первых карточек, прежде чем открыть пустую панель
 
     let run = null;
+    const collectionOnly = new URLSearchParams(location.search).get('collection') === '1';
     const tileSignatures = new Map(); // составной ключ → подпись данных, по ней видим изменения
     let refreshTimer = null;
     let statusBar = null;
@@ -36,10 +37,9 @@
     // Возвращает число добавленных или изменённых карточек.
     async function syncFromStorage() {
         const all = await chrome.storage.local.get(null);
-        run = all.multiSearchRun || null;
-        if (!run) return 0;
+        run = collectionOnly ? null : (all.multiSearchRun || null);
         let changed = 0;
-        for (const site of run.sites) {
+        if (run) for (const site of run.sites) {
             const records = all['multiSearchData:' + run.runId + ':' + site.siteId]?.records || [];
             for (const record of records) {
                 const compositeKey = site.siteId + '|' + record.key;
@@ -51,6 +51,18 @@
                 seenTiles.set(compositeKey, tile);
                 changed++;
             }
+        }
+        const collection = all.multiSearchCollection;
+        for (const record of (collection?.records || [])) {
+            const site = {siteId: record.siteId || 'collection', name: record.siteName || 'Магазин'};
+            const compositeKey = site.siteId + '|' + record.key;
+            const signature = recordSignature(record);
+            if (tileSignatures.get(compositeKey) === signature) continue;
+            tileSignatures.set(compositeKey, signature);
+            const tile = buildTile(record, site, compositeKey);
+            if (typeof invalidateTileMetrics === 'function') invalidateTileMetrics(tile);
+            seenTiles.set(compositeKey, tile);
+            changed++;
         }
         return changed;
     }
@@ -134,19 +146,19 @@
 
     async function start() {
         await syncFromStorage();
-        if (!run) {
-            document.body.textContent = 'Нет данных сбора. Запустите поиск на странице «Поиск на сайтах».';
+        if (!run && !((await chrome.storage.local.get('multiSearchCollection')).multiSearchCollection?.records?.length)) {
+            document.body.textContent = 'Нет данных сбора. Запустите поиск или создайте коллекцию на странице «Поиск на сайтах».';
             document.body.style.cssText = 'color:#fff;font:15px sans-serif;padding:24px;';
             return;
         }
-        document.title = `Результаты: ${run.query}`;
+        document.title = run ? `Результаты: ${run.query}` : 'Коллекция товаров';
         const waitStarted = Date.now();
         while (seenTiles.size === 0 && Date.now() - waitStarted < OPEN_WAIT_MS) {
             await new Promise(resolve => setTimeout(resolve, 500));
             await syncFromStorage();
         }
         chrome.storage.onChanged.addListener((changes, area) => {
-            if (area === 'local' && Object.keys(changes).some(k => k === 'multiSearchRun' || k.startsWith('multiSearchData:'))) scheduleRefresh();
+            if (area === 'local' && Object.keys(changes).some(k => k === 'multiSearchRun' || k === 'multiSearchCollection' || k.startsWith('multiSearchData:'))) scheduleRefresh();
         });
         setInterval(renderStatusBar, 1000); // кнопка «Открыть товары» появляется, когда панель закрыли
         openPanel();

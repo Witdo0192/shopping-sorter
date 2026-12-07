@@ -111,7 +111,7 @@
 | Подбор селекторов | `src/content/selectors/picker.js`: функции `picker*`, `openSelectorPickerPanel` |
 | Сортировка из поисковой строки | `products/sorting.js`: `parseSortRulesFromQuery`, `stripSortRulesFromQuery`, `getDslSortFieldValue`, `compareByDslSortRules` |
 | Поиск товара на нескольких сайтах | `multi-search-core.js`: `validateSearchTemplate`, `buildSearchUrl`, `buildSearchTargets`, `upsertSavedShopSearch`; страница — `multi-search.js`: `openSearch`, `addSite`, `renderChips`, `renderSaved` |
-| Автосбор в «Поиске на сайтах» | Фон: `multi-search-runs.js`: `createMultiSearchRuns` (`start`, `hello`, `progress`, `rotate`, `stop`, `closeWindow`); чистая логика — `multi-search-core.js`: `mergeMultiSearchRecords`, `normalizeMultiSearchRecord`, `pickNextRotationTab`, `multiSearchStatusForReason`; вкладка — `products/multi-search-collector.js`; общие результаты — `multi-results.html/.js`: `syncFromStorage`, `buildTile`, `renderStatusBar`; карточка по данным — `ui/product-card.js`: `buildCustomTileElement` |
+| Автосбор в «Поиске на сайтах» | Фон: `multi-search-runs.js`: `createMultiSearchRuns` (`start`, `hello`, `progress`, `appendToCollection`, `createCollection`, `rotate`, `stop`, `closeWindow`); чистая логика — `multi-search-core.js`: `mergeMultiSearchRecords`, `normalizeMultiSearchRecord`, `pickNextRotationTab`, `multiSearchStatusForReason`; вкладка — `products/multi-search-collector.js`; общие результаты — `multi-results.html/.js`: `syncFromStorage`, `buildTile`, `renderStatusBar`; карточка по данным — `ui/product-card.js`: `buildCustomTileElement` |
 | Диалог папок | `ui/folder-dialog.js`: `getAllFoldersGlobal`, `showSaveFolderDialog` |
 | Стили панели | `ui/panel-styles.js`: `createProductsPanelStyle` |
 | Большая панель товаров | `ui/products-panel.js`: `createSortedProductsPopup` и её вложенные функции |
@@ -240,8 +240,7 @@ unsupported, empty, error, finished), `multiSearchStop`, `multiSearchCloseWindow
   `indexBadgeVisible` (по умолчанию выключено) и `indexBadgePosition` — плашка номера в выдаче;
   `searchSites` — `[{id, name, template, enabled}]` сайты для поиска, `template` содержит `{query}`;
   `multiSearchRun` — `{runId, query, windowId, sites:[{siteId, name, url, tabId, status, reason, count}]}`, пишет только фон;
-  `multiSearchData:<runId>:<siteId>` — `{records:[{key,title,price,rating,reviews,delivery,url,image,currency}]}` карточки сайта
-  (до 1000 на сайт, прошлый запуск стирается при новом); `multiSearchAutoCollect` — галочка автосбора;
+  `multiSearchData:<runId>:<siteId>` — `{records:[{key,title,price,rating,reviews,delivery,url,image,currency}]}` карточки текущего запуска (до 1000 на сайт); `multiSearchCollection` — постоянная ручная коллекция, накапливающая записи между запусками (до 5000 карточек, дедупликация по сайту и ключу); `multiSearchParallelLimit` — ограничение одновременных сборщиков (1–10, по умолчанию 2); `multiSearchAutoCollect` — галочка автосбора;
   `savedShopSearches` — `[{id, query, siteIds|null}]` сохранённые запросы товаров.
   Это не `savedSearchQueries` (фильтры-DSL в панели, `ui/saved-queries.js`);
   `ssBase64Migrated` — флаг существующей миграции; `_selectorDiffPending` — передача
