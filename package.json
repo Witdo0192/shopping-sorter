@@ -1,6 +1,6 @@
 {
   "name": "shopping-sorter",
-  "version": "22.4.0",
+  "version": "22.5.0",
   "private": true,
   "description": "Development checks for the unpacked Chrome extension",
   "engines": {

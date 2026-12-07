@@ -23,10 +23,11 @@ test('manual collection toggle is in extension popup, not in product panel', () 
     const popupHtml = fs.readFileSync(path.join(root,'popup.html'),'utf8');
     const popupJs = fs.readFileSync(path.join(root,'popup.js'),'utf8');
     const panel = fs.readFileSync(path.join(root,'src/content/ui/products-panel.js'),'utf8');
-    assert.match(popupHtml,/id="manualCollectionToggle"/);
+    assert.match(popupHtml,/id="manualCollectionIcon"/);
     assert.match(popupJs,/manualCollectionEnabled/);
     assert.doesNotMatch(panel,/в коллекцию/);
-    assert.ok(popupHtml.indexOf('id="manualCollectionToggle"') > popupHtml.indexOf('id="autoScroll"'));
+    assert.ok(popupHtml.indexOf('id="manualCollectionIcon"') > popupHtml.indexOf('id="liveCounterToggle"'));
+    assert.match(popupHtml,/id="openCollection"/);
 });
 
 

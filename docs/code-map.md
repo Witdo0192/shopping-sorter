@@ -240,7 +240,7 @@ unsupported, empty, error, finished), `multiSearchStop`, `multiSearchCloseWindow
   `indexBadgeVisible` (по умолчанию выключено) и `indexBadgePosition` — плашка номера в выдаче;
   `searchSites` — `[{id, name, template, enabled}]` сайты для поиска, `template` содержит `{query}`;
   `multiSearchRun` — `{runId, query, windowId, sites:[{siteId, name, url, tabId, status, reason, count}]}`, пишет только фон;
-  `multiSearchData:<runId>:<siteId>` — `{records:[{key,title,price,rating,reviews,delivery,url,image,currency}]}` карточки текущего запуска (до 1000 на сайт); `multiSearchCollection` — постоянная ручная коллекция, накапливающая записи между запусками (до 5000 карточек, дедупликация по сайту и ключу); `multiSearchParallelLimit` — ограничение одновременных сборщиков (1–10, по умолчанию 2); `multiSearchAutoCollect` — галочка автосбора;
+  `multiSearchData:<runId>:<siteId>` — `{records:[{key,title,price,rating,reviews,delivery,url,image,currency}]}` карточки текущего запуска (до 1000 на сайт); `multiSearchCollection` — постоянная ручная коллекция, накапливающая записи между запусками (до 5000 карточек, дедупликация по сайту и ключу); `multiSearchParallelLimit` — ограничение одновременных сборщиков (от 1, по умолчанию 2); `multiSearchAutoCollect` — галочка автосбора;
   `savedShopSearches` — `[{id, query, siteIds|null}]` сохранённые запросы товаров.
   Это не `savedSearchQueries` (фильтры-DSL в панели, `ui/saved-queries.js`);
   `ssBase64Migrated` — флаг существующей миграции; `_selectorDiffPending` — передача

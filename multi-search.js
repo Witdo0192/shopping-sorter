@@ -270,7 +270,7 @@ function openSearch(withSave) {
         renderSaved();
         toast('Запрос сохранён');
     }
-    const parallelLimit = Math.max(1, Math.min(10, Math.floor(Number(parallelLimitInput.value) || 2)));
+    const parallelLimit = Math.max(1, Math.floor(Number(parallelLimitInput.value) || 2));
     parallelLimitInput.value = String(parallelLimit);
     chrome.storage.local.set({multiSearchAutoCollect: autoCollectCheck.checked, multiSearchParallelLimit: parallelLimit});
     if (autoCollectCheck.checked) { startAutoCollect(targets, query); return; }

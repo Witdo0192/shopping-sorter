@@ -79,6 +79,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
         manualCollectionEnabled = changes.manualCollectionEnabled.newValue === true;
         if (!manualCollectionEnabled) manualCollectionSentTiles.clear();
         else if (extensionInitialized) collectTiles();
+        updateLiveCounterBadge();
     }
     if (changes.virtualizationThreshold) {
         const vt = Number(changes.virtualizationThreshold.newValue);

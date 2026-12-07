@@ -1,5 +1,18 @@
 // Счётчик найденных карточек и список причин отбраковки.
 // Флаги и данные счётчика принадлежат runtime в content.js.
+let liveCounterCollectionCount = 0;
+
+chrome.storage.local.get(['multiSearchCollection'], data => {
+    liveCounterCollectionCount = data.multiSearchCollection?.records?.length || 0;
+    updateLiveCounterBadge();
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    if (changes.multiSearchCollection) {
+        liveCounterCollectionCount = changes.multiSearchCollection.newValue?.records?.length || 0;
+        updateLiveCounterBadge();
+    }
+});
 function ensureLiveCounterEl() {
     if (liveCounterEl && document.body?.contains(liveCounterEl)) return liveCounterEl;
     if (!document.body) return null;
@@ -39,9 +52,10 @@ function updateLiveCounterBadge() {
     if (!el) return; // document.body ещё не готов — попробуем на следующем вызове
     const rejectedCount = lastRejectedTiles.length;
     const currentDomCount = getCurrentDomTileCount();
+    const collectionSuffix = manualCollectionEnabled ? ` · 📥 В коллекции: ${liveCounterCollectionCount}` : '';
     el.textContent = rejectedCount > 0
-        ? `🔎 Всего: ${seenTiles.size} · сейчас: ${currentDomCount} · ⚠️ отбраковано: ${rejectedCount}`
-        : `🔎 Всего: ${seenTiles.size} · сейчас: ${currentDomCount}`;
+        ? `🔎 Всего: ${seenTiles.size} · сейчас: ${currentDomCount}${collectionSuffix} · ⚠️ отбраковано: ${rejectedCount}`
+        : `🔎 Всего: ${seenTiles.size} · сейчас: ${currentDomCount}${collectionSuffix}`;
     if (rejectedPanelEl) renderRejectedPanel(); // если панель открыта — обновляем её содержимое
 }
 

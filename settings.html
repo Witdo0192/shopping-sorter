@@ -100,6 +100,19 @@
     .modal{background:#fff;border-radius:12px;width:720px;max-width:95vw;height:82vh;min-height:520px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.25)}
     .modal-header{padding:13px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;font-weight:600;font-size:14px}
 
+
+    .transfer-modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.48);z-index:500;align-items:center;justify-content:center;padding:18px}
+    .transfer-modal-bg.open{display:flex}
+    .transfer-modal{width:520px;max-width:96vw;max-height:88vh;overflow:auto;background:#fff;border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.25);padding:18px}
+    .transfer-modal h2{margin:0 0 6px;color:var(--text);font-size:16px;text-transform:none;letter-spacing:0}
+    .transfer-modal .sub{font-size:12px;color:var(--text2);margin-bottom:14px;line-height:1.45}
+    .transfer-categories{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .transfer-category{display:flex;align-items:flex-start;gap:8px;padding:9px;border:1px solid var(--border);border-radius:7px;font-size:12px;cursor:pointer}
+    .transfer-category input{margin-top:1px}
+    .transfer-actions{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:16px;flex-wrap:wrap}
+    .transfer-actions .right{display:flex;gap:7px;margin-left:auto}
+    @media(max-width:520px){.transfer-categories{grid-template-columns:1fr}}
+
     /* units table */
     .units-table{width:100%;border-collapse:collapse;margin-top:10px}
     .units-table th{font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;padding:5px 8px;text-align:left;border-bottom:2px solid var(--border)}
@@ -151,8 +164,8 @@
     <div class="tab topbar-tab" data-tab="performance">⚡ Производительность</div>
   </div>
   <div style="margin-left:auto;display:flex;align-items:center;gap:8px">
-    <button class="btn-export" id="exportBtn" title="Экспортировать все настройки в файл">⬇ Экспорт</button>
-    <label class="btn-export" id="importLabel" title="Импортировать настройки из файла" style="cursor:pointer;display:inline-flex;align-items:center;border-radius:7px;font-family:inherit;font-size:12px;font-weight:500;padding:5px 11px;margin:0">
+    <button class="btn-export" id="exportBtn" title="Выбрать категории настроек для экспорта">⬇ Экспорт</button>
+    <label class="btn-export" id="importLabel" title="Выбрать категории настроек для импорта" style="cursor:pointer;display:inline-flex;align-items:center;border-radius:7px;font-family:inherit;font-size:12px;font-weight:500;padding:5px 11px;margin:0">
       ⬆ Импорт
       <input type="file" id="importFile" accept=".json" style="display:none">
     </label>
@@ -320,5 +333,24 @@
 
 <div class="toast" id="toast"></div>
 <script src="settings.js"></script>
+
+<div class="transfer-modal-bg" id="transferModal" role="dialog" aria-modal="true" aria-labelledby="transferModalTitle">
+  <div class="transfer-modal">
+    <h2 id="transferModalTitle">Настройки</h2>
+    <div class="sub" id="transferModalHint">Выберите категории для операции.</div>
+    <div class="transfer-categories" id="transferCategories"></div>
+    <div class="transfer-actions">
+      <div style="display:flex;gap:6px">
+        <button class="btn-secondary" type="button" id="transferSelectAll">Выбрать все</button>
+        <button class="btn-secondary" type="button" id="transferSelectNone">Снять все</button>
+      </div>
+      <div class="right">
+        <button class="btn-secondary" type="button" id="transferCancel">Отмена</button>
+        <button class="btn-primary" type="button" id="transferApply">Продолжить</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 </body>
 </html>

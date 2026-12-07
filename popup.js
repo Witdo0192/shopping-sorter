@@ -62,18 +62,29 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     refreshAutoScroll();
 
-    // Единый для всего браузера флаг ручного пополнения коллекции.
-    const manualCollectionToggle = document.getElementById('manualCollectionToggle');
-    chrome.storage.local.get(['manualCollectionEnabled'], d => {
-        manualCollectionToggle.checked = d.manualCollectionEnabled === true;
-    });
-    manualCollectionToggle.addEventListener('change', () => {
-        chrome.storage.local.set({ manualCollectionEnabled: manualCollectionToggle.checked });
+    // Минималистичный глобальный переключатель ручного пополнения коллекции.
+    const manualCollectionIcon = document.getElementById('manualCollectionIcon');
+    function renderManualCollectionToggle(enabled) {
+        manualCollectionIcon.classList.toggle('active', enabled);
+        manualCollectionIcon.setAttribute('aria-pressed', String(enabled));
+        manualCollectionIcon.title = enabled
+            ? 'Ручной поиск добавляется в коллекцию. Нажмите, чтобы выключить.'
+            : 'Добавлять ручной поиск в коллекцию. Настройка общая для всех вкладок браузера.';
+    }
+    chrome.storage.local.get(['manualCollectionEnabled'], d => renderManualCollectionToggle(d.manualCollectionEnabled === true));
+    manualCollectionIcon.addEventListener('click', () => {
+        const enabled = !manualCollectionIcon.classList.contains('active');
+        chrome.storage.local.set({ manualCollectionEnabled: enabled }, () => renderManualCollectionToggle(enabled));
     });
     chrome.storage.onChanged.addListener((changes, area) => {
         if (area === 'local' && changes.manualCollectionEnabled) {
-            manualCollectionToggle.checked = changes.manualCollectionEnabled.newValue === true;
+            renderManualCollectionToggle(changes.manualCollectionEnabled.newValue === true);
         }
+    });
+
+    document.getElementById('openCollection').addEventListener('click', () => {
+        chrome.tabs.create({ url: chrome.runtime.getURL('multi-results.html?collection=1') });
+        window.close();
     });
 
     // Переключатель самого расширения: в выключенном состоянии content script

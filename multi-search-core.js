@@ -123,7 +123,6 @@ function buildSearchTargets(sites, selectedIds, query) {
 
 const MULTI_SEARCH_MAX_TILES_PER_SITE = 1000;
 const MULTI_SEARCH_MAX_PARALLEL_DEFAULT = 2;
-const MULTI_SEARCH_MAX_PARALLEL_LIMIT = 10;
 const MULTI_SEARCH_COLLECTION_KEY = 'multiSearchCollection';
 const MULTI_SEARCH_COLLECTION_MAX_RECORDS = 5000;
 const MULTI_SEARCH_ROTATE_MS = 4000;     // сколько вкладка остаётся видимой, пока другие ждут очереди
@@ -134,7 +133,7 @@ const MULTI_SEARCH_ACTIVE_STATUSES = ['loading', 'collecting'];
 function normalizeMultiSearchParallelLimit(value) {
     const number = Number(value);
     if (!Number.isFinite(number)) return MULTI_SEARCH_MAX_PARALLEL_DEFAULT;
-    return Math.max(1, Math.min(MULTI_SEARCH_MAX_PARALLEL_LIMIT, Math.floor(number)));
+    return Math.max(1, Math.floor(number));
 }
 
 function multiSearchDataKey(runId, siteId) {

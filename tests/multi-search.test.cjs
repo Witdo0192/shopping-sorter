@@ -81,3 +81,13 @@ test('все встроенные шаблоны проходят проверк
     // const-объявления не становятся свойствами контекста, читаем выражением.
     for (const preset of vm.runInContext('MULTI_SEARCH_PRESETS', context)) assert.equal(core('validateSearchTemplate')(preset.template).ok, true, preset.name);
 });
+
+
+test('parallel limit has no fixed upper cap', () => {
+    const context = {};
+    const vm = require('node:vm');
+    vm.createContext(context);
+    vm.runInContext(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'multi-search-core.js'), 'utf8'), context);
+    assert.equal(context.normalizeMultiSearchParallelLimit(25), 25);
+    assert.equal(context.normalizeMultiSearchParallelLimit(250), 250);
+});
