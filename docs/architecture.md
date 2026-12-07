@@ -70,6 +70,7 @@ const view = createSearchProductsView({
 | --- | --- |
 | Конфигурация, включение, наблюдение страницы, флаги счётчика | `content.js` |
 | Собранные карточки | `seenTiles` в runtime; сбор — `products/collection.js` |
+| Состояние автопрокрутки (`autoScrollState`, таймер шага) | `products/auto-scroll.js`; плашка — `ui/auto-scroll-indicator.js` |
 | Кэш метрик и единиц | `products/metrics.js` |
 | Номера карточек в исходной выдаче (`tileOriginIndex`) | `products/collection.js` |
 | Сохранённые ключи и наблюдение изображений карточек | `products/collection.js` |

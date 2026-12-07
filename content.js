@@ -34,6 +34,7 @@ function removeExtensionRuntime() {
     if (ssPeriodicTimer) { clearInterval(ssPeriodicTimer); ssPeriodicTimer = null; }
     if (ssMutationObserver) { try { ssMutationObserver.disconnect(); } catch {} ssMutationObserver = null; }
     try { window.removeEventListener('scroll', window._ssCollectOnScroll); } catch {}
+    try { stopAutoScroll('disabled'); removeAutoScrollIndicator(); } catch {}
     if (window._ssClosePopup) { try { window._ssClosePopup(); } catch {} }
     window._ssCollectOnScroll = null;
     try { liveCounterEnabled = false; } catch {}
@@ -203,6 +204,13 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         }
         const count = createSortedProductsPopup(message.mode || 'asc');
         sendResponse({ success: count > 0, count });
+    } else if (message.action === 'startAutoScroll') {
+        sendResponse(startAutoScroll());
+    } else if (message.action === 'stopAutoScroll') {
+        stopAutoScroll('user');
+        sendResponse(getAutoScrollStatus());
+    } else if (message.action === 'getAutoScrollState') {
+        sendResponse(getAutoScrollStatus());
     } else if (message.action === 'openSelectorPicker') {
         openSelectorPickerPanel({
             minimize: () => {},

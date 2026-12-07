@@ -59,6 +59,8 @@
 | `src/content/ui/live-counter.js` | Счётчик и причины отбраковки карточек |
 | `src/content/ui/unit-badges.js` | Предпочтения и оформление цены за единицу |
 | `src/content/ui/index-badges.js` | Плашка «№ в выдаче»: предпочтения, создание, обновление и раздел в меню 🏷️ |
+| `src/content/products/auto-scroll.js` | Автопрокрутка для сбора карточек: `startAutoScroll`, `stopAutoScroll`, `autoScrollStep`, `getAutoScrollStatus`, `findAutoScrollTarget`, `findAutoScrollLoadMoreButton`; лимиты — `AUTO_SCROLL_LIMITS` |
+| `src/content/ui/auto-scroll-indicator.js` | Плашка автосбора (слева внизу): ход, «Стоп», итог и «Открыть товары» — `renderAutoScrollIndicator` |
 | `src/content/ui/products-panel.js` | Создание частей панели, общее состояние, связи и закрытие |
 | `src/content/ui/` — остальные части | Отдельные функции UI; подробная таблица ниже |
 | `search.js` | Разбор и проверка поисковых выражений |
@@ -188,6 +190,10 @@
 - Вызовы начальной миграции `migrateBase64FromHtml()` и обновления кэша
   `refreshSavedKeysCache()` оставлены в `content.js`: подключение файла хранения
   или сбора само по себе не запускает эти действия раньше инициализации.
+- Автосбор не пишет в хранилище. Каждый шаг (`autoScrollStep`) вызывает `collectTiles()`, а карточки
+  остаются в `seenTiles`, даже если сайт убирает их из DOM. Состояние — `autoScrollState` в auto-scroll.js;
+  при выключении расширения его останавливает `removeExtensionRuntime`. Панель при старте закрывается,
+  потому что блокирует прокрутку страницы.
 - Номер в выдаче хранится только в runtime (`tileOriginIndex`, ключ карточки → номер) и не
   записывается в сохранённые товары; плашка показывается только на вкладке «Поиск».
   `loadIndexBadgePreferences()` вызывается из `content.js` рядом с `loadBadgePreferences()`.
@@ -215,7 +221,9 @@
 Импорт/экспорт и очистка данных подключены непосредственно к элементам по ID.
 `localStorage` с ключом `shopping-sorter-site-view` хранит порядок просмотра сайтов.
 
-Сообщения к content script: `sortProducts`, `openSelectorPicker`.
+Сообщения к content script: `sortProducts`, `openSelectorPicker`, `startAutoScroll`
+(ответ `{started, reason?}`), `stopAutoScroll`, `getAutoScrollState` (ответ `{running, collected, added, reason}`).
+Кнопка «Авто-сбор прокруткой» в popup.js только отправляет их и опрашивает состояние.
 `multi-search.js` сообщений не использует: вкладки открывает через `chrome.tabs.create`.
 Сообщения к background: `openSettings`, `fetchImageAsBase64`, `setImage`,
 `getImages`, `deleteImages`, `clearImages`, `pruneImages`, `getStorageSize`.
