@@ -180,6 +180,27 @@ function createMultiSearchRuns(api) {
         });
     }
 
+    async function removeCollectionRecords(keys) {
+        return enqueue(async () => {
+            const uniqueKeys = new Set((Array.isArray(keys) ? keys : [])
+                .filter(key => typeof key === 'string' && key.length > 0));
+            if (!uniqueKeys.size) return {ok: false, removed: 0};
+            const stored = await api.storage.local.get(MULTI_SEARCH_COLLECTION_KEY);
+            const collection = stored[MULTI_SEARCH_COLLECTION_KEY];
+            if (!collection?.id || !Array.isArray(collection.records)) return {ok: true, removed: 0};
+            const before = collection.records.length;
+            collection.records = collection.records.filter(record =>
+                !uniqueKeys.has(String(record.siteId || 'collection') + '|' + String(record.key || ''))
+            );
+            const removed = before - collection.records.length;
+            if (removed) {
+                collection.updatedAt = Date.now();
+                await api.storage.local.set({[MULTI_SEARCH_COLLECTION_KEY]: collection});
+            }
+            return {ok: true, removed};
+        });
+    }
+
     async function ensureCollection() {
         const stored = await api.storage.local.get(MULTI_SEARCH_COLLECTION_KEY);
         const existing = stored[MULTI_SEARCH_COLLECTION_KEY];
@@ -263,6 +284,7 @@ function createMultiSearchRuns(api) {
             else if (action === 'multiSearchCloseWindow') task = closeWindow();
             else if (action === 'multiSearchNewCollection' || action === 'clearProductCollection') task = clearCollection();
             else if (action === 'appendManualCollection') task = appendManualCollection(message.records, sender);
+            else if (action === 'removeCollectionRecords') task = removeCollectionRecords(message.keys);
             if (!task) return false;
             task.then(sendResponse, error => sendResponse({ok: false, error: String(error?.message || error)}));
             return true;
@@ -271,5 +293,5 @@ function createMultiSearchRuns(api) {
         ensureCollection().catch(() => {});
     }
 
-    return {install, start, hello, progress, stop, closeWindow, onTabRemoved, rotate, createCollection, clearCollection, appendManualCollection, ensureCollection};
+    return {install, start, hello, progress, stop, closeWindow, onTabRemoved, rotate, createCollection, clearCollection, appendManualCollection, removeCollectionRecords, ensureCollection};
 }

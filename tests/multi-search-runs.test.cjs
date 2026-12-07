@@ -254,3 +254,24 @@ test('при запуске удаляются старые самодобавл
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(f.store.multiSearchCollection.records.map(r => r.key), ['valid']);
 });
+
+
+test('удаление выбранных карточек из коллекции удаляет только точные составные ключи', async () => {
+    const f = fakeChrome();
+    f.store.multiSearchCollection = {
+        id: 'collection-1', records: [
+            {siteId: 'shop-a', key: '1', title: 'A1'},
+            {siteId: 'shop-a', key: '2', title: 'A2'},
+            {siteId: 'shop-b', key: '1', title: 'B1'}
+        ]
+    };
+    const runs = load().createMultiSearchRuns(f.api);
+    runs.install();
+    const answer = plain(await send(f.listeners, {
+        action: 'removeCollectionRecords',
+        keys: ['shop-a|1', 'shop-b|1', 'not-present|x']
+    }));
+    assert.equal(answer.ok, true);
+    assert.equal(answer.removed, 2);
+    assert.deepEqual(plain(f.store.multiSearchCollection.records.map(r => [r.siteId, r.key])), [['shop-a', '2']]);
+});

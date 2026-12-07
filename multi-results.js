@@ -53,9 +53,11 @@
             }
         }
         const collection = all.multiSearchCollection;
+        const collectionKeys = new Set();
         for (const record of (collection?.records || [])) {
             const site = {siteId: record.siteId || 'collection', name: record.siteName || 'Магазин'};
             const compositeKey = site.siteId + '|' + record.key;
+            collectionKeys.add(compositeKey);
             const signature = recordSignature(record);
             if (tileSignatures.get(compositeKey) === signature) continue;
             tileSignatures.set(compositeKey, signature);
@@ -63,6 +65,16 @@
             if (typeof invalidateTileMetrics === 'function') invalidateTileMetrics(tile);
             seenTiles.set(compositeKey, tile);
             changed++;
+        }
+        // В режиме отдельной страницы коллекции синхронизируем не только
+        // добавления/обновления, но и удаления записей из хранилища.
+        if (collectionOnly) {
+            for (const key of [...tileSignatures.keys()]) {
+                if (collectionKeys.has(key)) continue;
+                tileSignatures.delete(key);
+                seenTiles.delete(key);
+                changed++;
+            }
         }
         return changed;
     }
