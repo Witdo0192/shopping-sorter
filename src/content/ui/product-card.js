@@ -120,26 +120,27 @@ function applySavedDataToTileEl(tileEl, data, currency) {
 // Стандартная (своя) карточка расширения для вкладки «Поиск».
 // Использует тот же стиль, что и вкладка «Сохранённые», но данные берёт
 // напрямую из живой карточки сайта — без сохранения товара.
+// Карточки общего поиска по нескольким сайтам (multi-results) уже нормализованы:
+// ссылка, сайт и валюта лежат в data-атрибутах, поэтому берём их оттуда.
 function createCustomSearchTile(tile, cardScale = 180) {
-    const key = getTileKey(tile) || '';
-    const title = getTileTitle(tile) || '—';
-    const price = getPrice(tile);
-    const rating = getRating(tile);
-    const reviews = getReviewsCount(tile);
-    const delivery = getDeliveryDate(tile);
-    const currency = detectCurrency();
-
-    const url = getTileUrl(tile);
-
-    const escapeHtml = value => String(value ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-
     const imgEl = getBestProductImage(tile);
-    const imgSrc = imgEl?.currentSrc || imgEl?.src || imgEl?.dataset?.src || imgEl?.dataset?.url || '';
+    return buildCustomTileElement({
+        key: getTileKey(tile) || '',
+        title: getTileTitle(tile) || '—',
+        price: getPrice(tile),
+        rating: getRating(tile),
+        reviews: getReviewsCount(tile),
+        delivery: getDeliveryDate(tile),
+        currency: tile.dataset?.ssCurrency || detectCurrency(),
+        url: getTileUrl(tile),
+        site: tile.dataset?.ssSite || window.location.hostname,
+        imgSrc: imgEl?.currentSrc || imgEl?.src || imgEl?.dataset?.src || imgEl?.dataset?.url || '',
+    }, cardScale);
+}
+
+// Строит DOM карточки по готовым данным: {key,title,price,rating,reviews,delivery,currency,url,site,imgSrc}.
+function buildCustomTileElement(data, cardScale = 180) {
+    const { key, title, price, rating, reviews, delivery, currency, url, site, imgSrc } = data;
     const priceDisplay = price < 99999999 ? `${price.toLocaleString('ru-RU')} ${currency}` : '—';
     const ratingText = formatRatingReviewsDisplay(rating, reviews);
     const deliveryText = formatDeliveryDisplay(delivery);
@@ -152,7 +153,8 @@ function createCustomSearchTile(tile, cardScale = 180) {
     root.dataset.ssRating = rating != null ? String(rating) : '';
     root.dataset.ssReviews = reviews != null ? String(reviews) : '';
     root.dataset.ssDelivery = delivery != null ? String(delivery) : '';
-    root.dataset.ssSite = window.location.hostname;
+    root.dataset.ssSite = site;
+    root.dataset.ssCurrency = currency;
     root.dataset.ssUrl = url;
     // Высота картинки масштабируется вместе с шириной карточки.
     root.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
@@ -224,7 +226,7 @@ function createCustomSearchTile(tile, cardScale = 180) {
 
     const siteEl = document.createElement('div');
     siteEl.className = 'ss-tile__site';
-    siteEl.textContent = window.location.hostname;
+    siteEl.textContent = site;
     body.appendChild(siteEl);
 
     root.appendChild(body);

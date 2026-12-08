@@ -12,6 +12,11 @@ const queryInput = document.getElementById('queryInput');
 const saveCheck = document.getElementById('saveCheck');
 const openBtn = document.getElementById('openBtn');
 const formHint = document.getElementById('formHint');
+const autoCollectCheck = document.getElementById('autoCollectCheck');
+const parallelLimitInput = document.getElementById('parallelLimit');
+const collectionInfo = document.getElementById('collectionInfo');
+const clearCollectionBtn = document.getElementById('clearCollectionBtn');
+const openCollectionBtn = document.getElementById('openCollectionBtn');
 const siteChips = document.getElementById('siteChips');
 const savedList = document.getElementById('savedList');
 const siteList = document.getElementById('siteList');
@@ -209,6 +214,47 @@ function addSite(name, rawTemplate) {
     return true;
 }
 
+const RUN_STATUS_TEXT = {
+    loading: 'загрузка', queued: 'в очереди', collecting: 'идёт сбор', done: 'готово', stopped: 'остановлено',
+    unsupported: 'сайт не распознан', empty: 'карточек нет', error: 'ошибка', closed: 'вкладка закрыта'
+};
+const lastRunCard = document.getElementById('lastRunCard');
+const lastRunText = document.getElementById('lastRunText');
+let lastRun = null;
+
+function renderLastRun() {
+    lastRunCard.hidden = !lastRun;
+    if (!lastRun) return;
+    lastRunText.replaceChildren();
+    const title = document.createElement('b');
+    title.textContent = `«${lastRun.query}»`;
+    lastRunText.appendChild(title);
+    for (const site of lastRun.sites) {
+        const line = document.createElement('div');
+        line.textContent = `${site.name}: ${site.count || 0} — ${RUN_STATUS_TEXT[site.status] || site.status}`;
+        lastRunText.appendChild(line);
+    }
+    const working = lastRun.sites.some(s => isMultiSearchSiteActive(s));
+    document.getElementById('lastRunStop').hidden = !working;
+    document.getElementById('lastRunClose').hidden = lastRun.sites.every(s => s.status === 'closed');
+}
+
+function openCollectionPage() {
+    chrome.tabs.create({url: chrome.runtime.getURL('multi-results.html?collection=1'), active: true});
+}
+
+// Окно со вкладками создаёт фон: так вкладки и их состояние не зависят от этой страницы.
+function startAutoCollect(targets, query) {
+    const sites = targets.map(t => ({siteId: t.id, name: t.name, url: t.url}));
+    chrome.runtime.sendMessage({action: 'multiSearchStart', query, sites}, answer => {
+        if (chrome.runtime.lastError || !answer?.ok) {
+            toast('Не удалось открыть окно сбора');
+            return;
+        }
+        openResultsPage();
+    });
+}
+
 // withSave: true для обычной отправки формы (учитывает чекбокс сохранения); ▶ у сохранённого запроса не пересохраняет.
 function openSearch(withSave) {
     const query = queryInput.value.trim().replace(/\s+/g, ' ');
@@ -224,6 +270,10 @@ function openSearch(withSave) {
         renderSaved();
         toast('Запрос сохранён');
     }
+    const parallelLimit = Math.max(1, Math.floor(Number(parallelLimitInput.value) || 2));
+    parallelLimitInput.value = String(parallelLimit);
+    chrome.storage.local.set({multiSearchAutoCollect: autoCollectCheck.checked, multiSearchParallelLimit: parallelLimit});
+    if (autoCollectCheck.checked) { startAutoCollect(targets, query); return; }
     targets.forEach((target, index) => chrome.tabs.create({url: target.url, active: index === 0}));
 }
 
@@ -253,7 +303,36 @@ function renderAll() {
     renderSites();
 }
 
-chrome.storage.local.get(['searchSites', 'savedShopSearches'], data => {
+
+function renderCollection(collection) {
+    const count = collection?.records?.length || 0;
+    collectionInfo.textContent = collection ? `Обновлена ${new Date(collection.updatedAt || collection.createdAt).toLocaleString()} · ${count} товаров` : 'Коллекция загружается…';
+    openCollectionBtn.hidden = false;
+}
+
+clearCollectionBtn.addEventListener('click', () => {
+    const currentCount = Number((collectionInfo.textContent.match(/(\d+) товаров?/) || [])[1] || 0);
+    if (!confirm(currentCount ? `Очистить коллекцию из ${currentCount} товаров? Это действие нельзя отменить.` : 'Очистить текущую коллекцию?')) return;
+    chrome.runtime.sendMessage({action: 'clearProductCollection'}, answer => {
+        if (chrome.runtime.lastError || !answer?.ok) { toast('Не удалось очистить коллекцию'); return; }
+        renderCollection(answer.collection);
+        toast('Коллекция очищена');
+    });
+});
+openCollectionBtn.addEventListener('click', openCollectionPage);
+document.getElementById('lastRunStop').addEventListener('click', () => chrome.runtime.sendMessage({action: 'multiSearchStop'}));
+document.getElementById('lastRunClose').addEventListener('click', () => chrome.runtime.sendMessage({action: 'multiSearchCloseWindow'}));
+chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.multiSearchRun) { lastRun = changes.multiSearchRun.newValue || null; renderLastRun(); }
+    if (area === 'local' && changes.multiSearchCollection) renderCollection(changes.multiSearchCollection.newValue || null);
+});
+
+chrome.storage.local.get(['searchSites', 'savedShopSearches', 'multiSearchAutoCollect', 'multiSearchRun', 'multiSearchParallelLimit', 'multiSearchCollection'], data => {
+    autoCollectCheck.checked = data.multiSearchAutoCollect !== false;
+    parallelLimitInput.value = String(normalizeMultiSearchParallelLimit(data.multiSearchParallelLimit));
+    renderCollection(data.multiSearchCollection || null);
+    lastRun = data.multiSearchRun || null;
+    renderLastRun();
     searchSites = normalizeSearchSites(data.searchSites);
     savedShopSearches = normalizeSavedShopSearches(data.savedShopSearches);
     searchSites.filter(s => s.enabled).forEach(s => checkedSiteIds.add(s.id));

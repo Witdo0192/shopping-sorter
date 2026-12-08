@@ -19,6 +19,8 @@ const CURRENT_PAGE_LINK_SELECTOR = '__CURRENT_PAGE__';
 // остаётся загруженным браузером, но тяжёлая инициализация, наблюдатели,
 // периодические пересборы и живой счётчик не работают.
 let extensionEnabled = true;
+// Единый для всего браузера переключатель добавления ручного поиска в коллекцию.
+let manualCollectionEnabled = false;
 let extensionInitialized = false;
 let extensionInitInProgress = false;
 let virtualizationThreshold = 500; // 0 = always use normal rendering
@@ -34,6 +36,7 @@ function removeExtensionRuntime() {
     if (ssPeriodicTimer) { clearInterval(ssPeriodicTimer); ssPeriodicTimer = null; }
     if (ssMutationObserver) { try { ssMutationObserver.disconnect(); } catch {} ssMutationObserver = null; }
     try { window.removeEventListener('scroll', window._ssCollectOnScroll); } catch {}
+    try { stopAutoScroll('disabled'); removeAutoScrollIndicator(); } catch {}
     if (window._ssClosePopup) { try { window._ssClosePopup(); } catch {} }
     window._ssCollectOnScroll = null;
     try { liveCounterEnabled = false; } catch {}
@@ -59,8 +62,9 @@ function setExtensionEnabled(enabled) {
 // показаться после обновления страницы: его собственный колбэк ничего не
 // знал про extensionEnabled и мог отработать раньше или независимо от него.
 // Читаем оба флага одним вызовом, чтобы решение принималось по обоим сразу.
-chrome.storage.local.get(['extensionEnabled', 'liveCounterEnabled', 'virtualizationThreshold'], d => {
+chrome.storage.local.get(['extensionEnabled', 'liveCounterEnabled', 'virtualizationThreshold', 'manualCollectionEnabled'], d => {
     extensionEnabled = d.extensionEnabled !== false;
+    manualCollectionEnabled = d.manualCollectionEnabled === true;
     liveCounterEnabled = extensionEnabled && !!d.liveCounterEnabled;
     const vt = Number(d.virtualizationThreshold);
     virtualizationThreshold = Number.isFinite(vt) && vt >= 0 ? Math.min(10000, Math.round(vt)) : 500;
@@ -71,6 +75,12 @@ chrome.storage.local.get(['extensionEnabled', 'liveCounterEnabled', 'virtualizat
 chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (changes.extensionEnabled) setExtensionEnabled(changes.extensionEnabled.newValue !== false);
+    if (changes.manualCollectionEnabled) {
+        manualCollectionEnabled = changes.manualCollectionEnabled.newValue === true;
+        if (!manualCollectionEnabled) manualCollectionSentTiles.clear();
+        else if (extensionInitialized) collectTiles();
+        updateLiveCounterBadge();
+    }
     if (changes.virtualizationThreshold) {
         const vt = Number(changes.virtualizationThreshold.newValue);
         virtualizationThreshold = Number.isFinite(vt) && vt >= 0 ? Math.min(10000, Math.round(vt)) : 500;
@@ -203,6 +213,13 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         }
         const count = createSortedProductsPopup(message.mode || 'asc');
         sendResponse({ success: count > 0, count });
+    } else if (message.action === 'startAutoScroll') {
+        sendResponse(startAutoScroll());
+    } else if (message.action === 'stopAutoScroll') {
+        stopAutoScroll('user');
+        sendResponse(getAutoScrollStatus());
+    } else if (message.action === 'getAutoScrollState') {
+        sendResponse(getAutoScrollStatus());
     } else if (message.action === 'openSelectorPicker') {
         openSelectorPickerPanel({
             minimize: () => {},
@@ -298,6 +315,7 @@ async function init() {
         }, 2000);
 
         extensionInitialized = true;
+        startMultiSearchCollector().catch(() => {});
     } finally {
         extensionInitInProgress = false;
     }

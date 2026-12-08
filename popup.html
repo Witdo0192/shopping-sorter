@@ -33,6 +33,16 @@
       color: #3d4db7;
     }
 
+    .auto-scroll {
+      background: #fff3e0;
+      color: #b45309;
+    }
+
+    .auto-scroll.running {
+      background: #ffebee;
+      color: #c62828;
+    }
+
     h3 {
       margin: 0 0 15px 0;
       color: #333;
@@ -92,9 +102,15 @@
       margin-top: 8px;
     }
 
-    .toggle-row input {
-      cursor: pointer;
-    }
+    .toggle-row input { cursor: pointer; }
+    .main-actions { display:flex; gap:6px; margin:5px 0; }
+    .main-actions button { margin:0; }
+    #open { flex:1; width:auto; }
+    #openCollection { flex:0 0 42px; width:42px; padding:0; font-size:18px; background:#eef4ee; color:#397a39; }
+    .counter-row { display:flex; align-items:center; gap:7px; border-top:1px solid #e0e0e0; margin-top:8px; padding:8px 2px 0; font-size:13px; color:#444; }
+    .counter-row label { display:flex; align-items:center; gap:6px; flex:1; cursor:pointer; }
+    #manualCollectionIcon { border:0; background:transparent; width:28px; padding:3px; margin:0; font-size:16px; opacity:.45; }
+    #manualCollectionIcon.active { opacity:1; color:#247a3a; background:#e8f5e9; }
 
     .toggle-row label {
       cursor: pointer;
@@ -135,12 +151,16 @@
     <button id="settings">⚙️ Настройки</button>
     <button id="selectors" type="button" title="Настройка селекторов карточек товаров">🎯</button>
   </div>
-  <button id="open" class="open">📦 Открыть товары</button>
+  <div class="main-actions">
+    <button id="open" class="open">📦 Открыть товары</button>
+    <button id="openCollection" type="button" title="Открыть общую коллекцию товаров" aria-label="Открыть коллекцию">📥</button>
+  </div>
+  <button id="autoScroll" type="button" class="auto-scroll" title="Страница сама прокручивается вниз и собирает все карточки">⏬ Авто-сбор прокруткой</button>
   <button id="multiSearch" type="button" class="multi-search" title="Открыть поиск товара сразу на нескольких сайтах">🔍 Поиск на сайтах</button>
   <div id="status"></div>
-  <div class="toggle-row">
-    <input type="checkbox" id="liveCounterToggle">
-    <label for="liveCounterToggle">🔎 Показывать счётчик найденных карточек на странице</label>
+  <div class="counter-row">
+    <label for="liveCounterToggle"><input type="checkbox" id="liveCounterToggle"> 🔎 Счётчик найденных карточек</label>
+    <button type="button" id="manualCollectionIcon" title="Добавлять ручной поиск в коллекцию. Синхронизируется между всеми вкладками браузера." aria-label="Добавлять ручной поиск в коллекцию" aria-pressed="false">📥</button>
   </div>
   <script src="popup.js"></script>
 </body>

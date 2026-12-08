@@ -1,5 +1,18 @@
 // Счётчик найденных карточек и список причин отбраковки.
 // Флаги и данные счётчика принадлежат runtime в content.js.
+let liveCounterCollectionCount = 0;
+
+chrome.storage.local.get(['multiSearchCollection'], data => {
+    liveCounterCollectionCount = data.multiSearchCollection?.records?.length || 0;
+    updateLiveCounterBadge();
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    if (changes.multiSearchCollection) {
+        liveCounterCollectionCount = changes.multiSearchCollection.newValue?.records?.length || 0;
+        updateLiveCounterBadge();
+    }
+});
 function ensureLiveCounterEl() {
     if (liveCounterEl && document.body?.contains(liveCounterEl)) return liveCounterEl;
     if (!document.body) return null;
@@ -39,9 +52,27 @@ function updateLiveCounterBadge() {
     if (!el) return; // document.body ещё не готов — попробуем на следующем вызове
     const rejectedCount = lastRejectedTiles.length;
     const currentDomCount = getCurrentDomTileCount();
-    el.textContent = rejectedCount > 0
-        ? `🔎 Всего: ${seenTiles.size} · сейчас: ${currentDomCount} · ⚠️ отбраковано: ${rejectedCount}`
-        : `🔎 Всего: ${seenTiles.size} · сейчас: ${currentDomCount}`;
+    let text = `🔎 Всего: ${seenTiles.size} · сейчас: ${currentDomCount}`;
+    if (manualCollectionEnabled) text += ` · В коллекции: ${liveCounterCollectionCount}`;
+    if (rejectedCount > 0) text += ` · ⚠️ отбраковано: ${rejectedCount}`;
+    // Текст и кнопка флага — отдельные узлы; клик по кнопке не открывает панель отбраковки.
+    const label = document.createElement('span');
+    label.textContent = text;
+    const toggle = document.createElement('span');
+    toggle.id = 'ss-live-counter-collect-toggle';
+    toggle.setAttribute('role', 'button');
+    toggle.setAttribute('aria-pressed', String(manualCollectionEnabled));
+    toggle.textContent = '📥';
+    toggle.title = manualCollectionEnabled
+        ? 'Ручной поиск добавляется в коллекцию. Клик — выключить (общая настройка для всех вкладок).'
+        : 'Добавлять ручной поиск в коллекцию. Клик — включить (общая настройка для всех вкладок).';
+    toggle.style.cssText = `display:inline-block; margin-left:8px; padding:0 5px; border-radius:10px; cursor:pointer; ` +
+        (manualCollectionEnabled ? 'background:rgba(76,175,80,0.9);' : 'opacity:0.5;');
+    toggle.addEventListener('click', event => {
+        event.stopPropagation();
+        try { chrome.storage.local.set({ manualCollectionEnabled: !manualCollectionEnabled }); } catch { }
+    });
+    el.replaceChildren(label, toggle);
     if (rejectedPanelEl) renderRejectedPanel(); // если панель открыта — обновляем её содержимое
 }
 

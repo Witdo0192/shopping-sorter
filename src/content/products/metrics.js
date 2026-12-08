@@ -38,6 +38,12 @@ function invalidateTileMetricsCache() {
     _unitParserCache = null;
 }
 
+// Сбросить кэш одной карточки: нужно для живых карточек магазина, у которых сайт меняет
+// цену/рейтинг прямо в том же DOM-элементе (иначе кэш вечно отдавал бы первое значение).
+function invalidateTileMetrics(tile) {
+    if (tile) _tileMetricsCache.delete(tile);
+}
+
 function getTileMetrics(tile) {
     let m = _tileMetricsCache.get(tile);
     if (!m || m.g !== _tileMetricsCacheGeneration) {

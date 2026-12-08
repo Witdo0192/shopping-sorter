@@ -24,6 +24,14 @@ function createSearchSelection(dependencies) {
     saveSelectedBtn.textContent = '🔖 Сохранить выбранные';
     saveSelectedBtn.style.cssText = 'padding:6px 12px; background:#4CAF50; color:white; border:none; border-radius:6px; cursor:pointer; font-size:12px;';
 
+    // На странице общей коллекции выбранные карточки можно удалить именно
+    // из коллекции, не затрагивая обычные «Сохранённые товары» и папки.
+    const collectionOnly = /(?:^|[?&])collection=1(?:&|$)/.test(location.search || '');
+    const removeFromCollectionBtn = document.createElement('button');
+    removeFromCollectionBtn.textContent = '✕ Удалить из коллекции';
+    removeFromCollectionBtn.style.cssText = 'padding:6px 12px; background:#fff; color:#c62828; border:1px solid #ef9a9a; border-radius:6px; cursor:pointer; font-size:12px;';
+    removeFromCollectionBtn.hidden = !collectionOnly;
+
     const invertBtn = document.createElement('button');
     invertBtn.textContent = '⇄ Инвертировать';
     invertBtn.style.cssText = 'padding:6px 12px; background:transparent; color:#666; border:1px solid #ccc; border-radius:6px; cursor:pointer; font-size:12px;';
@@ -43,6 +51,7 @@ function createSearchSelection(dependencies) {
     selectionPanel.appendChild(deselectBtn);
     selectionPanel.appendChild(invertBtn);
     selectionPanel.appendChild(saveSelectedBtn);
+    if (collectionOnly) selectionPanel.appendChild(removeFromCollectionBtn);
 
     function updateSelectionPanel() {
         selectionCounter.textContent = dependencies.selectedKeys.size > 0 ? `Выбрано: ${dependencies.selectedKeys.size}` : '';
@@ -63,6 +72,33 @@ function createSearchSelection(dependencies) {
         dependencies.lastSelectedIndex = -1; dependencies.lastSelectedKey = null;
         updateSelectionPanel();
         dependencies.updateVisibleSelectionState();
+    });
+
+    removeFromCollectionBtn.addEventListener('click', async () => {
+        const keys = [...dependencies.selectedKeys];
+        if (!keys.length) return;
+        if (!confirm(`Удалить из коллекции выбранные карточки (${keys.length})?`)) return;
+        removeFromCollectionBtn.disabled = true;
+        try {
+            const response = await new Promise(resolve => {
+                chrome.runtime.sendMessage({ action: 'removeCollectionRecords', keys }, answer => {
+                    resolve(chrome.runtime.lastError ? null : answer);
+                });
+            });
+            if (!response?.ok) throw new Error(response?.error || 'Не удалось удалить карточки');
+            keys.forEach(key => seenTiles.delete(key));
+            dependencies.selectedKeys.clear();
+            dependencies.lastSelectedIndex = -1;
+            dependencies.lastSelectedKey = null;
+            updateSelectionPanel();
+            dependencies.updateVisibleSelectionState();
+            dependencies.renderTiles(dependencies.currentTiles.filter(tile => !keys.includes(getTileKey(tile))));
+            dependencies.showNotification(`Удалено из коллекции: ${response.removed}`, 'info');
+        } catch (error) {
+            dependencies.showNotification(`❌ ${error.message || error}`, 'error');
+        } finally {
+            removeFromCollectionBtn.disabled = false;
+        }
     });
 
     saveSelectedBtn.addEventListener('click', async () => {

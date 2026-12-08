@@ -852,8 +852,6 @@ function createSortedProductsPopup(mode = 'asc') {
     const refreshSearch = () => { collectTiles(); applyFilters(); };
     window._ssRefreshSearch = refreshSearch;
     window._ssApplyFilters = applyFilters;
-    // Показываем баннер если эвристика уже нашла что-то до открытия попапа
-    showHeuristicBanner();
 
     searchInput.addEventListener('input', () => {
         if (activeTab === 'search') {

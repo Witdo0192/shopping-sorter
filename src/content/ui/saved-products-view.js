@@ -41,18 +41,14 @@ function createSavedProductsView(dependencies) {
             if (el) savedTileMap.set(item.key, el);
         });
 
-        // Применяем те же фильтры и сортировку через getFilteredAndSorted
-        // но на основе savedTileMap вместо seenTiles
-        const originalSeenTiles = seenTiles;
-        // Временно подменяем seenTiles
-        seenTiles.clear();
-        savedTileMap.forEach((tile, key) => seenTiles.set(key, tile));
-
-        let tiles = dependencies.getFilteredAndSorted(dependencies.searchInput.value);
-
-        // Восстанавливаем seenTiles
-        seenTiles.clear();
-        originalSeenTiles.forEach((tile, key) => seenTiles.set(key, tile));
+        // Применяем те же фильтры и сортировку к сохранённым карточкам.
+        // Передаём источник явно: временная подмена/очистка глобального seenTiles
+        // ломала вкладку «Поиск» после возврата из «Сохранённых» (счётчик N/0).
+        // Кроме того, временная мутация была небезопасна при параллельных обновлениях.
+        const tiles = dependencies.getFilteredAndSorted(
+            dependencies.searchInput.value,
+            [...savedTileMap.values()]
+        );
 
         dependencies.updateTypeCounts([...savedTileMap.values()]);
         dependencies.updatePricePlaceholders([...savedTileMap.values()]);

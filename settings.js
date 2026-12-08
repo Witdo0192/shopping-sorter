@@ -746,61 +746,154 @@ document.getElementById('unitsEditor').addEventListener('scroll', () => {
     document.getElementById('unitsJsonLines').scrollTop = document.getElementById('unitsEditor').scrollTop;
 });
 
-// ─── Export / Import ───────────────────────────────────────────────────────────
+// ─── Export / Import: выбор категорий ──────────────────────────────────────────
+const TRANSFER_CATEGORIES = [
+    {id:'sites', label:'Сайты и селекторы', keys:['sites','searchSites','shopping-sorter-site-view']},
+    {id:'units', label:'Единицы измерения', keys:['units']},
+    {id:'search', label:'Поиск и коллекционирование', keys:['manualCollectionEnabled','multiSearchAutoCollect','multiSearchParallelLimit','savedShopSearches','savedSearchQueries']},
+    {id:'display', label:'Карточки и отображение', keys:['searchCardStyle','cardScale','siteCardScale','customCardScale','extraControlsCollapsed','linkedFiltersEnabled','unitPricePriority']},
+    {id:'badges', label:'Бейджи и индикаторы', keys:['ppgBadgeVisible','ppgBadgePosition','ppgBadgeMode','badgeDisplayUnit','indexBadgeVisible','indexBadgePosition']},
+    {id:'calendar', label:'Календарь доставки', keys:['deliveryCalendarAutoRefresh','deliveryCalendarScope','deliveryCalendarMode','deliveryCalendarAttributes','deliveryCalendarExcludeZeroUnit','deliveryCalendarPositions','deliveryCalendarPosition','deliveryCalendarCellSizes','deliveryCalendarCellSize','deliveryCalendarFontSizes','deliveryCalendarFontSize','deliveryCalendarLayout']},
+    {id:'general', label:'Общие и производительность', keys:['extensionEnabled','liveCounterEnabled','virtualizationThreshold','debugMode','hoverTooltipEnabled']},
+];
+const transferModal = document.getElementById('transferModal');
+const transferCategories = document.getElementById('transferCategories');
+let transferMode = 'export';
+let pendingImportData = null;
 
-document.getElementById('exportBtn').addEventListener('click', () => {
-    const payload = {
-        version: 1,
-        exported: new Date().toISOString(),
-        sites: currentSites,
-        units: currentUnits,
-        virtualizationThreshold: virtualizationThresholdSetting,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `shopping-sorter-settings-${new Date().toISOString().slice(0,10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('⬇ Настройки экспортированы', 'success');
+function openTransferModal(mode, data = null) {
+    transferMode = mode;
+    pendingImportData = data;
+    const available = mode === 'import' ? new Set(data?.categories ? Object.keys(data.categories) : Object.keys(data || {})) : null;
+    const categories = TRANSFER_CATEGORIES.filter(category => mode === 'export' || category.keys.some(key => available.has(key)));
+    document.getElementById('transferModalTitle').textContent = mode === 'export' ? 'Экспорт настроек' : 'Импорт настроек';
+    document.getElementById('transferModalHint').textContent = mode === 'export'
+        ? 'Выберите, какие категории включить в JSON-файл. Данные товаров и коллекция не экспортируются.'
+        : 'Выберите категории, которые нужно применить. Остальные настройки останутся без изменений.';
+    document.getElementById('transferApply').textContent = mode === 'export' ? 'Экспортировать' : 'Импортировать';
+    transferCategories.replaceChildren();
+    categories.forEach(category => {
+        const label = document.createElement('label');
+        label.className = 'transfer-category';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.value = category.id;
+        checkbox.checked = true;
+        const text = document.createElement('span');
+        text.textContent = category.label;
+        label.append(checkbox, text);
+        transferCategories.appendChild(label);
+    });
+    transferModal.classList.add('open');
+}
+
+function closeTransferModal() {
+    transferModal.classList.remove('open');
+    pendingImportData = null;
+}
+
+function selectedTransferCategories() {
+    const selected = new Set([...transferCategories.querySelectorAll('input:checked')].map(input => input.value));
+    return TRANSFER_CATEGORIES.filter(category => selected.has(category.id));
+}
+
+document.getElementById('transferSelectAll').addEventListener('click', () => {
+    transferCategories.querySelectorAll('input').forEach(input => { input.checked = true; });
+});
+document.getElementById('transferSelectNone').addEventListener('click', () => {
+    transferCategories.querySelectorAll('input').forEach(input => { input.checked = false; });
+});
+document.getElementById('transferCancel').addEventListener('click', closeTransferModal);
+transferModal.addEventListener('click', event => { if (event.target === transferModal) closeTransferModal(); });
+
+document.getElementById('exportBtn').addEventListener('click', () => openTransferModal('export'));
+document.getElementById('transferApply').addEventListener('click', async () => {
+    const categories = selectedTransferCategories();
+    if (!categories.length) { showToast('Выберите хотя бы одну категорию', 'error'); return; }
+
+    if (transferMode === 'export') {
+        chrome.storage.local.get(null, stored => {
+            const payload = {format:'shopping-sorter-settings', version:2, exported:new Date().toISOString(), categories:{}};
+            categories.forEach(category => {
+                payload.categories[category.id] = {};
+                category.keys.forEach(key => {
+                    let value = key === 'shopping-sorter-site-view' ? localStorage.getItem(SITE_VIEW_PREF_KEY) : stored[key];
+                    if (key === 'sites' && currentSites) value = currentSites;
+                    if (key === 'units' && currentUnits) value = currentUnits;
+                    if (value !== undefined) payload.categories[category.id][key] = value;
+                });
+            });
+            const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `shopping-sorter-settings-${new Date().toISOString().slice(0,10)}.json`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            closeTransferModal();
+            showToast('⬇ Настройки экспортированы', 'success');
+        });
+        return;
+    }
+
+    const data = pendingImportData || {};
+    const toSave = {};
+    let importedSiteViewPrefs = null;
+    const imported = [];
+    categories.forEach(category => {
+        const categoryData = data.categories?.[category.id] || data;
+        let found = false;
+        category.keys.forEach(key => {
+            if (Object.prototype.hasOwnProperty.call(categoryData, key)) {
+                if (key === 'shopping-sorter-site-view') importedSiteViewPrefs = categoryData[key];
+                else toSave[key] = categoryData[key];
+                found = true;
+            }
+        });
+        if (found) imported.push(category.label);
+    });
+    if (!Object.keys(toSave).length) { showToast('В выбранных категориях нет данных', 'error'); return; }
+
+    // Поддержка старого формата экспорта 22.1–22.5: {sites, units, virtualizationThreshold}.
+    if (data.sites && categories.some(c => c.id === 'sites')) toSave.sites = data.sites;
+    if (data.units && categories.some(c => c.id === 'units')) toSave.units = data.units;
+    chrome.storage.local.set(toSave, () => {
+        if (importedSiteViewPrefs !== null) {
+            try {
+                localStorage.setItem(SITE_VIEW_PREF_KEY, typeof importedSiteViewPrefs === 'string' ? importedSiteViewPrefs : JSON.stringify(importedSiteViewPrefs));
+                siteViewPrefs = loadSiteViewPrefs();
+                renderSiteList();
+            } catch {}
+        }
+        if (toSave.sites) { currentSites = JSON.parse(JSON.stringify(toSave.sites)); renderSiteList(); syncSitesJsonEditor(); }
+        if (toSave.units) { currentUnits = JSON.parse(JSON.stringify(toSave.units)); renderUnitsList(); syncUnitsJsonEditor(); }
+        if (toSave.virtualizationThreshold !== undefined) renderVirtualizationSetting(toSave.virtualizationThreshold);
+        closeTransferModal();
+        markChanged();
+        showToast(`⬆ Импортировано: ${imported.join(', ') || Object.keys(toSave).join(', ')}`, 'success');
+    });
 });
 
 document.getElementById('importFile').addEventListener('change', e => {
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = ev => {
+    reader.onload = event => {
         try {
-            const data = JSON.parse(ev.target.result);
-            // support both wrapped {sites,units} format and raw sites.json
-            const newSites = data.sites ?? (data[Object.keys(data)[0]]?.domains ? data : null);
-            const newUnits = data.units ?? (data[Object.keys(data)[0]]?.base ? data : null);
-            const newVirtualizationThreshold = Number(data.virtualizationThreshold);
-
-            const validVirtualizationThreshold = Number.isFinite(newVirtualizationThreshold) && newVirtualizationThreshold >= VIRTUALIZATION_MIN && newVirtualizationThreshold <= VIRTUALIZATION_MAX;
-            if (!newSites && !newUnits && !validVirtualizationThreshold) {
-                showToast('❌ Файл не распознан', 'error'); return;
+            let data = JSON.parse(event.target.result);
+            const payload = data.categories && typeof data.categories === 'object' ? data.categories : data;
+            let recognized = TRANSFER_CATEGORIES.some(category => category.keys.some(key => Object.prototype.hasOwnProperty.call(payload, key)) || Object.prototype.hasOwnProperty.call(data.categories || {}, category.id));
+            // Совместимость с прямым импортом старых sites.json / units.json.
+            if (!recognized && data && typeof data === 'object' && !Array.isArray(data)) {
+                const values = Object.values(data);
+                if (values[0]?.domains) { data = {sites:data}; recognized = true; }
+                else if (values[0]?.base) { data = {units:data}; recognized = true; }
             }
-
-            const parts = [];
-            if (newSites) { currentSites = newSites; renderSiteList(); syncSitesJsonEditor(); parts.push('сайты'); }
-            if (newUnits) { currentUnits = newUnits; renderUnitsList(); syncUnitsJsonEditor(); parts.push('единицы'); }
-            if (validVirtualizationThreshold) { virtualizationThresholdSetting = Math.round(newVirtualizationThreshold); renderVirtualizationSetting(virtualizationThresholdSetting); parts.push('производительность'); }
-
-            // save immediately
-            const toSave = {};
-            if (newSites) toSave.sites = currentSites;
-            if (newUnits) toSave.units = currentUnits;
-            if (validVirtualizationThreshold) toSave.virtualizationThreshold = Math.round(newVirtualizationThreshold);
-            chrome.storage.local.set(toSave, () => {
-                markChanged();
-                showToast(`⬆ Импортировано: ${parts.join(', ')}`, 'success');
-            });
-        } catch (err) {
-            showToast('❌ Ошибка разбора JSON: ' + err.message, 'error');
+            if (!recognized) { showToast('❌ Файл не содержит распознаваемых настроек', 'error'); return; }
+            openTransferModal('import', data);
+        } catch (error) {
+            showToast('❌ Ошибка разбора JSON: ' + error.message, 'error');
         }
-        // reset so same file can be re-imported
         e.target.value = '';
     };
     reader.readAsText(file);

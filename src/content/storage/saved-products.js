@@ -57,8 +57,9 @@ let _savedDataUpdateTimer = null;
 function queueSavedDataUpdate(key, data) {
     if (!savedKeysCache.has(key)) return;
     pendingSavedDataUpdates.set(key, data);
-    clearTimeout(_savedDataUpdateTimer);
-    _savedDataUpdateTimer = setTimeout(flushSavedDataUpdates, 1000);
+    // Именно «не чаще раза в секунду», а не debounce: на страницах с постоянными
+    // мутациями DOM отложенный таймер сбрасывался бы бесконечно и запись не наступала.
+    if (!_savedDataUpdateTimer) _savedDataUpdateTimer = setTimeout(flushSavedDataUpdates, 1000);
 }
 
 function patchSavedItemHtml(html, data, currency) {
@@ -78,7 +79,9 @@ function updateSavedTileDom(key, item) {
 }
 
 async function flushSavedDataUpdates() {
-    if (!pendingSavedDataUpdates.size) return;
+    clearTimeout(_savedDataUpdateTimer);
+    _savedDataUpdateTimer = null;
+    if (!pendingSavedDataUpdates.size) return false;
     const updates = new Map(pendingSavedDataUpdates);
     pendingSavedDataUpdates.clear();
 
@@ -116,10 +119,11 @@ async function flushSavedDataUpdates() {
         return updatedItem;
     });
 
-    if (!changed) return;
+    if (!changed) return false;
     await saveTiles(next);
     const nextByKey = new Map(next.map(t => [t.key, t]));
     touched.forEach(key => updateSavedTileDom(key, nextByKey.get(key)));
+    return true;
 }
 
 // Миграция: вырезаем base64 из старых html, переносим картинки в IndexedDB

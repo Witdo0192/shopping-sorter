@@ -70,10 +70,16 @@ function createDataSync(dependencies) {
         // 2. Настройки бейджей.
         await Promise.all([loadBadgePreferences(), loadIndexBadgePreferences()]);
         try { updateAllPpgBadges(); updateAllIndexBadges(); } catch { /* бейджи могут быть не созданы */ }
-        // 3. Сохранённые товары.
+        // 3. Атрибуты карточек на странице: сбрасываем кэш метрик, чтобы реально перечитать DOM,
+        //    и сразу записываем обновлённые цену/рейтинг/отзывы/доставку в сохранённые.
+        invalidateTileMetricsCache();
+        collectTiles();
+        await new Promise(r => setTimeout(r, 80));
+        const savedUpdated = await flushSavedDataUpdates();
+        // 4. Сохранённые товары из БД (в т.ч. добавленные/изменённые в другой вкладке).
         const saved = await getSavedTiles();
         const sig = sigOfSavedTiles(saved);
-        const savedChanged = sig !== syncedSavedSig;
+        const savedChanged = sig !== syncedSavedSig || savedUpdated;
         syncedSavedSig = sig;
         if (savedChanged) {
             savedKeysCache.clear();
@@ -81,9 +87,7 @@ function createDataSync(dependencies) {
             window._invalidateGroupCache?.();
             dependencies.updateStorageIndicator?.();
         }
-        // 4. Атрибуты карточек на странице и перерисовка.
-        collectTiles();
-        await new Promise(r => setTimeout(r, 80));
+        // 5. Перерисовка.
         dependencies.currentTiles = [...seenTiles.values()];
         if (hadSites) dependencies.updatePriceUnitUI();
         dependencies.updatePricePlaceholders(dependencies.currentTiles);

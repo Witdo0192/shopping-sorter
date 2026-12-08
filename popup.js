@@ -21,6 +21,72 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
+    // Авто-сбор: страница прокручивается сама (в content script), popup можно закрыть.
+    const autoScrollButton = document.getElementById('autoScroll');
+    const AUTO_SCROLL_RESULT = {
+        done: '✅ Сбор завершён', user: '⏹ Сбор остановлен', timeout: '⏱ Остановлено по времени',
+        limit: '⚠️ Достигнут лимит карточек', disabled: '⏸️ Расширение выключено', error: '❌ Ошибка при сборе',
+    };
+    let autoScrollPoll = null;
+    function sendToActiveTab(message, callback) {
+        chrome.tabs.query({ active: true, currentWindow: true }, tabs => {
+            const tab = tabs[0];
+            if (!tab?.id) { callback(null); return; }
+            chrome.tabs.sendMessage(tab.id, message, response => callback(chrome.runtime.lastError ? null : response));
+        });
+    }
+    function renderAutoScroll(state) {
+        const running = !!state?.running;
+        autoScrollButton.classList.toggle('running', running);
+        autoScrollButton.textContent = running ? '⏹ Остановить сбор' : '⏬ Авто-сбор прокруткой';
+        if (running) status.textContent = `⏬ Собрано: ${state.collected} (+${state.added})`;
+        else if (state?.reason) status.textContent = `${AUTO_SCROLL_RESULT[state.reason] || '✅ Готово'}: ${state.collected} (+${state.added})`;
+        if (running && !autoScrollPoll) autoScrollPoll = setInterval(refreshAutoScroll, 600);
+        if (!running && autoScrollPoll) { clearInterval(autoScrollPoll); autoScrollPoll = null; }
+    }
+    function refreshAutoScroll() { sendToActiveTab({ action: 'getAutoScrollState' }, renderAutoScroll); }
+    autoScrollButton.addEventListener('click', () => {
+        if (autoScrollButton.classList.contains('running')) {
+            sendToActiveTab({ action: 'stopAutoScroll' }, renderAutoScroll);
+            return;
+        }
+        sendToActiveTab({ action: 'startAutoScroll' }, response => {
+            if (!response) { status.textContent = '❌ Обновите страницу и попробуйте снова'; return; }
+            if (response.started) { refreshAutoScroll(); return; }
+            status.textContent = {
+                disabled: '⏸️ Расширение выключено',
+                unsupported: '⚠️ Сайт не распознан — сначала настройте селекторы 🎯',
+                'already-running': '⏬ Сбор уже идёт',
+            }[response.reason] || '⚠️ Не удалось запустить сбор';
+        });
+    });
+    refreshAutoScroll();
+
+    // Минималистичный глобальный переключатель ручного пополнения коллекции.
+    const manualCollectionIcon = document.getElementById('manualCollectionIcon');
+    function renderManualCollectionToggle(enabled) {
+        manualCollectionIcon.classList.toggle('active', enabled);
+        manualCollectionIcon.setAttribute('aria-pressed', String(enabled));
+        manualCollectionIcon.title = enabled
+            ? 'Ручной поиск добавляется в коллекцию. Нажмите, чтобы выключить.'
+            : 'Добавлять ручной поиск в коллекцию. Настройка общая для всех вкладок браузера.';
+    }
+    chrome.storage.local.get(['manualCollectionEnabled'], d => renderManualCollectionToggle(d.manualCollectionEnabled === true));
+    manualCollectionIcon.addEventListener('click', () => {
+        const enabled = !manualCollectionIcon.classList.contains('active');
+        chrome.storage.local.set({ manualCollectionEnabled: enabled }, () => renderManualCollectionToggle(enabled));
+    });
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && changes.manualCollectionEnabled) {
+            renderManualCollectionToggle(changes.manualCollectionEnabled.newValue === true);
+        }
+    });
+
+    document.getElementById('openCollection').addEventListener('click', () => {
+        chrome.tabs.create({ url: chrome.runtime.getURL('multi-results.html?collection=1') });
+        window.close();
+    });
+
     // Переключатель самого расширения: в выключенном состоянии content script
     // прекращает наблюдать страницу и выполнять периодические пересборы.
     const extensionEnabledToggle = document.getElementById('extensionEnabledToggle');

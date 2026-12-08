@@ -1,3 +1,7 @@
+// Автосбор товаров с нескольких сайтов (страница «Поиск на сайтах»)
+importScripts('multi-search-core.js', 'multi-search-runs.js');
+createMultiSearchRuns(chrome).install();
+
 // ─── IndexedDB для картинок (единое хранилище для всех сайтов) ────────────────
 
 const DB_NAME = 'ShoppingSorterImages';
