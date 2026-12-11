@@ -30,7 +30,7 @@ function refreshSavedKeysCache() {
             const popup = document.getElementById('products-sorted-popup');
             if (!popup) return;
             popup.querySelectorAll('.products-grid:not(.saved-grid) > div').forEach(wrap => {
-                const key = wrap.dataset.tileKey || wrap.querySelector('[data-ss-key]')?.dataset.ssKey;
+                const key = wrap.dataset.sourceKey || wrap.dataset.tileKey || wrap.querySelector('[data-ss-key]')?.dataset.ssKey;
                 if (!key) return;
                 let badgeWrap = wrap.querySelector('.ss-saved-indicator-wrap');
                 if (savedKeysCache.has(key) && !badgeWrap) {
@@ -194,6 +194,25 @@ function collectTiles() {
         }
     }
     updateLiveCounterBadge();
+}
+
+// На странице коллекции живых карточек магазина нет: данные лежат в нормализованных карточках с составным
+// ключом, а в сохранённых хранится исходный ключ. Поэтому актуализируем сохранённые по исходному ключу.
+function queueSavedUpdatesFromNormalizedTiles() {
+    if (!savedKeysCache.size) return 0;
+    let queued = 0;
+    for (const tile of seenTiles.values()) {
+        const sourceKey = tile?.dataset?.ssSourceKey;
+        if (!sourceKey || !savedKeysCache.has(sourceKey)) continue;
+        queueSavedDataUpdate(sourceKey, {
+            price: getPrice(tile),
+            rating: getRating(tile),
+            reviews: getReviewsCount(tile),
+            delivery: getDeliveryDate(tile),
+        });
+        queued++;
+    }
+    return queued;
 }
 
 function refreshSearchBadgesInSaved(keys) {

@@ -26,6 +26,7 @@
     function buildTile(record, site, compositeKey) {
         return buildCustomTileElement({
             key: compositeKey,
+            sourceKey: record.key,
             title: record.title,
             price: record.price ?? 99999999,
             rating: record.rating, reviews: record.reviews, delivery: record.delivery,
@@ -90,6 +91,7 @@
                 changed++;
             }
         }
+        if (changed && typeof queueSavedUpdatesFromNormalizedTiles === 'function') queueSavedUpdatesFromNormalizedTiles();
         return changed;
     }
 

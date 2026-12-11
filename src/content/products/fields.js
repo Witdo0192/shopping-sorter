@@ -183,10 +183,25 @@ function getTileKey(tile) {
     return name || null;
 }
 
+// Ключ карточки в хранилище сохранённых. У карточек общей коллекции ключ в панели составной
+// («сайт|ключ»), а сохранять нужно исходный ключ магазина, иначе та же карточка с самой
+// страницы магазина не опознаётся как сохранённая и сохраняется повторно.
+function getTileSavedKey(tile) {
+    return tile?.dataset?.ssSourceKey || getTileKey(tile);
+}
+
+// Сайт карточки для записи в хранилище: у карточек коллекции — магазин, а не страница расширения.
+function getTileSavedSite(tile) {
+    return tile?.dataset?.ssSite || window.location.hostname;
+}
+
 function getTileUrl(tile) {
     if (!tile) return '';
     // Нормализованная карточка (общий поиск по сайтам) хранит ссылку сама; у живых карточек магазина ssUrl не задаётся.
     if (tile.dataset?.ssUrl) return tile.dataset.ssUrl;
+    // Нормализованная карточка без ссылки: не подставляем адрес страницы, на которой она показана
+    // (для коллекции это служебная страница расширения).
+    if (tile.dataset && 'ssSite' in tile.dataset && 'ssUrl' in tile.dataset) return '';
     for (const sel of profileFieldSelectors(tile, 'link')) {
         if (sel === CURRENT_PAGE_LINK_SELECTOR) {
             try { return window.location.href; } catch { return ''; }

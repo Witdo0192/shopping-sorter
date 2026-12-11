@@ -288,11 +288,14 @@ function formatDateToString(dateOrTimestamp) {
 }
 
 function normalizeUnitText(text) {
+    // Пробел между цифрами склеивает «1 500 г» → 1500 и «1 5 кг» → 1.5, но не после знака размера:
+    // в «50х60 150 штук» 60 — конец размера, а 150 — отдельное число (раньше получалось 60150 штук).
+    const afterDimension = (source, offset) => /[xх×*]\s*$/i.test(source.slice(Math.max(0, offset - 3), offset));
     return text
         .replace(/[\uFF0C\u066B\u00B7\u2019\u2018]/g, ',')
         .replace(/(\d)[\u00A0\u202F\u2009\u2007](\d)/g, '$1$2')
-        .replace(/(\d{1,3}) (\d{3})(?!\d)/g, '$1$2')
-        .replace(/(?<![.,])(\d) (\d{1,2})(?=\D|$)/g, '$1.$2');
+        .replace(/(\d{1,3}) (\d{3})(?!\d)/g, (whole, a, b, offset, source) => afterDimension(source, offset) ? whole : a + b)
+        .replace(/(?<![.,])(\d) (\d{1,2})(?=\D|$)/g, (whole, a, b, offset, source) => afterDimension(source, offset) ? whole : `${a}.${b}`);
 }
 
 function parseUnit(title) {

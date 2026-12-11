@@ -95,9 +95,10 @@ async function flushSavedDataUpdates() {
         if (!upd) return item;
 
         const newPrice = (upd.price != null && upd.price < 99999999) ? upd.price : (item.price ?? null);
-        const newRating = upd.rating ?? null;
-        const newReviews = upd.reviews ?? null;
-        const newDelivery = upd.delivery ?? null;
+        // Если в свежих данных поля нет (карточка ещё не дорисована), прежнее значение не стираем.
+        const newRating = upd.rating ?? item.rating ?? null;
+        const newReviews = upd.reviews ?? item.reviews ?? null;
+        const newDelivery = upd.delivery ?? item.delivery ?? null;
 
         const samePrice = newPrice === (item.price ?? null);
         const sameRating = newRating === (item.rating ?? null);
@@ -124,6 +125,52 @@ async function flushSavedDataUpdates() {
     const nextByKey = new Map(next.map(t => [t.key, t]));
     touched.forEach(key => updateSavedTileDom(key, nextByKey.get(key)));
     return true;
+}
+
+// Миграция: карточки, сохранённые со страницы коллекции, получили составной ключ «сайт|ключ» и сайт
+// «адрес расширения» (из-за этого не опознавались как сохранённые, а их копии с магазина дублировались).
+// Возвращаем исходный ключ: если такая карточка уже есть — копия удаляется (папки переносятся),
+// иначе запись переименовывается вместе с картинкой. Выполняется один раз.
+const COLLECTION_COMPOSITE_KEY = /^(manual:[^|\s]+|[0-9a-z]{6,24})\|(.+)$/;
+const EXTENSION_HOST = /^[a-p]{32}$/;
+async function migrateCollectionSavedKeys() {
+    const data = await new Promise(resolve => chrome.storage.local.get(['savedTiles', 'ssCollectionKeysMigrated'], resolve));
+    if (data.ssCollectionKeysMigrated) return;
+    const saved = data.savedTiles || [];
+    const isBroken = item => {
+        const m = COLLECTION_COMPOSITE_KEY.exec(String(item?.key ?? ''));
+        return !!m && EXTENSION_HOST.test(String(item.site || ''));
+    };
+    if (!saved.some(isBroken)) { chrome.storage.local.set({ ssCollectionKeysMigrated: true }); return; }
+    const byKey = new Map(saved.filter(item => !isBroken(item)).map(item => [item.key, item]));
+    const result = saved.filter(item => !isBroken(item));
+    const removedKeys = [];
+    const renamed = [];
+    for (const item of saved) {
+        if (!isBroken(item)) continue;
+        const sourceKey = COLLECTION_COMPOSITE_KEY.exec(item.key)[2];
+        const twin = byKey.get(sourceKey);
+        if (twin) {
+            twin.folders = [...new Set([...(twin.folders || []), ...(item.folders || [])])];
+            removedKeys.push(item.key);
+            continue;
+        }
+        const fixed = { ...item, key: sourceKey };
+        if (typeof fixed.html === 'string') fixed.html = fixed.html.split(`data-ss-key="${item.key.replace(/"/g, '&quot;')}"`).join(`data-ss-key="${sourceKey.replace(/"/g, '&quot;')}"`);
+        byKey.set(sourceKey, fixed);
+        result.push(fixed);
+        renamed.push([item.key, sourceKey]);
+    }
+    for (const [from, to] of renamed) {
+        const images = await loadImagesFromBackground([from]);
+        const dataUrl = images?.[from]?.dataUrl;
+        if (dataUrl) chrome.runtime.sendMessage({ action: 'setImage', key: to, dataUrl, force: true });
+        removedKeys.push(from);
+    }
+    await saveTiles(result);
+    if (removedKeys.length) chrome.runtime.sendMessage({ action: 'deleteImages', keys: removedKeys });
+    chrome.storage.local.set({ ssCollectionKeysMigrated: true });
+    refreshSavedKeysCache();
 }
 
 // Миграция: вырезаем base64 из старых html, переносим картинки в IndexedDB

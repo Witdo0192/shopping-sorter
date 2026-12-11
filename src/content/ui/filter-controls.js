@@ -164,6 +164,13 @@ function createFilterControls(dependencies) {
         updatePriceUnitUI();
     });
     unitPrioritySelect.addEventListener('change', () => {
+        // Если величина задана в запросе @сортировка(цена/ед., …, величина), правим запрос, а не общую настройку.
+        const query = dependencies.searchInput.value;
+        if (getQuerySortUnitPriority(query)) {
+            dependencies.searchInput.value = setQuerySortUnitPriority(query, unitPrioritySelect.value || 'auto');
+            dependencies.searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+            return;
+        }
         unitPricePriority = unitPrioritySelect.value || 'auto';
         chrome.storage.local.set({ unitPricePriority });
         updatePriceUnitUI();
@@ -207,6 +214,12 @@ function createFilterControls(dependencies) {
         dependencies.counter.replaceChildren();
         if (String(mode).startsWith('per-gram')) {
             dependencies.counter.appendChild(document.createTextNode(`${count}/${total} шт. · ⚖️ `));
+            // Величина из запроса имеет приоритет над общей настройкой: показываем её.
+            const fromQuery = getQuerySortUnitPriority(dependencies.searchInput?.value);
+            unitPrioritySelect.value = fromQuery || unitPricePriority;
+            unitPrioritySelect.title = fromQuery
+                ? 'Величина задана в запросе @сортировка(…); изменение правит запрос'
+                : 'По какой величине сравнивать цену/ед. при фильтрации и сортировке';
             unitPrioritySelect.style.verticalAlign = 'middle';
             unitPrioritySelect.style.margin = '0 2px';
             dependencies.counter.appendChild(unitPrioritySelect);

@@ -65,6 +65,13 @@ function getAllUnitResultsFromText(text) {
 
     const piecesXWeight = new RegExp(`(\\d+)\\s*[xх×]\\s*(-?\\d+(?:[\\.,]\\d+)?)\\s*(${escapedUnits.join('|')})`, 'giu');
     while ((mm = piecesXWeight.exec(t))) {
+        // «50х60 см» и «30х40х10 см» — размеры, а не 50 штук по 60 см.
+        const lengthUnit = allUnits.find(u => u.unit.toLowerCase() === String(mm[3]).toLowerCase());
+        const before = t.slice(Math.max(0, mm.index - 3), mm.index);
+        const after = t.slice(mm.index + mm[0].length, mm.index + mm[0].length + 3);
+        const isDimension = /[xх×*]\s*$/i.test(before) || /^\s*[xх×*]\s*\d/i.test(after)
+            || (lengthUnit?.category === 'length' && lengthUnit.multiplier < 1000); // см, мм, дм; метры («2 x 5 м») остаются количеством × длиной
+        if (isDimension) continue;
         addPieces(mm[1]);
         addMeasured(mm[2], mm[3], mm[1]);
         multiMeasuredCategories.add(allUnits.find(u=>u.unit.toLowerCase()===String(mm[3]).toLowerCase())?.category || '');
