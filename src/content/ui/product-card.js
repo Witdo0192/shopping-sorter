@@ -126,6 +126,7 @@ function createCustomSearchTile(tile, cardScale = 180) {
     const imgEl = getBestProductImage(tile);
     return buildCustomTileElement({
         key: getTileKey(tile) || '',
+        sourceKey: tile.dataset?.ssSourceKey || '',
         title: getTileTitle(tile) || '—',
         price: getPrice(tile),
         rating: getRating(tile),
@@ -140,7 +141,7 @@ function createCustomSearchTile(tile, cardScale = 180) {
 
 // Строит DOM карточки по готовым данным: {key,title,price,rating,reviews,delivery,currency,url,site,imgSrc}.
 function buildCustomTileElement(data, cardScale = 180) {
-    const { key, title, price, rating, reviews, delivery, currency, url, site, imgSrc } = data;
+    const { key, sourceKey, title, price, rating, reviews, delivery, currency, url, site, imgSrc } = data;
     const priceDisplay = price < 99999999 ? `${price.toLocaleString('ru-RU')} ${currency}` : '—';
     const ratingText = formatRatingReviewsDisplay(rating, reviews);
     const deliveryText = formatDeliveryDisplay(delivery);
@@ -155,7 +156,8 @@ function buildCustomTileElement(data, cardScale = 180) {
     root.dataset.ssDelivery = delivery != null ? String(delivery) : '';
     root.dataset.ssSite = site;
     root.dataset.ssCurrency = currency;
-    root.dataset.ssUrl = url;
+    root.dataset.ssUrl = url || '';
+    if (sourceKey) root.dataset.ssSourceKey = sourceKey;
     // Высота картинки масштабируется вместе с шириной карточки.
     root.style.setProperty('--tile-img-height', Math.round(cardScale * 0.9) + 'px');
     root.style.setProperty('--tile-font-scale', getSavedTileFontScale(cardScale));
@@ -234,13 +236,13 @@ function buildCustomTileElement(data, cardScale = 180) {
 }
 
 async function buildNormalizedTileHtml(tile) {
-    const key = getTileKey(tile);
+    const key = getTileSavedKey(tile);
     const title = getTileTitle(tile);
     const price = getPrice(tile);
     const rating = getRating(tile);
     const reviews = getReviewsCount(tile);
     const delivery = getDeliveryDate(tile);
-    const currency = detectCurrency();
+    const currency = tile.dataset?.ssCurrency || detectCurrency();
 
     // ищем картинку и сохраняем в background IndexedDB асинхронно
     const imgEl = getBestProductImage(tile);
@@ -250,7 +252,7 @@ async function buildNormalizedTileHtml(tile) {
     // абсолютный URL
     const url = getTileUrl(tile);
 
-    const site = window.location.hostname;
+    const site = getTileSavedSite(tile);
     const priceDisplay = price < 99999999 ? `${price.toLocaleString('ru-RU')} ${currency}` : '—';
     const ratingText = formatRatingReviewsDisplay(rating, reviews);
     const deliveryText = formatDeliveryDisplay(delivery);

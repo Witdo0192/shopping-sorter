@@ -1,7 +1,13 @@
 // Отображение сохранённых товаров, группировка и ленивое получение изображений.
 // Геттеры читают текущее состояние; сеттеры сохраняют изменения в панели.
 function createSavedProductsView(dependencies) {
+    // Номер последней перерисовки. Перерисовки асинхронны (ждут хранилище и картинки): если две идут
+    // одновременно, обе дописывают карточки в один контейнер — получались дубликаты без картинок
+    // (observer картинок оставался только у последней). Устаревшая перерисовка прекращается.
+    let renderGeneration = 0;
     async function renderSavedTiles() {
+        const generation = ++renderGeneration;
+        const isStale = () => generation !== renderGeneration;
         // Отключаем предыдущий observer картинок если есть
         dependencies.savedContainer._imgObserver?.disconnect();
         dependencies.savedContainer._imgObserver = null;
@@ -11,6 +17,8 @@ function createSavedProductsView(dependencies) {
         // при группировке grid-auto-rows убирается в renderSavedClusters чтобы разделители не растягивались
         if (!dependencies.groupingActive) dependencies.savedContainer.style.gridAutoRows = `${imgH + getSavedTileBodyHeight(dependencies.cardScale)}px`;
         const saved = await getSavedTiles();
+        if (isStale()) return;
+        dependencies.savedContainer.innerHTML = '';
 
         dependencies.savedCounter.textContent = `Сохранено: ${saved.length} товаров`;
         dependencies.savedPanel.style.display = 'flex';
@@ -421,6 +429,7 @@ function createSavedProductsView(dependencies) {
             } else {
                 // Батчевая загрузка картинок с прогрессом и кнопкой отмены
                 let cancelled = false;
+                const isCancelled = () => cancelled || isStale();
                 const allKeys = tiles.map(t => getTileKey(t)).filter(Boolean);
                 const total = allKeys.length;
                 const IMG_BATCH = 50;
@@ -462,7 +471,7 @@ function createSavedProductsView(dependencies) {
                 const allImages = {};
                 (async () => {
                     for (let i = 0; i < allKeys.length; i += IMG_BATCH) {
-                        if (cancelled) return;
+                        if (isCancelled()) return;
                         const batch = allKeys.slice(i, i + IMG_BATCH);
                         const images = await new Promise(resolve => {
                             chrome.runtime.sendMessage({ action: 'getImages', keys: batch }, resp => {
@@ -475,7 +484,7 @@ function createSavedProductsView(dependencies) {
                         progressLabel.textContent = `🔍 Загружаю картинки: ${loaded} / ${total}`;
                         await new Promise(r => setTimeout(r, 0)); // уступаем поток UI
                     }
-                    if (cancelled) return;
+                    if (isCancelled()) return;
 
                     progressLabel.textContent = '🔍 Анализирую похожие...';
                     progressFill.style.width = '80%';
@@ -486,9 +495,9 @@ function createSavedProductsView(dependencies) {
                         return allImages[key]?.dataUrl || tile.querySelector('img[src]')?.src || '';
                     };
 
-                    if (cancelled) return;
+                    if (isCancelled()) return;
                     groupTilesByVisualSimilarity(tiles, getImgSrc).then(clusters => {
-                        if (cancelled) return;
+                        if (isCancelled()) return;
                         progressFill.style.width = '100%';
                         dependencies._savedGroupCache = clusters;
                         // Передаём уже загруженные картинки чтобы не грузить повторно

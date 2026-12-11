@@ -26,10 +26,26 @@ function createDataSync(dependencies) {
         if (pending.has(reason)) return;
         pending.add(reason);
         paint();
+        scheduleAutoSync();
     }
     paint();
 
     getSavedTiles().then(saved => { if (syncedSavedSig === null) syncedSavedSig = sigOfSavedTiles(saved); });
+
+    // Изменения из других вкладок применяются сами, без нажатия кнопки: с небольшой задержкой,
+    // чтобы серия записей слилась в одну синхронизацию. Кнопка остаётся для ручного обновления.
+    let autoTimer = null;
+    function scheduleAutoSync() {
+        clearTimeout(autoTimer);
+        autoTimer = setTimeout(async () => {
+            if (busy) { scheduleAutoSync(); return; }
+            busy = true;
+            try { await sync(); pending.clear(); }
+            catch (e) { console.warn('Автосинхронизация с БД не удалась:', e); }
+            finally { busy = false; paint(); }
+        }, 1500);
+    }
+    lifecycle.add(() => clearTimeout(autoTimer));
 
     // Что считается «изменилось в другой вкладке»: собственные записи этой вкладки и значения,
     // которые уже загружены в память, не считаются.
@@ -74,6 +90,7 @@ function createDataSync(dependencies) {
         //    и сразу записываем обновлённые цену/рейтинг/отзывы/доставку в сохранённые.
         invalidateTileMetricsCache();
         collectTiles();
+        queueSavedUpdatesFromNormalizedTiles(); // страница коллекции: карточки уже нормализованы
         await new Promise(r => setTimeout(r, 80));
         const savedUpdated = await flushSavedDataUpdates();
         // 4. Сохранённые товары из БД (в т.ч. добавленные/изменённые в другой вкладке).
@@ -92,7 +109,7 @@ function createDataSync(dependencies) {
         if (hadSites) dependencies.updatePriceUnitUI();
         dependencies.updatePricePlaceholders(dependencies.currentTiles);
         dependencies.applyFilters();
-        if ((savedChanged || hadSites) && dependencies.activeTab === 'saved') await dependencies.renderSavedTiles();
+        // Вкладку «Сохранённые» уже перерисовал applyFilters(): второй вызов шёл параллельно и дублировал карточки.
         return { savedChanged, hadSites };
     }
 

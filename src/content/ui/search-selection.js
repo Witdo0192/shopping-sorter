@@ -118,14 +118,14 @@ function createSearchSelection(dependencies) {
             const toSave = [];
             for (let i = 0; i < tilesToSave.length; i++) {
                 const tile = tilesToSave[i];
-                const key = getTileKey(tile);
+                const key = getTileSavedKey(tile);
                 const title = getTileTitle(tile);
                 const price = getPrice(tile);
                 const rating = getRating(tile);
                 const reviews = getReviewsCount(tile);
                 const delivery = getDeliveryDate(tile);
                 const html = await buildNormalizedTileHtml(tile);
-                toSave.push({ key, title, price, rating, reviews, delivery, html, site: window.location.hostname, savedAt: Date.now(), folders: chosenFolders });
+                toSave.push({ key, title, price, rating, reviews, delivery, html, site: getTileSavedSite(tile), savedAt: Date.now(), folders: chosenFolders });
                 if (progress) {
                     const pct = Math.round((i + 1) / total * 60);
                     progress.update(pct, '⏳ Подготовка: ' + (i + 1) + ' / ' + total + ' карточек...');

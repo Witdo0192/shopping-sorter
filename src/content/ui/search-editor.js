@@ -138,7 +138,7 @@ function createSearchEditor(dependencies) {
             attrAutocomplete.innerHTML = '';
             const row = document.createElement('div');
             row.style.cssText = 'padding:6px 10px; color:#666;';
-            row.textContent = 'Сортировка: @сортировка(поле, возр/убыв) · для текста также а-я / я-а';
+            row.textContent = 'Сортировка: @сортировка(поле, возр/убыв) · для текста также а-я / я-а · для цена/ед. третий параметр — величина (авто, вес, объём…)';
             attrAutocomplete.appendChild(row);
             attrAutocomplete.style.display = 'block';
             return;
@@ -168,7 +168,7 @@ function createSearchEditor(dependencies) {
         const after = value.slice(afterCursorIdx);
         let insertion;
         if (entry.sortStage === 'field') insertion = entry.name + ', ';
-        else if (entry.sortStage === 'direction') insertion = entry.name + ')';
+        else if (entry.sortStage === 'direction' || entry.sortStage === 'unit') insertion = entry.name + ')';
         else insertion = '@' + entry.name + '(';
         // Для выбора поля сортировки заменяем только текущую часть после '('.
         if (entry.sortStage) {
@@ -259,6 +259,14 @@ function createSearchEditor(dependencies) {
                     }).slice(0, 12).map(e => ({...e, sortStage:'field'}));
                     attrAcMode = 'sort'; attrAcItems = fields; attrAcHighlight = -1;
                     renderAttrAcNameList(fields);
+                } else if (parts.length >= 3 && isUnitPriceSortField(parts[0])) {
+                    // Необязательный третий параметр: величина цены за единицу.
+                    const prefix = (parts[parts.length - 1] || '').trim().toLowerCase();
+                    const units = ['auto', ...getCategoriesByPriority()]
+                        .map(key => ({name: sortUnitQueryLabel(key), hint: key === 'auto' ? 'по умолчанию: приоритет Вес → Объём → Штуки → Длина' : 'сравнивать по этой величине', sortStage:'unit'}))
+                        .filter(e => !prefix || e.name.startsWith(prefix));
+                    attrAcMode = 'sort'; attrAcItems = units; attrAcHighlight = -1;
+                    renderAttrAcNameList(units);
                 } else {
                     const prefix = (parts[parts.length - 1] || '').trim().toLowerCase();
                     const fieldName = (parts[0] || '').trim();

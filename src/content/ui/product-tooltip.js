@@ -76,7 +76,7 @@ function createProductTooltip(dependencies) {
         _ttCurrentEl = tooltipEl;
         tooltipTimer = setTimeout(() => {
             const title = tooltipEl.getAttribute('data-tooltip') || '';
-            const key = tooltipEl.dataset.tileKey;
+            const key = tooltipEl.dataset.sourceKey || tooltipEl.dataset.tileKey;
             const status = _isSaved(key)
                 ? '<span style="color:#81c784">🔖 Сохранён</span>'
                 : '<span style="color:#ef9a9a">🔖 Не сохранён</span>';

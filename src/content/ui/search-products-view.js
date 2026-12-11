@@ -288,6 +288,7 @@ function createSearchProductsView(dependencies) {
             const tileIndex = tiles.indexOf(tile);
             const tileUrl = tile.dataset?.ssUrl || clone.dataset?.ssUrl || '';
             wrap.dataset.tileKey = tileKey;
+            wrap.dataset.sourceKey = tile.dataset?.ssSourceKey || tileKey;
             wrap.dataset.tileUrl = tileUrl;
 
             // Чекбокс выделения

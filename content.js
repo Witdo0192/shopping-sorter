@@ -197,6 +197,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 // Начальные операции хранения выполняются после объявления состояния runtime.
 migrateBase64FromHtml();
+migrateCollectionSavedKeys().catch(e => console.warn('Миграция ключей коллекции не удалась:', e));
 refreshSavedKeysCache();
 
 // ─── Обработчик сообщений от popup.js ─────────────────────────────────────────
