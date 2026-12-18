@@ -5,18 +5,21 @@ document.addEventListener('DOMContentLoaded', function () {
     const updateText = document.getElementById('updateText');
     const updateAction = document.getElementById('updateAction');
     let updateResult = null;
+    const projectLink = document.getElementById('projectLink');
+    if (getProjectUrl()) { projectLink.href = getProjectUrl(); projectLink.hidden = false; }
     function showUpdate(result) {
         updateResult = result;
         updateText.textContent = describeUpdateResult(result);
         updateText.style.color = result.status === 'newer' ? '#e65100' : '#888';
-        updateAction.textContent = result.status === 'newer' ? '⬇️ Скачать' : '🔄 Обновление';
+        updateAction.textContent = result.status === 'newer' ? '⬇️ Установить' : '🔄 Обновление';
         applyUpdateBadge(result);
         updateAction.hidden = result.status === 'norepo';
     }
     getCachedUpdateResult().then(showUpdate).catch(() => {});
     checkForUpdate().then(showUpdate).catch(() => {});
     updateAction.addEventListener('click', async () => {
-        if (updateResult?.status === 'newer') { chrome.tabs.create({ url: updateResult.downloadUrl || updateResult.url }); return; }
+        // Установка выполняется на странице настроек: там выбор папки и подтверждение. Архив в загрузки не скачивается.
+        if (updateResult?.status === 'newer') { chrome.tabs.create({ url: chrome.runtime.getURL('settings.html#update') }); window.close(); return; }
         updateAction.disabled = true;
         updateText.textContent = '⏳ Проверяем…';
         try { showUpdate(await checkForUpdate({ force: true })); }

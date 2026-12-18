@@ -1102,7 +1102,17 @@ chrome.storage.local.get('_selectorDiffPending', result => {
         refreshApplyButton();
     }
 
+    const projectLink = document.getElementById('projectLink');
+    if (projectLink && getProjectUrl()) { projectLink.href = getProjectUrl(); projectLink.hidden = false; }
     getCachedUpdateResult().then(show).catch(() => {});
+    // Переход из popup по «Установить»: открываем раздел «Данные», свежая проверка и подсказка, чего не хватает.
+    if (location.hash === '#update') {
+        document.querySelector('.tab[data-tab="data"]')?.click();
+        checkForUpdate().then(result => {
+            show(result);
+            if (result.status === 'newer' && !folderHandle) folderStatus.textContent = 'Чтобы установить обновление автоматически, выберите папку расширения.';
+        }).catch(() => {});
+    }
     checkBtn.addEventListener('click', async () => {
         checkBtn.disabled = true;
         statusEl.textContent = '⏳ Проверяем…';

@@ -110,6 +110,12 @@ function applyUpdateBadge(result, action = chrome.action) {
     } catch { /* значок необязателен */ }
 }
 
+// Ссылка на страницу проекта на GitHub (или '', если репозиторий не задан).
+function getProjectUrl() {
+    const repo = normalizeUpdateRepo(UPDATE_DEFAULT_REPO);
+    return repo ? `https://github.com/${repo}` : '';
+}
+
 function describeUpdateResult(result) {
     switch (result?.status) {
         case 'newer': return `⬆️ Доступна версия ${String(result.latest).replace(/^v/i, '')} (установлена ${result.current})`;
