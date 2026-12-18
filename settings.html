@@ -256,6 +256,32 @@
 <!-- Отдельный раздел: данные -->
 <div id="section-data" style="display:none">
   <div class="container">
+    <div class="site-card" style="padding:16px; margin-bottom:16px">
+      <div class="field-label">Обновления расширения</div>
+      <div class="field-hint" style="margin:6px 0 10px;line-height:1.6">
+        Расширение, загруженное из папки, не умеет обновлять себя само: проверка показывает, что вышла новая версия, и открывает страницу загрузки.
+        После скачивания замените файлы в папке расширения, нажмите «перезагрузить» на <b>chrome://extensions</b> и обновите страницы магазинов.
+        Сохранённые товары и настройки при этом остаются.
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <button class="btn-export" id="updateCheckBtn" type="button">🔄 Проверить обновление</button>
+        <a id="updateDownloadLink" href="#" target="_blank" rel="noopener" style="display:none;font-size:13px">⬇️ Скачать</a>
+      </div>
+      <div id="updateStatus" class="field-hint" style="margin-top:10px;line-height:1.6"></div>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border,#e5e5e5)">
+        <div class="field-label">Автоматическая установка</div>
+        <div class="field-hint" style="margin:6px 0 10px;line-height:1.6">
+          Один раз выберите папку, из которой загружено расширение, и разрешите Chrome изменять в ней файлы.
+          Дальше новая версия скачивается и записывается поверх старой кнопкой ниже; прежние файлы сохраняются в
+          подпапке <b>_backup</b>, после записи расширение перезагружается. Страницы магазинов нужно будет обновить.
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button class="btn-export" id="updatePickBtn" type="button">📁 Выбрать папку расширения</button>
+          <button class="btn-export" id="updateApplyBtn" type="button" disabled>⬇️ Установить обновление</button>
+        </div>
+        <div id="updateFolderStatus" class="field-hint" style="margin-top:10px;line-height:1.6"></div>
+      </div>
+    </div>
     <div class="danger-zone" style="margin-top:0">
       <div class="danger-zone-header">⚠️ Опасная зона</div>
       <div class="danger-row">
@@ -352,6 +378,8 @@
 </div>
 
 <!-- Скрипт строго после всей разметки (в т.ч. transferModal): иначе getElementById вернёт null и init() не запустится -->
+<script src="update-check.js"></script>
+<script src="update-apply.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

@@ -50,6 +50,19 @@ for (const node of parse(fs.readFileSync(path.join(root,'multi-search-runs.js'),
     if (node.type === 'FunctionDeclaration') collectNames(node.id,multiSearchRunsNames,'readonly');
 }
 
+// update-check.js подключается обычным скриптом в popup.html и settings.html и через importScripts в фоне.
+const updateCheckNames = {};
+for (const node of parse(fs.readFileSync(path.join(root,'update-check.js'),'utf8'),{ecmaVersion:'latest',sourceType:'script'}).body) {
+    if (node.type === 'VariableDeclaration') node.declarations.forEach(declaration => collectNames(declaration.id,updateCheckNames,'readonly'));
+    else if (node.type === 'FunctionDeclaration') collectNames(node.id,updateCheckNames,'readonly');
+}
+
+const updateApplyNames = {};
+for (const node of parse(fs.readFileSync(path.join(root,'update-apply.js'),'utf8'),{ecmaVersion:'latest',sourceType:'script'}).body) {
+    if (node.type === 'VariableDeclaration') node.declarations.forEach(declaration => collectNames(declaration.id,updateApplyNames,'readonly'));
+    else if (node.type === 'FunctionDeclaration') collectNames(node.id,updateApplyNames,'readonly');
+}
+
 const rules = {
     'no-undef': ['error',{typeof:true}],
     // Callbacks/getters may safely read an outer binding declared later.
@@ -86,6 +99,14 @@ export default [
     },
     {
         files:['popup.js','settings.js'],
+        languageOptions:{sourceType:'script',globals:{...globals.browser,chrome:'readonly',...updateCheckNames,...updateApplyNames}}
+    },
+    {
+        files:['update-apply.js'],
+        languageOptions:{sourceType:'script',globals:{...globals.browser,chrome:'readonly',...updateCheckNames}}
+    },
+    {
+        files:['update-check.js'],
         languageOptions:{sourceType:'script',globals:{...globals.browser,chrome:'readonly'}}
     },
     // Страница «Поиск на сайтах»: multi-search-core.js подключается перед multi-search.js,
@@ -100,7 +121,7 @@ export default [
     },
     {
         files:['multi-results.js'],
-        languageOptions:{sourceType:'script',globals:{...globals.browser,chrome:'readonly',...Object.assign({},...contentScripts.map(file => declarations.get(file)))}}
+        languageOptions:{sourceType:'script',globals:{...globals.browser,chrome:'readonly',...multiSearchCoreNames,...Object.assign({},...contentScripts.map(file => declarations.get(file)))}}
     },
     {
         files:['multi-search-runs.js'],
@@ -108,7 +129,7 @@ export default [
     },
     {
         files:['background.js'],
-        languageOptions:{sourceType:'script',globals:{...globals.serviceworker,chrome:'readonly',...multiSearchCoreNames,...multiSearchRunsNames}}
+        languageOptions:{sourceType:'script',globals:{...globals.serviceworker,chrome:'readonly',...multiSearchCoreNames,...multiSearchRunsNames,...updateCheckNames}}
     },
     {
         files:['eslint.config.mjs','tests/**/*.cjs'],

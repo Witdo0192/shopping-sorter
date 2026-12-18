@@ -1,6 +1,11 @@
 // Автосбор товаров с нескольких сайтов (страница «Поиск на сайтах»)
-importScripts('multi-search-core.js', 'multi-search-runs.js');
+importScripts('multi-search-core.js', 'multi-search-runs.js', 'update-check.js');
 createMultiSearchRuns(chrome).install();
+
+// Проверка обновлений при запуске браузера и установке; чаще раза в сутки сеть не используется.
+const runBackgroundUpdateCheck = () => checkForUpdate().then(applyUpdateBadge).catch(() => {});
+chrome.runtime.onStartup.addListener(runBackgroundUpdateCheck);
+chrome.runtime.onInstalled.addListener(runBackgroundUpdateCheck);
 
 // ─── IndexedDB для картинок (единое хранилище для всех сайтов) ────────────────
 

@@ -251,7 +251,7 @@ function startAutoCollect(targets, query) {
             toast('Не удалось открыть окно сбора');
             return;
         }
-        openResultsPage();
+        openCollectionPage();
     });
 }
 

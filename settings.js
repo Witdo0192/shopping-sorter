@@ -1068,3 +1068,95 @@ chrome.storage.local.get('_selectorDiffPending', result => {
         }, 400);
     }
 });
+// ─── Обновления расширения (update-check.js) ─────────────────────────────────
+(function setupUpdateCheck() {
+    const checkBtn = document.getElementById('updateCheckBtn');
+    const statusEl = document.getElementById('updateStatus');
+    const link = document.getElementById('updateDownloadLink');
+    if (!checkBtn || !statusEl || !link || typeof checkForUpdate !== 'function') return;
+
+    const pickBtn = document.getElementById('updatePickBtn');
+    const applyBtn = document.getElementById('updateApplyBtn');
+    const folderStatus = document.getElementById('updateFolderStatus');
+    let lastUpdateResult = null;
+    let folderHandle = null;
+    const canWriteFolders = typeof window.showDirectoryPicker === 'function' && typeof applyExtensionUpdate === 'function';
+
+    function refreshApplyButton() {
+        if (!applyBtn) return;
+        applyBtn.disabled = !(canWriteFolders && folderHandle && lastUpdateResult?.status === 'newer');
+        applyBtn.title = !folderHandle ? 'Сначала выберите папку расширения'
+            : lastUpdateResult?.status === 'newer' ? '' : 'Сначала нажмите «Проверить обновление»: новой версии пока нет';
+    }
+
+    function show(result) {
+        statusEl.textContent = describeUpdateResult(result);
+        statusEl.style.color = result.status === 'newer' ? '#e65100' : '';
+        const downloadUrl = result.status === 'newer' ? (result.downloadUrl || result.url) : '';
+        link.style.display = downloadUrl ? 'inline' : 'none';
+        if (downloadUrl) link.href = downloadUrl;
+        if (result.status === 'newer' && result.notes) statusEl.textContent += '\n' + result.notes;
+        statusEl.style.whiteSpace = 'pre-line';
+        applyUpdateBadge(result);
+        lastUpdateResult = result;
+        refreshApplyButton();
+    }
+
+    getCachedUpdateResult().then(show).catch(() => {});
+    checkBtn.addEventListener('click', async () => {
+        checkBtn.disabled = true;
+        statusEl.textContent = '⏳ Проверяем…';
+        try { show(await checkForUpdate({ force: true })); }
+        finally { checkBtn.disabled = false; }
+    });
+
+    // Автоматическая установка поверх папки расширения (update-apply.js).
+    if (pickBtn && applyBtn && folderStatus) {
+        if (!canWriteFolders) {
+            folderStatus.textContent = 'Этот браузер не позволяет изменять папки: скачайте обновление и замените файлы вручную.';
+            pickBtn.disabled = true;
+        } else {
+            loadExtensionFolderHandle().then(handle => {
+                folderHandle = handle;
+                folderStatus.textContent = handle ? `Папка выбрана: ${handle.name}` : 'Папка не выбрана';
+                refreshApplyButton();
+            }).catch(() => { folderStatus.textContent = 'Папка не выбрана'; });
+        }
+        pickBtn.addEventListener('click', async () => {
+            try {
+                const handle = await window.showDirectoryPicker({ id: 'shopping-sorter-extension', mode: 'readwrite' });
+                await verifyExtensionFolder(handle, chrome.runtime.getManifest());
+                await saveExtensionFolderHandle(handle);
+                folderHandle = handle;
+                folderStatus.textContent = `✅ Папка выбрана: ${handle.name}`;
+            } catch (error) {
+                if (error?.name !== 'AbortError') folderStatus.textContent = `⚠️ ${error?.message || error}`;
+            }
+            refreshApplyButton();
+        });
+        applyBtn.addEventListener('click', async () => {
+            const result = lastUpdateResult;
+            if (!folderHandle || result?.status !== 'newer') return;
+            const current = chrome.runtime.getManifest();
+            if (!confirm(`Установить версию ${String(result.latest).replace(/^v/i, '')} вместо ${current.version}?\n\nПрежние файлы сохранятся в папке _backup/${current.version}, затем расширение перезагрузится.`)) return;
+            applyBtn.disabled = true;
+            pickBtn.disabled = true;
+            try {
+                if (!(await ensureFolderWritable(folderHandle))) throw new Error('Нет разрешения на запись в выбранную папку');
+                folderStatus.textContent = '⏳ Скачиваем архив…';
+                const response = await fetch(result.downloadUrl || result.url, { credentials: 'omit', cache: 'no-store' });
+                if (!response.ok) throw new Error(`Не удалось скачать архив (${response.status})`);
+                const summary = await applyExtensionUpdate({
+                    root: folderHandle, zipBytes: await response.arrayBuffer(), currentManifest: current,
+                    onProgress: text => { folderStatus.textContent = `⏳ ${text}`; }
+                });
+                folderStatus.textContent = `✅ Установлена версия ${summary.version}: записано файлов ${summary.written}, в _backup/${current.version} сохранено ${summary.backedUp}. Перезагрузка…`;
+                setTimeout(() => chrome.runtime.reload(), 1200);
+            } catch (error) {
+                folderStatus.textContent = `⚠️ ${error?.message || error}`;
+                pickBtn.disabled = false;
+                refreshApplyButton();
+            }
+        });
+    }
+})();

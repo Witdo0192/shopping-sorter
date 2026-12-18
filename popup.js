@@ -1,5 +1,27 @@
 document.addEventListener('DOMContentLoaded', function () {
     const status = document.getElementById('status');
+
+    // Обновления: показываем сохранённый результат, раз в сутки тихо перепроверяем, кнопка проверяет сразу.
+    const updateText = document.getElementById('updateText');
+    const updateAction = document.getElementById('updateAction');
+    let updateResult = null;
+    function showUpdate(result) {
+        updateResult = result;
+        updateText.textContent = describeUpdateResult(result);
+        updateText.style.color = result.status === 'newer' ? '#e65100' : '#888';
+        updateAction.textContent = result.status === 'newer' ? '⬇️ Скачать' : '🔄 Обновление';
+        applyUpdateBadge(result);
+        updateAction.hidden = result.status === 'norepo';
+    }
+    getCachedUpdateResult().then(showUpdate).catch(() => {});
+    checkForUpdate().then(showUpdate).catch(() => {});
+    updateAction.addEventListener('click', async () => {
+        if (updateResult?.status === 'newer') { chrome.tabs.create({ url: updateResult.downloadUrl || updateResult.url }); return; }
+        updateAction.disabled = true;
+        updateText.textContent = '⏳ Проверяем…';
+        try { showUpdate(await checkForUpdate({ force: true })); }
+        finally { updateAction.disabled = false; }
+    });
     document.getElementById('settings').addEventListener('click', () => {
         chrome.runtime.openOptionsPage();
     });
